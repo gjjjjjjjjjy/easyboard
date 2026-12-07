@@ -38,6 +38,7 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .board-stage img{display:block;width:100%;filter:drop-shadow(0 30px 40px rgba(0,0,0,.45));transform:rotateX(14deg) rotateY(-16deg) rotateZ(3deg);
   transition:transform .6s ease}
 .board-stage:hover img{transform:rotateX(4deg) rotateY(-4deg) rotateZ(1deg)}
+.board-stage img[src$=".png"],.board-stage:hover img[src$=".png"]{transform:none;border-radius:10px}
 .board-tag{position:absolute;right:0;bottom:-6px;font-size:13px;color:#cfe0d6;background:rgba(0,0,0,.28);padding:4px 10px;border-radius:999px}
 
 /* 首屏下的数字条 */
@@ -72,6 +73,7 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .card:hover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(20,32,26,.08),0 18px 36px rgba(20,32,26,.12)}
 .card .pic{background:linear-gradient(160deg,var(--mask2),var(--mask));padding:22px;display:flex;justify-content:center}
 .card .pic img{height:210px;width:auto;filter:drop-shadow(0 12px 16px rgba(0,0,0,.35))}
+.card .pic img[src$=".png"]{width:100%;object-fit:contain}
 .card .body{padding:16px 18px 18px}
 .card .t{font-weight:800;font-size:18px;margin:8px 0 4px}
 .card .m{font-size:14px;color:var(--muted)}
@@ -115,6 +117,7 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .msg.bot{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-bottom-right-radius:4px;align-self:flex-end;width:92%}
 .viewer{text-align:center}
 .viewer img{width:100%;max-width:520px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.45))}
+.viewer img[src$=".png"]{border-radius:10px}
 .toggle{display:inline-flex;background:rgba(0,0,0,.25);border-radius:999px;padding:4px;margin-top:16px}
 .toggle button{appearance:none;border:0;background:transparent;color:#d8e6dd;font:inherit;font-size:14px;padding:6px 16px;border-radius:999px;cursor:pointer}
 .toggle button[aria-pressed="true"]{background:#f1f5f2;color:#0d4a2f;font-weight:700}

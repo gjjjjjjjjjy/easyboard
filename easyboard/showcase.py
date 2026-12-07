@@ -7,7 +7,7 @@
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
   · meta.json：{slug, title, wish, dialog?（原话之后、结果之前的确认问答：[{role: user|agent, text}]）, releaseRun?（下单文件由另一次 release 运行导出时给出其运行目录）, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
                 stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（越大越靠前，首页首屏放最靠前的一块）,
-                design?: {rows, pins, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
+                showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
 
@@ -203,6 +203,7 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .board-stage img{display:block;width:100%;filter:drop-shadow(0 30px 40px rgba(0,0,0,.45));transform:rotateX(14deg) rotateY(-16deg) rotateZ(3deg);
   transition:transform .6s ease}
 .board-stage:hover img{transform:rotateX(4deg) rotateY(-4deg) rotateZ(1deg)}
+.board-stage img[src$=".png"],.board-stage:hover img[src$=".png"]{transform:none;border-radius:10px}
 .board-tag{position:absolute;right:0;bottom:-6px;font-size:13px;color:#cfe0d6;background:rgba(0,0,0,.28);padding:4px 10px;border-radius:999px}
 
 /* 首屏下的数字条 */
@@ -237,6 +238,7 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .card:hover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(20,32,26,.08),0 18px 36px rgba(20,32,26,.12)}
 .card .pic{background:linear-gradient(160deg,var(--mask2),var(--mask));padding:22px;display:flex;justify-content:center}
 .card .pic img{height:210px;width:auto;filter:drop-shadow(0 12px 16px rgba(0,0,0,.35))}
+.card .pic img[src$=".png"]{width:100%;object-fit:contain}
 .card .body{padding:16px 18px 18px}
 .card .t{font-weight:800;font-size:18px;margin:8px 0 4px}
 .card .m{font-size:14px;color:var(--muted)}
@@ -280,6 +282,7 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .msg.bot{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-bottom-right-radius:4px;align-self:flex-end;width:92%}
 .viewer{text-align:center}
 .viewer img{width:100%;max-width:520px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.45))}
+.viewer img[src$=".png"]{border-radius:10px}
 .toggle{display:inline-flex;background:rgba(0,0,0,.25);border-radius:999px;padding:4px;margin-top:16px}
 .toggle button{appearance:none;border:0;background:transparent;color:#d8e6dd;font:inherit;font-size:14px;padding:6px 16px;border-radius:999px;cursor:pointer}
 .toggle button[aria-pressed="true"]{background:#f1f5f2;color:#0d4a2f;font-weight:700}
@@ -496,13 +499,25 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     chips = "".join(f'<span class="chip{c}">{_e(t)}</span>' for t, c in [
         (meta.get("model", "") + (f" · {meta['effort']}" if meta.get("effort") else ""), " cu"), ("两层板", ""),
         (f"{r['boardMm'][0]:g} × {r['boardMm'][1]:g} mm" if r.get("boardMm") else "", ""), (meta.get("date", ""), "")] if t)
-    viewer = ""
+    views = []
+    if meta.get("showRoutedFirst"):
+        routed_name = next(name for name, _ in imgs if name == "pcb_routed.png")
+        views.append((routed_name, "布线总览", "本次工程的布线图。红色为顶层，蓝色为底层，绿色为过孔。"))
     if boards:
-        viewer = ('<div class="viewer"><img id="board" src="board_top.svg" alt="PCB 渲染">'
-                  '<div><div class="toggle" role="group" aria-label="层">'
-                  '<button type="button" data-layer="board_top.svg" data-note="顶层：沉金焊盘、绿油下的走线与地铜、丝印位号" aria-pressed="true">顶层</button>'
-                  '<button type="button" data-layer="board_bottom.svg" data-note="底层（从顶面透视）：整板地平面与少量跳线" aria-pressed="false">底层</button>'
-                  '</div></div><div class="vnote" id="vnote">顶层：沉金焊盘、绿油下的走线与地铜、丝印位号</div></div>')
+        views.extend([
+            ("board_top.svg", "顶层示意", "顶层焊盘、走线、地铜与丝印的示意图。"),
+            ("board_bottom.svg", "底层示意", "从顶面透视的底层走线与地铜示意图。"),
+        ])
+    viewer = ""
+    if views:
+        primary, _, note = views[0]
+        tabs = "".join(
+            f'<button type="button" data-layer="{name}" data-note="{_e(caption)}" aria-pressed="{str(i == 0).lower()}">{label}</button>'
+            for i, (name, label, caption) in enumerate(views)
+        )
+        viewer = (f'<div class="viewer"><img id="board" src="{primary}" alt="PCB 视图">'
+                  f'<div><div class="toggle" role="group" aria-label="PCB 视图">{tabs}</div></div>'
+                  f'<div class="vnote" id="vnote">{_e(note)}</div></div>')
     hero = (f'<div class="hero-grid"><div><div class="crumb"><a href="../../index.html#showcase">全部展示</a> / {_e(meta["title"])}</div>'
             f'<h1 class="entry">{_e(meta["title"])}</h1><div class="chips">{chips}</div>'
             f'<div class="chat"><div class="msg user"><small>{_e(meta.get("wishLabel") or "用户")}</small>{_e(meta["wish"])}</div>'
@@ -571,7 +586,9 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
                  + "</div></section>")
     if design is not None:
         source = _e(design["sourceDir"])
-        body += (f'<p class="wrap"><a href="{REPO}/blob/main/{source}/README.md">设计说明与复现命令</a> · '
+        body += (f'<p class="wrap"><a href="{REPO}/blob/main/{source}/README.md">设计说明、BOM 与复现命令</a> · '
+                 f'<a href="{REPO}/tree/main/{source}/release">下单文件目录</a> · '
+                 f'<a href="schematic.png">原理图 PNG</a> · '
                  f'<a href="{REPO}/tree/main/{source}/eda-project">可编辑 EDA 工程</a></p>')
     body += ('<section class="wrap"><h2>自己试一下</h2><p class="sub">需要嘉立创 EDA 专业版桌面客户端（保持打开）与 Python 3.10+。</p><pre><code>'
              f'git clone {REPO}.git && cd easyboard\n'
@@ -583,7 +600,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     (out / "index.html").write_text(page, encoding="utf-8")
     entry = {"slug": slug, "title": meta["title"], "model": meta.get("model"), "date": meta.get("date"), "wish": meta["wish"],
              "boardMm": r.get("boardMm"), "facts": facts, "steps": len(run["steps"]),
-             "thumb": "board_top.svg" if boards else ("pcb_routed.png" if (out / "pcb_routed.png").exists() else None),
+             "thumb": views[0][0] if views else ("pcb_routed.png" if (out / "pcb_routed.png").exists() else None),
              "order": meta.get("order", 0)}
     (out / "entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
     build_index(site)
