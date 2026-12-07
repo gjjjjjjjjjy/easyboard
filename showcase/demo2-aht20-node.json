@@ -8,7 +8,6 @@
   "date": "2026-12-07",
   "order": 9,
   "run": "../th-node-qwiic/runs/20261207-084937-th-node-qwiic",
-  "showRoutedFirst": true,
   "stats": {
     "duration": "18 分 11 秒"
   },
