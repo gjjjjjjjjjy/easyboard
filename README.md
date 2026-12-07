@@ -2,6 +2,8 @@
 
 <p align="center"><strong>从一句硬件需求，到可编辑的嘉立创 EDA 工程。</strong></p>
 
+<p align="center">#嘉立创EDA AI生态热身赛 · #嘉立创EDA CLI API AI硬件开发工具生态热身赛</p>
+
 ![EasyBoard Agent 正在对照原理图布置并检查 PCB](docs/assets/easyboard-agent-cover.webp)
 
 <p align="center">
