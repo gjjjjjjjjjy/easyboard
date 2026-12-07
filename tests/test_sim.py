@@ -43,6 +43,28 @@ class ModelTest(unittest.TestCase):
                 head = next(c for c in res["checks"] if c["item"] == "U2 压差余量")
                 self.assertIn("手册压差 1.1 V", head["message"])
 
+    @unittest.skipUnless(find_ngspice(), "未安装 ngspice")
+    def test_floating_nets_are_anchored(self):
+        """没有直流通路到地的网络（如 RS-485 的 A / B / TERM 只经电容、终端电阻相连）要锚定，否则工作点不唯一，
+        稳压器电流会被解成安培级假值（rs485-3v3 实测 1849.5 mA；去掉锚定后本例解出 3.3 A，而 5 V 源只给 0.59 A）。"""
+        from easyboard.sim import run_ngspice
+        d = json.loads((ROOT / "examples/stm32-ldo/spec.json").read_text(encoding="utf-8"))
+        parts = json.loads((ROOT / "tests/fixtures/stm32-ldo.parts.json").read_text(encoding="utf-8"))
+        d["parts"] += [{"ref": "CA", "lcsc": "C1525"}, {"ref": "CB", "lcsc": "C1525"}, {"ref": "RT", "lcsc": "C11702"}]
+        d["nets"].update({"A": ["CA.1", "RT.1"], "B": ["CB.1", "RT.2"], "TERM": ["CA.2", "CB.2"]})
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "spec.json"
+            p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            m = build_model(DesignSpec.load(p), parts)
+            for n in ("a", "b", "term"):
+                self.assertIn(f"RLEAK_{n} {n} 0 1e9", m["netlist"])
+            cir = Path(t) / "sim.cir"
+            cir.write_text(m["netlist"], encoding="utf-8")
+            v = run_ngspice(cir)["values"]
+        i_reg, i_src = v["i(vsu2)"], -v["i(vsrc_j1_5v)"]
+        self.assertLess(i_reg, 0.35)                       # 3V3 设计电流 300 mA + LED
+        self.assertAlmostEqual(i_reg, i_src, delta=0.005)  # 线性稳压器：输入电流 ≈ 输出电流
+
 
 if __name__ == "__main__":
     unittest.main()

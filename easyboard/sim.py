@@ -176,6 +176,11 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
             lines.append(f"I{x}_{node(n)} {node(n)} 0 DC {i_:g}")
             p = par(x)
             meta.setdefault("ics", []).append({"ref": x, "net": n, "i": i_, "vrange": p.get("Voltage - Supply")})
+    # 直流工作点里没有源 / 负载的网络会悬空（如 RS-485 的 A、B、TERM），ngspice 解不唯一，
+    # 稳压器支路电流可能被解成安培级假值（rs485-3v3 实测 1849 mA，5V 源却只有 -15 mA）。
+    # 给每个网络加 1 GΩ 对地锚定，只影响数值稳定性（5 V 上泄漏 5 nA）。
+    for n in sorted({node(n) for n in spec.nets} - {"0"}):
+        lines.append(f"RLEAK_{n} {n} 0 1e9")
     nodes = sorted({node(n) for n in spec.nets} - {"0"})
     prints = [f"v({x})" for x in nodes] + [f"i({s['vsrc']})" for s in meta.get("sources", [])] + \
              [f"i({g['vsense']})" for g in meta.get("regulators", [])] + [f"@r{r['ref'].lower()}[i]" for r in meta.get("resistors", [])] + \

@@ -221,6 +221,9 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
 
 
 
+ISLAND_ROUNDS = 3          # 去孤岛最多几轮（每轮：补过孔 / 放禁止覆铜区 → 重新铺铜 → 复查）
+
+
 def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, board_mil, rp: dict, routed: dict,
                origin: tuple[float, float] = (0, 0), title: str = "", pcb_uuid: str | None = None) -> None:
     """布线后加过孔（V1 地缝合、V2 孤岛补孔、V3 散热），见 design/stitching.py。pads 为板框坐标；routed 与 rp 的铺铜为编辑器坐标。"""
@@ -242,20 +245,43 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, bo
         top = [to_board(parse_rings(f["polygon"])) for f in r1["fills"] if f["layer"] == 1]
         gnd_pads = [(q["x"], q["y"]) for c in pads.values() for q in c["pads"] if q["net"] == ground]
         anchors = [(v["x"] - ox, v["y"] - oy) for v in r1["vias"] if v["net"] == ground] + gnd_pads
-        # V2（design/stitching.py）：缺地过孔的铜皮补过孔；补不进去、又不碰任何地铜的孤岛用禁止覆铜区去掉
-        cu = Copper(pads, lines, [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r1["vias"]], _hulls(pads), _slots_of(rp))
-        isl = plan_islands(top, anchors, pads, lines, cu, ground)
-        lonely, made = isl["need"], isl["vias"]
-        r2 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in made], "drc": True,
-                                        "noPour": [[[x + ox, y + oy] for x, y in ring] for ring in isl["noPour"]]}, 300000)
+        # V2（design/stitching.py）：缺地过孔的铜皮补过孔；补不进去、又不碰任何地铜的孤岛用禁止覆铜区去掉。
+        # 多轮：去掉孤岛后重新铺铜，可能在别处切断细颈、冒出新孤岛（2026-12-07 ch340-3v3-mini：去掉 2 块后又冒出 1 块），
+        # 所以复查到没有新的可处理孤岛为止，最多 ISLAND_ROUNDS 轮；最后一轮带 DRC。
+        cur_vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r1["vias"]]
+        lonely, made, dropped, region_ids, readback, errors, regions = None, [], 0, [], [], [], 0
+        r2, rounds = None, 0
+        for _ in range(ISLAND_ROUNDS):
+            cu = Copper(pads, lines, cur_vias, _hulls(pads), _slots_of(rp))
+            isl = plan_islands(top, anchors, pads, lines, cu, ground)
+            if lonely is None:
+                lonely = isl["need"]
+            if not isl["vias"] and not isl["noPour"]:
+                break
+            rounds += 1
+            r2 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in isl["vias"]], "drc": True,
+                                            "noPour": [[[x + ox, y + oy] for x, y in ring] for ring in isl["noPour"]]}, 300000)
+            made += isl["vias"]
+            dropped += len(isl["dropped"])
+            regions += r2.get("regions") or 0
+            region_ids += r2.get("regionIds") or []
+            readback += r2.get("regionReadback") or []
+            errors += r2.get("regionErrors") or []
+            top = [to_board(parse_rings(f["polygon"])) for f in r2["fills"] if f["layer"] == 1]
+            cur_vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r2["vias"]]
+            anchors = [(v["x"], v["y"]) for v in cur_vias if v["net"] == ground] + gnd_pads
+        if r2 is None:                       # 没有要处理的铜皮：只做 DRC
+            r2 = sess.invoke("pcb_stitch", {**via_args, "vias": [], "drc": True}, 300000)
+        lonely = lonely or []
+        isl = {"dropped": [None] * dropped}
         top2 = [to_board(parse_rings(f["polygon"])) for f in r2["fills"] if f["layer"] == 1]
         anchors2 = [(v["x"] - ox, v["y"] - oy) for v in r2["vias"] if v["net"] == ground] + gnd_pads
         track_only, still = classify_islands(top2, anchors2, pads, lines, ground)
-        remember_no_pour(pcb_uuid, r2.get("regionIds") or [])
+        remember_no_pour(pcb_uuid, region_ids)
         drc = r2.get("drc") or {}
         final_vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r2["vias"]]
         out = {"thermal": plan["thermal"], "stitch": plan["stitch"], "islandVias": made, "islandsBefore": len(lonely),
-               "trackOnly": len(track_only), "islandsRemoved": len(isl["dropped"]), "noPourRegions": r2.get("regions"), "noPourCleared": r1.get("regionsCleared"), "noPourErrors": r2.get("regionErrors") or [], "noPourReadback": r2.get("regionReadback") or [], "islandsLeft": len(still), "islandsLeftAt": [island_info(top2[k]) for k in still], "topPieces": len(top2), "notes": plan["notes"], "rules": plan["rules"], "drc": drc}
+               "trackOnly": len(track_only), "islandsRemoved": len(isl["dropped"]), "noPourRegions": regions, "noPourCleared": r1.get("regionsCleared"), "noPourErrors": errors, "noPourReadback": readback, "islandRounds": rounds, "islandsLeft": len(still), "islandsLeftAt": [island_info(top2[k]) for k in still], "topPieces": len(top2), "notes": plan["notes"], "rules": plan["rules"], "drc": drc}
         s["output"] = out
         s["ok"] = not drc.get("groups") and not drc.get("error")
         report["stitching"] = {k: (len(v) if isinstance(v, list) and k in ("thermal", "stitch", "islandVias") else v)
@@ -328,7 +354,7 @@ def run_datasheet(log: RunLog, report: dict, spec: DesignSpec, parts: dict, geom
     from .datasheet import package_hint, read
     from .verify.pins import pin_name_matches
     with log.step("datasheet_pins") as s:
-        out, lines = {}, []
+        out, lines, failed = {}, [], []
         pins = spec.pins_by_ref()
         for p in spec.parts:
             g = geom.get(p.ref) or {}
@@ -349,9 +375,20 @@ def run_datasheet(log: RunLog, report: dict, spec: DesignSpec, parts: dict, geom
             want = spec.pin_names.get(p.ref, {})
             bad = [k for k, v in want.items() if k.upper() in r["pins"] and not pin_name_matches(r["pins"][k.upper()]["name"], v)
                    and _norm_pin(r["pins"][k.upper()]["name"]) != _norm_pin(v)]
-            out[p.ref] = {"lcsc": p.lcsc, "symbol": sc, "specMismatch": bad, "method": r["method"]}
-            lines.append(f"{p.ref} 手册与符号 {sc['same']}/{sc['checked']}" + (f"，规格 pinNames 与手册不符 {bad}" if bad else ""))
+            # 已接线的引脚：手册与符号名称不一致、或手册里没有，要核对（未接线的只计数）。手册可能把同系列多个型号列在一张表里，
+            # 解析可能取错列，所以这里提示不拦截；规格 pinNames 明写的名称与手册不符则拦截（规格是模型写的，必须与手册一致）
+            wired = set(pins.get(p.ref, {}))
+            wired_diff = [f"{d['pin']} 手册 {d['datasheet']} / 符号 {d['symbol']}" for d in sc.get("diff", []) if d["pin"] in wired]
+            wired_missing = [m for m in sc.get("missing", []) if m in wired]
+            out[p.ref] = {"lcsc": p.lcsc, "symbol": sc, "specMismatch": bad, "wiredDiff": wired_diff, "wiredMissing": wired_missing,
+                          "method": r["method"]}
+            if bad:
+                failed.append(p.ref)
+            lines.append(f"{p.ref} 手册与符号 {sc['same']}/{sc['checked']}" + (f"，规格 pinNames 与手册不符 {bad}" if bad else "")
+                         + (f"，已接线引脚需核对 {wired_diff}" if wired_diff else "")
+                         + (f"，已接线引脚手册里没有 {wired_missing}" if wired_missing else ""))
         s["output"] = out
+        s["ok"] = not failed
         s["summary"] = "；".join(lines) or "没有需要核对的芯片"
         report["datasheet"] = out
 

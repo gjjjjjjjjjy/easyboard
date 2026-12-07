@@ -61,14 +61,18 @@ class SessionTest(unittest.TestCase):
     def test_live_run_is_busy_not_stolen(self):
         self.register("r1", os.getpid())                         # 所属进程还活着
         cli = FakeCli([sess("r1")])
-        with self.assertRaises(ecli.EdaError) as e:
+        # 进程描述来自 ps，沙箱里可能读不到：这里固定它，只核对提示的组成（2026-12-07 另一环境里因读不到 ps 而失败）
+        with mock.patch.object(ecli, "_proc_desc", lambda pid: "easyboard build examples/x/spec.json，已运行 01:23"), \
+                self.assertRaises(ecli.EdaError) as e:
             cli.claim(PROJ)
         self.assertEqual(e.exception.code, "PROJECT_BUSY")
         self.assertEqual(cli.closed, [])
         self.assertIn("另一个 EasyBoard 运行正在用", e.exception.message)   # 说清是正在跑的运行，不是遗留会话
-        if os.name != "nt":
-            self.assertIn("已运行", e.exception.message)                    # 附上那个运行在做什么、跑了多久
+        self.assertIn("easyboard build examples/x/spec.json，已运行 01:23", e.exception.message)   # 附上那个运行在做什么、跑了多久
         self.assertIn("不要去关它的会话", e.exception.message)
+        with mock.patch.object(ecli, "_proc_desc", lambda pid: ""), self.assertRaises(ecli.EdaError) as e2:
+            cli.claim(PROJ)                                                  # 读不到进程描述时照样报占用
+        self.assertIn("另一个 EasyBoard 运行正在用：进程", e2.exception.message)
 
     def test_unknown_cli_session_not_closed(self):
         cli = FakeCli([sess("q1")])

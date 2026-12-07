@@ -57,7 +57,21 @@ def rotated_pads(fp: dict, r: int, direction: str) -> list[dict]:
     return out
 
 
-def bbox(pads: list[dict], margin: float = 8) -> tuple[float, float, float, float]:
+COURTYARD = 8.0             # 器件外框 = 焊盘外接框外扩 8 mil（排布与检查共用）
+
+
+def _pad_extent(p: dict) -> tuple[float, float, float, float]:
+    w, h = (p["w"], p["h"]) if round((p.get("rot") or 0) / 90) % 2 == 0 else (p["h"], p["w"])
+    return (p["x"] - w / 2, p["y"] - h / 2, p["x"] + w / 2, p["y"] + h / 2)
+
+
+def _rect_gap(a: tuple, b: tuple) -> float:
+    """两矩形之间的最近距离（重叠为 0）。"""
+    dx, dy = max(a[0] - b[2], b[0] - a[2], 0.0), max(a[1] - b[3], b[1] - a[3], 0.0)
+    return math.hypot(dx, dy)
+
+
+def bbox(pads: list[dict], margin: float = COURTYARD) -> tuple[float, float, float, float]:
     return (min(p["dx"] - p["pw"] / 2 for p in pads) - margin, min(p["dy"] - p["ph"] / 2 for p in pads) - margin,
             max(p["dx"] + p["pw"] / 2 for p in pads) + margin, max(p["dy"] + p["ph"] / 2 for p in pads) + margin)
 
@@ -529,20 +543,56 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
     """pads: 位号 → {x, y, rotation, pads: [{num, x, y, w, h, rot, net}]}（读回的绝对坐标，mil）。"""
     w, h = board_mil
     rect = {}
-    for ref, c in pads.items():
-        xs = [p["x"] - max(p["w"], p["h"]) / 2 for p in c["pads"]] + [p["x"] + max(p["w"], p["h"]) / 2 for p in c["pads"]]
-        ys = [p["y"] - max(p["w"], p["h"]) / 2 for p in c["pads"]] + [p["y"] + max(p["w"], p["h"]) / 2 for p in c["pads"]]
-        rect[ref] = (min(xs), min(ys), max(xs), max(ys))
+    for ref, c in pads.items():          # 焊盘实际外接框（按旋转取宽高）
+        es = [_pad_extent(p) for p in c["pads"]]
+        rect[ref] = (min(e[0] for e in es), min(e[1] for e in es), max(e[2] for e in es), max(e[3] for e in es))
     rules = []
     outside = [r for r, b in rect.items() if b[0] < 0 or b[1] < 0 or b[2] > w or b[3] > h]
     rules.append({"id": "P6a", "rule": "全部焊盘在板框内", "ok": not outside, "detail": outside})
-    refs = list(rect)
-    overlap = [(a, b) for i, a in enumerate(refs) for b in refs[i + 1:]
-               if rect[a][0] < rect[b][2] and rect[b][0] < rect[a][2] and rect[a][1] < rect[b][3] and rect[b][1] < rect[a][3]]
-    rules.append({"id": "P6b", "rule": "器件焊盘区域互不重叠", "ok": not overlap, "detail": overlap})
+    # P6b 器件间距：与排布时同一个标准（焊盘外接框外扩 COURTYARD 作器件外框，外框之间 ≥ PART_GAP），
+    # 规格里用 atMm 指定坐标的器件同样要满足——否则贴着芯片管脚也能通过（2026-12-07 ch340-3v3-mini：C3 离 U1 焊盘 0.19 mm）
+    refs = sorted(rect)
+    need = CLEAR + 2 * COURTYARD
+    close = []
+    for i, a in enumerate(refs):
+        for b in refs[i + 1:]:
+            g = _rect_gap(rect[a], rect[b])
+            if g < need - 0.5:
+                close.append(f"{a}–{b} 焊盘相距 {g / MIL:.2f} mm")
+    rules.append({"id": "P6b", "rule": f"器件之间留空（外框外扩 {COURTYARD / MIL:.1f} mm、外框间 ≥ {CLEAR / MIL:g} mm，即焊盘相距 ≥ {need / MIL:.1f} mm）",
+                  "ok": not close, "detail": close})
     by = {r: {p["num"]: p for p in c["pads"]} for r, c in pads.items()}
     pins = spec.pins_by_ref()
     if plan:
+        # P8 电源出线走廊：排布时不让别的网络的器件挡在连接器电源脚前面；检查按读回的实际焊盘位置重算走廊再核对，
+        # 规格里用 atMm 指定坐标的器件同样要满足
+        from .netclass import net_props
+        widths = net_props(spec)
+        court = {r: (b[0] - COURTYARD, b[1] - COURTYARD, b[2] + COURTYARD, b[3] + COURTYARD) for r, b in rect.items()}
+        blocked = []
+        for pl in plan["placements"]:
+            ref, edge = pl["ref"], pl.get("edge")
+            if not edge or ref not in pads:
+                continue
+            ix, iy = (-EDGE_NORMAL[edge][0], -EDGE_NORMAL[edge][1])
+            for q in pads[ref]["pads"]:
+                net = pins.get(ref, {}).get(q["num"]) or q.get("net") or ""
+                if not net or is_ground(net) or not is_power(net):
+                    continue
+                e = _pad_extent(q)
+                wd = max(ENTRY_WIDTH, float((widths.get(net) or {}).get("widthMil") or 0))
+                if ix:
+                    x0 = e[2] if ix > 0 else e[0]
+                    zone = (min(x0, x0 + ix * ENTRY_LEN), q["y"] - wd / 2, max(x0, x0 + ix * ENTRY_LEN), q["y"] + wd / 2)
+                else:
+                    y0 = e[3] if iy > 0 else e[1]
+                    zone = (q["x"] - wd / 2, min(y0, y0 + iy * ENTRY_LEN), q["x"] + wd / 2, max(y0, y0 + iy * ENTRY_LEN))
+                for other, cb in court.items():
+                    if other == ref or net in set(pins.get(other, {}).values()):
+                        continue          # 同网络的器件（如正对 VBUS 的输入电容）可以在走廊里
+                    if _rect_gap(cb, zone) <= 0 and not (cb[2] <= zone[0] or zone[2] <= cb[0] or cb[3] <= zone[1] or zone[3] <= cb[1]):
+                        blocked.append(f"{other} 挡在 {ref}.{q['num']}（{net}）出线走廊")
+        rules.append({"id": "P8", "rule": f"连接器电源脚前 {ENTRY_LEN / MIL:.1f} mm 出线走廊里没有别的网络的器件", "ok": not blocked, "detail": blocked})
         main = plan["main"]
         for cap, pr in plan.get("decapPairs", {}).items():
             pwr = next(k for k, v in pins[cap].items() if is_power(v))

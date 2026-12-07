@@ -38,7 +38,10 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
       return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }),
   };
 }
-const drc = await eda.pcb_Drc.check(true, false, true);
-if (!Array.isArray(drc)) throw new Error('PCB 排布后的 DRC 未返回检查结果');
+// DRC 接口出错或返回异常时仍先保存排布结果，再报错
+let drc, drcError = null;
+try { drc = await eda.pcb_Drc.check(true, false, true); } catch (e) { drcError = String((e && e.message) || e); }
+if (!drcError && !Array.isArray(drc)) drcError = 'PCB 排布后的 DRC 未返回检查结果';
 const saved = await eda.pcb_Document.save();
+if (drcError) throw new Error(`${drcError}（排布结果已保存：${saved}）`);
 return { applied, outline, pads, drc, saved };

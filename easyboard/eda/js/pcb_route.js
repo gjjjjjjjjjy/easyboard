@@ -161,8 +161,10 @@ if (tdIds.length) {
     return teardropLoop.removedByDrc;
   });
 }
-const drc = await eda.pcb_Drc.check(true, false, true);
-if (!Array.isArray(drc)) throw new Error('PCB 布线后的 DRC 未返回检查结果');
+// DRC 接口出错或返回异常时仍先保存布线结果，最后再报错（不丢已布的线与铜皮）
+let drc, drcError = null;
+try { drc = await eda.pcb_Drc.check(true, false, true); } catch (err) { drcError = String((err && err.message) || err); }
+if (!drcError && !Array.isArray(drc)) drcError = 'PCB 布线后的 DRC 未返回检查结果';
 // 走线统计：非地网络的直线段按方向分类（横 / 竖 / 斜），另计圆弧
 const lines = await eda.pcb_PrimitiveLine.getAll();
 const vias = await eda.pcb_PrimitiveVia.getAll();
@@ -187,4 +189,5 @@ const routed = {
   vias: vias.map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') })),
 };
 const saved = await eda.pcb_Document.save();
+if (drcError) throw new Error(`${drcError}（布线结果已保存：${saved}）`);
 return { steps, status, stats, fills, drc, saved, routed, powerByPour, teardropLoop };

@@ -16,7 +16,7 @@ const st = (o, k) => (typeof o['getState_' + k] === 'function' ? o['getState_' +
 const tab = await eda.dmt_EditorControl.openDocument(a.pcbUuid);
 if (tab) { try { await eda.dmt_EditorControl.activateDocument(tab); } catch (e) { /* 激活失败时仍按 UUID 等待 */ } } // 懒加载标签页须激活后才加载
 const ready = await eda.dmt_EditorControl.waitForDocumentReady(tab ?? a.pcbUuid, 60000);
-if (!ready) throw new Error(`PCB ${a.pcbUuid} 未加载完成，停止导入原理图`);
+if (!ready) throw new Error(`PCB ${a.pcbUuid} 未加载完成，停止导入原理图。常见原因：该 PCB 正在另一个编辑器窗口中打开；请在其他窗口关闭该 PCB 标签页后重试`);
 log.push(['ready', ready]);
 log.push(['importChanges', await eda.pcb_Document.importChanges(a.schematicUuid, true)]);
 

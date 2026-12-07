@@ -125,3 +125,41 @@ class PowerPourTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IslandRoundsTest(unittest.TestCase):
+    """去孤岛多轮：去掉一块后重新铺铜又冒出新的，再去一轮；没有新孤岛时停（编辑器用假会话代替）。"""
+
+    def test_new_island_after_first_round_is_removed_too(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from easyboard import pipeline as P
+        from easyboard.eda import cli as ecli
+
+        def ring(x0, y0, x1, y1):           # 铜皮轮廓，单位 10 mil（编辑器 complexPolygon）
+            return [[x0 / 10, y0 / 10, "L", x1 / 10, y0 / 10, x1 / 10, y1 / 10, x0 / 10, y1 / 10]]
+        main = {"layer": 1, "polygon": ring(20, 20, 380, 120)}          # 含地焊盘的大块
+        strip_a = {"layer": 1, "polygon": ring(200, 200, 214, 290)}     # 窄条（放不下过孔、不碰地铜）
+        strip_b = {"layer": 1, "polygon": ring(300, 200, 314, 290)}     # 去掉 A 后冒出的新窄条
+        calls = []
+
+        class Sess:
+            def invoke(self, name, args, timeout):
+                calls.append(args)
+                n = len(calls)
+                fills = [main, strip_a] if n == 1 else ([main, strip_b] if n == 2 else [main])
+                return {"fills": fills, "vias": [], "drc": {"groups": []}, "regions": len(args.get("noPour") or []),
+                        "regionIds": [f"r{n}"] if args.get("noPour") else [], "regionsCleared": 0}
+        pads = {"U1": {"pads": [pad("1", 100, 70, "GND")]}}
+        rp = {"groundNet": "GND", "pours": {"pours": []}, "groundVias": {"vias": []}, "slots": [], "direct": {"tracks": []}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ecli, "state_dir", lambda: Path(d)), \
+                mock.patch.object(P, "remember_no_pour", lambda *a: None), mock.patch.object(P, "no_pour_ids", lambda *a: []):
+            log = P.RunLog(Path(d), "t")
+            report = {}
+            P.run_stitch(Sess(), log, report, None, pads, (400, 300), rp, {"lines": [], "vias": []})
+        self.assertEqual(len(calls), 3)                               # 第一次补缝合孔，之后两轮去孤岛
+        self.assertEqual(report["stitching"]["islandsRemoved"], 2)
+        self.assertEqual(report["stitching"]["islandRounds"], 2)
+        self.assertEqual(report["stitching"]["islandsLeft"], 0)
+        self.assertTrue(calls[1]["noPour"] and calls[2]["noPour"])

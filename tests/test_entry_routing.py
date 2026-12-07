@@ -145,6 +145,41 @@ class BridgeLinkTeardropTest(unittest.TestCase):
 
 
 
+class PlacementCheckTest(unittest.TestCase):
+    """排布检查与排布引擎同一个标准，规格里用 atMm 指定坐标的器件同样要满足（2026-12-07 ch340-3v3-mini：C3 离 U1 焊盘 0.19 mm 也通过了）。"""
+
+    def spec(self):
+        from easyboard.design.spec import DesignSpec
+        return DesignSpec.from_dict({
+            "project": {"name": "t", "board": "b"}, "board": {"widthMm": 20, "heightMm": 20},
+            "parts": [{"ref": "J1", "lcsc": "C1"}, {"ref": "U1", "lcsc": "C2"}, {"ref": "R1", "lcsc": "C3"}],
+            "nets": {"5V": ["J1.1", "U1.1"], "GND": ["J1.2", "U1.2", "R1.2"], "SIG": ["U1.3", "R1.1"]},
+            "netProps": {"5V": {"voltageV": 5, "currentMa": 100}}})
+
+    def pads(self, r1_at):
+        pad = lambda n, x, y, net, w=24, h=24: {"num": n, "x": x, "y": y, "w": w, "h": h, "rot": 0, "net": net}
+        return {"J1": {"pads": [pad("1", 40, 300, "5V", 60, 24), pad("2", 40, 400, "GND", 60, 24)]},
+                "U1": {"pads": [pad("1", 400, 300, "5V"), pad("2", 400, 340, "GND"), pad("3", 400, 380, "SIG")]},
+                "R1": {"pads": [pad("1", r1_at[0], r1_at[1], "SIG"), pad("2", r1_at[0] + 40, r1_at[1], "GND")]}}
+
+    def rules(self, r1_at):
+        from easyboard.design.pcb_place import check_pcb
+        plan = {"main": "U1", "placements": [{"ref": "J1", "edge": "left"}], "decapPairs": {}}
+        return {r["id"]: r for r in check_pcb(self.pads(r1_at), (787, 787), self.spec(), plan)["rules"]}
+
+    def test_part_too_close_to_chip_pins_fails(self):
+        self.assertTrue(self.rules((500, 600))["P6b"]["ok"])
+        bad = self.rules((440, 380))["P6b"]                          # R1 焊盘离 U1.3 只有 16 mil（0.4 mm）
+        self.assertFalse(bad["ok"])
+        self.assertIn("R1–U1", bad["detail"][0])
+
+    def test_other_net_part_in_power_entry_corridor_fails(self):
+        r = self.rules((110, 300))["P8"]                              # R1（SIG / GND）正挡在 J1.1（5V）前面
+        self.assertFalse(r["ok"])
+        self.assertIn("R1 挡在 J1.1", r["detail"][0])
+        self.assertTrue(self.rules((500, 600))["P8"]["ok"])
+
+
 class PolicyDocTest(unittest.TestCase):
     def test_skill_spacing_table_matches_code(self):
         from easyboard.design.clearance import policy_rows
