@@ -7,7 +7,7 @@
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
   · meta.json：{slug, title, wish, dialog?（原话之后、结果之前的确认问答：[{role: user|agent, text}]）, releaseRun?（下单文件由另一次 release 运行导出时给出其运行目录）, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
                 stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（越大越靠前，首页首屏放最靠前的一块）,
-                showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
+                showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
 
@@ -32,8 +32,7 @@ STEP_LABELS = {
     "fp_slots": "读取槽孔 / 定位孔", "plan_routing": "布线规划", "pcb_route": "布线与铺铜", "pcb_reroute": "重新布线",
     "pcb_repour": "重新铺铜", "pcb_stitch": "缝合过孔与 DRC", "via_in_pad": "过孔压焊盘检查", "release": "发版核对（Gerber / BOM / 坐标）",
 }
-IMAGES = [("schematic.png", "原理图（按功能块分区绘制，回读网表逐脚核对）"),
-          ("pcb_preview.png", "PCB 排布（规则排布，不用编辑器自动布局）"),
+IMAGES = [("pcb_preview.png", "PCB 排布（规则排布，不用编辑器自动布局）"),
           ("pcb_routed.png", "PCB 布线（红：顶层，蓝：底层，绿：过孔；虚线为固定脚本直连）")]
 
 
@@ -429,10 +428,12 @@ def _ext(name: str) -> str:
 def _design_sections(design: dict, board_mm: list[float], meta_dir: Path) -> str:
     rows = "".join(f'<div class="check"><b>{_e(label)}</b><span>{_e(detail)}</span></div>'
                    for label, detail in design["rows"])
-    pins = "".join(f'<li><small>{_e(number)} 脚</small><b>{_e(signal)}</b></li>'
-                   for number, signal in design["pins"])
-    pinout = (f'<p class="case-detail">顶面朝上、USB-C 在左时，排针从左到右如下。方焊盘标记 1 脚。</p>'
-              f'<ol class="pinout" aria-label="排针从左到右的针脚">{pins}</ol>')
+    pinout = ""
+    if "pins" in design:
+        pins = "".join(f'<li><small>{_e(number)} 脚</small><b>{_e(signal)}</b></li>'
+                       for number, signal in design["pins"])
+        pinout = ('<p class="case-detail">顶面朝上、USB-C 在左时，排针从左到右如下。方焊盘标记 1 脚。</p>'
+                  f'<ol class="pinout" aria-label="排针从左到右的针脚">{pins}</ol>')
     content = ('<section class="wrap" id="design"><nav class="case-nav" aria-label="案例内容">'
                '<a href="#layout">尺寸对照</a><a href="#verification">验证记录</a><a href="#files">下单文件</a></nav>'
                f'<h2>设计与接口</h2><div class="checks">{rows}</div>{pinout}</section>')
@@ -472,6 +473,16 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     boards = write_board_svgs(run_dir, out)
+    schematic_files = list(run_dir.glob("schematic.png")) + sorted(
+        (run_dir / "schematic_png").glob("*.png"),
+        key=lambda p: [int(part) if part.isdecimal() else part for part in re.split(r"(\d+)", p.name)],
+    )
+    schematics = []
+    for index, src in enumerate(schematic_files, start=1):
+        name = "schematic.png" if len(schematic_files) == 1 else f"schematic-{index}.png"
+        caption = "原理图" if len(schematic_files) == 1 else f"原理图第 {index} 页"
+        shutil.copy2(src, out / name)
+        schematics.append((name, caption))
     imgs = []
     for name, cap in IMAGES:
         if (run_dir / name).exists():
@@ -545,14 +556,18 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         body += (f'<section class="wrap"><h2>Agent 怎么做的</h2><p class="sub">模型只负责理解需求、选型和写设计规格；画图、核对、仿真、排布布线、出下单文件由固定程序完成，'
                  f'每一步把结果回读核对，出错就把原因交回模型。</p><div class="agent">{atiles}</div>'
                  + (f'<ul class="notes">{notes}</ul>' if notes else "") + "</section>")
-    sch = [x for x in imgs if x[0] == "schematic.png"]
-    eng = [x for x in imgs if x[0] != "schematic.png"]
-    if sch:
-        n, c = sch[0]
-        body += f'<section class="wrap"><h2>原理图</h2><p class="sub">{_e(c)}。点图放大。</p><figure><img src="{n}" alt="原理图" loading="lazy"></figure></section>'
-    if eng:
+    if len(schematics) == 1:
+        name, caption = schematics[0]
+        body += (f'<section class="wrap"><h2>原理图</h2><p class="sub">原理图（按功能块分区绘制，回读网表逐脚核对）。点图放大。</p>'
+                 f'<figure><img src="{name}" alt="{caption}" loading="lazy"></figure></section>')
+    elif schematics:
+        figures = "".join(f'<figure><img src="{n}" alt="{c}" loading="lazy"><figcaption>{c}</figcaption></figure>'
+                          for n, c in schematics)
+        body += ('<section class="wrap"><h2>原理图</h2><p class="sub">按功能块分区绘制，回读网表逐脚核对。点图放大。</p>'
+                 f'<div class="two">{figures}</div></section>')
+    if imgs:
         body += ('<section class="wrap"><h2>工程视图</h2><p class="sub">程序生成的排布与布线检查图，与编辑器读回的数据一致。点图放大。</p><div class="two">'
-                 + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in eng) + "</div></section>")
+                 + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in imgs) + "</div></section>")
     if shots:
         body += ('<section class="wrap"><h2>过程截图</h2><div class="two">'
                  + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in shots) + "</div></section>")
@@ -586,10 +601,13 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
                  + "</div></section>")
     if design is not None:
         source = _e(design["sourceDir"])
-        body += (f'<p class="wrap"><a href="{REPO}/blob/main/{source}/README.md">设计说明、BOM 与复现命令</a> · '
-                 f'<a href="{REPO}/tree/main/{source}/release">下单文件目录</a> · '
-                 f'<a href="schematic.png">原理图 PNG</a> · '
-                 f'<a href="{REPO}/tree/main/{source}/eda-project">可编辑 EDA 工程</a></p>')
+        source_links = [
+            f'<a href="{REPO}/blob/main/{source}/README.md">设计说明、BOM 与复现命令</a>',
+            f'<a href="{REPO}/tree/main/{source}/release">下单文件目录</a>',
+            *(f'<a href="{n}">{c} PNG</a>' for n, c in schematics),
+            f'<a href="{REPO}/tree/main/{source}/eda-project">可编辑 EDA 工程</a>',
+        ]
+        body += '<p class="wrap">' + " · ".join(source_links) + "</p>"
     body += ('<section class="wrap"><h2>自己试一下</h2><p class="sub">需要嘉立创 EDA 专业版桌面客户端（保持打开）与 Python 3.10+。</p><pre><code>'
              f'git clone {REPO}.git && cd easyboard\n'
              'python3 -m venv .venv && .venv/bin/pip install -e ".[preview]"\n'

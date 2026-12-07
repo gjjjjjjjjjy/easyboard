@@ -42,6 +42,28 @@ class ShowcaseTest(unittest.TestCase):
             self.assertTrue((root / "site" / ".nojekyll").exists())
             self.assertTrue((root / "site" / "assets" / "site.css").exists())
 
+    def test_multipage_schematic_keeps_export_order_and_resource_links(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.make_run(root)
+            exports = run / "schematic_png"
+            exports.mkdir()
+            page_two = b"second export"
+            page_ten = b"tenth export"
+            (exports / "SCH_Project_10-P10.png").write_bytes(page_ten)
+            (exports / "SCH_Project_2-P2.png").write_bytes(page_two)
+            meta = root / "meta.json"
+            meta.write_text(json.dumps({"slug": "sensor", "title": "温湿度小板", "wish": "做一块小板",
+                                        "design": {"rows": [], "layoutReferenceRun": str(run.relative_to(root)),
+                                                   "layoutNote": "布局说明", "sourceDir": "examples/sensor"}}), encoding="utf-8")
+            page = build_entry(run, meta, root / "site")
+            self.assertEqual((page.parent / "schematic-1.png").read_bytes(), page_two)
+            self.assertEqual((page.parent / "schematic-2.png").read_bytes(), page_ten)
+            text = page.read_text(encoding="utf-8")
+            self.assertIn('href="schematic-1.png"', text)
+            self.assertIn('href="schematic-2.png"', text)
+            self.assertIn("examples/sensor/eda-project", text)
+
     def test_bad_slug_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

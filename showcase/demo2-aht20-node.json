@@ -1,0 +1,27 @@
+{
+  "slug": "demo2-aht20-node",
+  "title": "Demo 2 · 两层板：STM32 温湿度采集节点",
+  "wishLabel": "设计需求",
+  "wish": "做一块小型温湿度采集板，USB-C 供电，STM32 读取 AHT20，保留 SWD 和能接 Demo 1 的 3.3 V 串口。",
+  "model": "DeepSeek",
+  "host": "DeepSeek Harness",
+  "date": "2026-12-07",
+  "order": 9,
+  "run": "runs/20261207-052431-aht20-node-modify",
+  "releaseRun": "../runs/20261207-052543-Board1-release",
+  "design": {
+    "rows": [
+      ["采集", "STM32F103C8T6 通过 I²C（PB6 / PB7）读 AHT20，地址 0x38。AHT20 放在右上板角，距左下方的稳压器约 22 mm。"],
+      ["供电", "USB-C 仅供电，CC1 / CC2 各接 5.1 kΩ 下拉。XC6206 把 5 V 稳压到 3.3 V。"],
+      ["SWD 与 UART", "两个 2.54 mm 排针并排放在下板边。SWD 为 3V3 / SWDIO / SWCLK / NRST / GND，UART 为 3V3 / GND / TXD / RXD（均从 1 脚起）。"],
+      ["连接 Demo 1", "两块板分别由 USB 供电时只接 GND，并交叉连接 TXD / RXD。"]
+    ],
+    "layoutReferenceRun": "../runs/20261207-050845-aht20-node-modify",
+    "layoutNote": "从竖版改成横版。USB-C 贴左边，SWD 和 UART 并排放到下板边，MCU 居中，传感器放右上角。规格指定 6 个器件坐标，其余 19 个由规则排布。",
+    "sourceDir": "examples/aht20-node"
+  },
+  "notes": [
+    "原理图的 2 条悬空提示对应 AHT20 的 NC 引脚。AHT20 引脚表由人工核对。",
+    "展示版完成 EDA 闭环与发版核对。C7 为 100 nF，奥松参考电路采用 10 µF。传感器端去耦待复核，采集性能待实测。"
+  ]
+}
