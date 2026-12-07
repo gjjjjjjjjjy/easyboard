@@ -1,0 +1,189 @@
+{
+  "name": "ch340-3v3-ttl",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-07 08:17:17",
+  "updated_at": "2026-12-07 08:17:17",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "USB 转 3.3V 电平 TTL 串口小板：CH340C 的 VCC 与 V3 都接 3V3，所以 TXD/RXD/DTR/RTS 全是 3.3V 电平；电脑 USB 的 5V 经 XC6206P332MR 稳到 3.3V，3V3 从排针引出；Type-C 16P 母座，CC1/CC2 各 5.1kΩ 下拉；USB D+/D- 经 USBLC6-2SC6 做 ESD 保护；3V3 电源指示灯；2.54mm 1×7 排针，1 脚 5V、2 脚 3V3、3 脚 GND、4 脚 TXD、5 脚 RXD、6 脚 DTR、7 脚 RTS。",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "7a3945830c783a60",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "15f66d696907f6cb": {
+        "uuid": "15f66d696907f6cb",
+        "title": "Board1",
+        "zIndex": 1
+      },
+      "536e08e81ef78f9f": {
+        "uuid": "536e08e81ef78f9f",
+        "title": "Board1_2",
+        "zIndex": 2
+      },
+      "5ad436c081739232": {
+        "uuid": "5ad436c081739232",
+        "title": "Board1_3",
+        "zIndex": 3
+      },
+      "4724a8824656791c": {
+        "uuid": "4724a8824656791c",
+        "title": "Board1_4",
+        "zIndex": 4
+      }
+    },
+    "schematics": {
+      "3816546feffc6268": {
+        "uuid": "3816546feffc6268",
+        "name": "Board1_2_SCH",
+        "board": "536e08e81ef78f9f",
+        "source": "",
+        "version": "1796649643491",
+        "updateTime": 1796649643491
+      },
+      "d0384718a8cec469": {
+        "uuid": "d0384718a8cec469",
+        "name": "Board1_3_SCH",
+        "board": "5ad436c081739232",
+        "source": "",
+        "version": "1796649733024",
+        "updateTime": 1796649733024
+      },
+      "e3ec877eefdfd2c1": {
+        "uuid": "e3ec877eefdfd2c1",
+        "name": "Schematic1",
+        "board": "15f66d696907f6cb",
+        "source": "",
+        "version": "1796649454050",
+        "updateTime": 1796649454050
+      },
+      "5c46fe5895bf762a": {
+        "uuid": "5c46fe5895bf762a",
+        "name": "Board1_4_SCH",
+        "board": "4724a8824656791c",
+        "source": "",
+        "version": "1796649870253",
+        "updateTime": 1796649870253
+      }
+    },
+    "sheets": {
+      "5b6b8e43324d85ea": {
+        "uuid": "5b6b8e43324d85ea",
+        "title": "P1",
+        "schematic_uuid": "3816546feffc6268",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796649643491",
+        "updateTime": 1796649643491
+      },
+      "1af9aacfa9564f4e": {
+        "uuid": "1af9aacfa9564f4e",
+        "title": "P1",
+        "schematic_uuid": "d0384718a8cec469",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796649733024",
+        "updateTime": 1796649733024
+      },
+      "4518828687aef0d5": {
+        "uuid": "4518828687aef0d5",
+        "title": "P1",
+        "schematic_uuid": "e3ec877eefdfd2c1",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796649454050",
+        "updateTime": 1796649454050
+      },
+      "9b3e7f0c4dc6ffac": {
+        "uuid": "9b3e7f0c4dc6ffac",
+        "title": "P1",
+        "schematic_uuid": "5c46fe5895bf762a",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796649870253",
+        "updateTime": 1796649870253
+      }
+    },
+    "pcbs": {
+      "7d43a229656afbe0": {
+        "uuid": "7d43a229656afbe0",
+        "title": "Board1_2_PCB",
+        "board": "536e08e81ef78f9f",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796649664108",
+        "updateTime": 1796649664108
+      },
+      "06af86c6489dbc87": {
+        "uuid": "06af86c6489dbc87",
+        "title": "Board1_3_PCB",
+        "board": "5ad436c081739232",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796649758430",
+        "updateTime": 1796649758430
+      },
+      "9b45fe7ef5dfa393": {
+        "uuid": "9b45fe7ef5dfa393",
+        "title": "PCB1",
+        "board": "15f66d696907f6cb",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796649477685",
+        "updateTime": 1796649477685
+      },
+      "30f0109eb445eb48": {
+        "uuid": "30f0109eb445eb48",
+        "title": "Board1_4_PCB",
+        "board": "4724a8824656791c",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796649895259",
+        "updateTime": 1796649895259
+      }
+    },
+    "panels": {
+      "fe7278e1c786f796": {
+        "uuid": "fe7278e1c786f796",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "7a3945830c783a60",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}

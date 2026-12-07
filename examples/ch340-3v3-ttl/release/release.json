@@ -1,0 +1,215 @@
+{
+ "items": [
+  {
+   "level": "info",
+   "code": "R22",
+   "message": "通孔器件不会被贴片，需自己焊接或另选插件服务：H1、J1"
+  },
+  {
+   "level": "info",
+   "code": "R30",
+   "message": "BOM 10 种料：基础库 6、扩展库 4。扩展库每种另收一次换料费，与用量无关（金额以下单页为准）[DFM-02]"
+  },
+  {
+   "level": "info",
+   "code": "R30",
+   "message": "扩展库：C7519（D1）；C492406（H1）；C165948（J1）；C84681（U1）"
+  }
+ ],
+ "stats": {
+  "gerber": {
+   "files": [
+    {
+     "name": "Gerber_TopLayer.GTL",
+     "role": "顶层铜",
+     "size": 45200
+    },
+    {
+     "name": "Gerber_BottomLayer.GBL",
+     "role": "底层铜",
+     "size": 24189
+    },
+    {
+     "name": "Gerber_TopSilkscreenLayer.GTO",
+     "role": "顶层丝印",
+     "size": 7024
+    },
+    {
+     "name": "Gerber_BottomSilkscreenLayer.GBO",
+     "role": "底层丝印",
+     "size": 631
+    },
+    {
+     "name": "Gerber_TopSolderMaskLayer.GTS",
+     "role": "顶层阻焊",
+     "size": 3841
+    },
+    {
+     "name": "Gerber_BottomSolderMaskLayer.GBS",
+     "role": "底层阻焊",
+     "size": 1268
+    },
+    {
+     "name": "Gerber_TopPasteMaskLayer.GTP",
+     "role": "顶层锡膏",
+     "size": 16298
+    },
+    {
+     "name": "Gerber_BoardOutlineLayer.GKO",
+     "role": "板框",
+     "size": 736
+    },
+    {
+     "name": "Drill_PTH_Through.DRL",
+     "role": "钻孔",
+     "size": 1198
+    },
+    {
+     "name": "Drill_NPTH_Through.DRL",
+     "role": "钻孔",
+     "size": 235
+    },
+    {
+     "name": "Drill_PTH_Through_Via.DRL",
+     "role": "钻孔",
+     "size": 841
+    }
+   ],
+   "drillHoles": 85,
+   "outline": {
+    "minX": 0.0,
+    "minY": 0.0,
+    "maxX": 22.9997,
+    "maxY": 20.50034,
+    "width": 22.9997,
+    "height": 20.50034,
+    "closed": true
+   }
+  },
+  "bom": {
+   "rows": 10,
+   "parts": 12,
+   "refs": [
+    "C1",
+    "C2",
+    "C3",
+    "D1",
+    "H1",
+    "J1",
+    "LED1",
+    "R1",
+    "R2",
+    "R3",
+    "U1",
+    "U2"
+   ]
+  },
+  "cpl": {
+   "rows": 12,
+   "tht": [
+    "H1",
+    "J1"
+   ]
+  },
+  "ipc": {
+   "pins": 62,
+   "nets": 13,
+   "compared": true,
+   "problems": []
+  },
+  "viaInPad": {
+   "vias": 36,
+   "overlaps": 0,
+   "thermal": 0
+  }
+ },
+ "extended": {
+  "basic": [
+   {
+    "lcsc": "C52923",
+    "refs": [
+     "C1",
+     "C2"
+    ],
+    "mpn": "CL05A105KA5NQNC"
+   },
+   {
+    "lcsc": "C1525",
+    "refs": [
+     "C3"
+    ],
+    "mpn": "CL05B104KO5NNNC"
+   },
+   {
+    "lcsc": "C2286",
+    "refs": [
+     "LED1"
+    ],
+    "mpn": "KT-0603R"
+   },
+   {
+    "lcsc": "C25905",
+    "refs": [
+     "R1",
+     "R2"
+    ],
+    "mpn": "0402WGF5101TCE"
+   },
+   {
+    "lcsc": "C11702",
+    "refs": [
+     "R3"
+    ],
+    "mpn": "0402WGF1001TCE"
+   },
+   {
+    "lcsc": "C5446",
+    "refs": [
+     "U2"
+    ],
+    "mpn": "XC6206P332MR-G"
+   }
+  ],
+  "preferred": [],
+  "extended": [
+   {
+    "lcsc": "C7519",
+    "refs": [
+     "D1"
+    ],
+    "mpn": "USBLC6-2SC6"
+   },
+   {
+    "lcsc": "C492406",
+    "refs": [
+     "H1"
+    ],
+    "mpn": "PZ254V-11-07P"
+   },
+   {
+    "lcsc": "C165948",
+    "refs": [
+     "J1"
+    ],
+    "mpn": "TYPE-C-31-M-12"
+   },
+   {
+    "lcsc": "C84681",
+    "refs": [
+     "U1"
+    ],
+    "mpn": "CH340C"
+   }
+  ],
+  "unknown": [],
+  "suggestions": []
+ },
+ "files": [
+  "Board1_4_gerber.zip",
+  "Board1_4_BOM.csv",
+  "Board1_4_BOM.utf8.csv",
+  "Board1_4_CPL.csv",
+  "Board1_4_CPL.utf8.csv",
+  "Board1_4.356a"
+ ]
+}

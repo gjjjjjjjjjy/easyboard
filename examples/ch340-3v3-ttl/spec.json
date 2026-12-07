@@ -1,0 +1,237 @@
+{
+  "project": {
+    "name": "ch340-3v3-ttl",
+    "board": "Board1",
+    "description": "USB 转 3.3V 电平 TTL 串口小板：CH340C 的 VCC 与 V3 都接 3V3，所以 TXD/RXD/DTR/RTS 全是 3.3V 电平；电脑 USB 的 5V 经 XC6206P332MR 稳到 3.3V，3V3 从排针引出；Type-C 16P 母座，CC1/CC2 各 5.1kΩ 下拉；USB D+/D- 经 USBLC6-2SC6 做 ESD 保护；3V3 电源指示灯；2.54mm 1×7 排针，1 脚 5V、2 脚 3V3、3 脚 GND、4 脚 TXD、5 脚 RXD、6 脚 DTR、7 脚 RTS。"
+  },
+  "board": {
+    "auto": true,
+    "marginMm": 1.0
+  },
+  "schematic": {
+    "layout": "zones"
+  },
+  "blocks": [
+    {
+      "name": "USB-C 连接器",
+      "refs": [
+        "J1"
+      ]
+    },
+    {
+      "name": "USB ESD 保护",
+      "refs": [
+        "D1"
+      ]
+    },
+    {
+      "name": "CC 下拉",
+      "refs": [
+        "R1",
+        "R2"
+      ]
+    },
+    {
+      "name": "3.3V 稳压",
+      "refs": [
+        "U2",
+        "C1",
+        "C2"
+      ]
+    },
+    {
+      "name": "USB 转串口",
+      "refs": [
+        "U1",
+        "C3"
+      ]
+    },
+    {
+      "name": "电源指示灯",
+      "refs": [
+        "R3",
+        "LED1"
+      ]
+    },
+    {
+      "name": "串口排针",
+      "refs": [
+        "H1"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "ref": "J1",
+      "lcsc": "C165948"
+    },
+    {
+      "ref": "D1",
+      "lcsc": "C7519"
+    },
+    {
+      "ref": "R1",
+      "lcsc": "C25905"
+    },
+    {
+      "ref": "R2",
+      "lcsc": "C25905"
+    },
+    {
+      "ref": "U2",
+      "lcsc": "C5446"
+    },
+    {
+      "ref": "C1",
+      "lcsc": "C52923"
+    },
+    {
+      "ref": "C2",
+      "lcsc": "C52923"
+    },
+    {
+      "ref": "U1",
+      "lcsc": "C84681"
+    },
+    {
+      "ref": "C3",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "R3",
+      "lcsc": "C11702"
+    },
+    {
+      "ref": "LED1",
+      "lcsc": "C2286"
+    },
+    {
+      "ref": "H1",
+      "lcsc": "C492406"
+    }
+  ],
+  "pinNames": {
+    "U1": {
+      "1": "GND",
+      "2": "TXD",
+      "3": "RXD",
+      "4": "V3",
+      "5": "UD+",
+      "6": "UD-",
+      "13": "DTR#",
+      "14": "RTS#",
+      "16": "VCC"
+    },
+    "U2": {
+      "1": "VSS",
+      "2": "VOUT",
+      "3": "VIN"
+    }
+  },
+  "nets": {
+    "5V": [
+      "J1.A4B9",
+      "J1.B4A9",
+      "C1.1",
+      "U2.3",
+      "D1.5",
+      "H1.1"
+    ],
+    "3V3": [
+      "U2.2",
+      "C2.1",
+      "C3.1",
+      "U1.16",
+      "U1.4",
+      "LED1.1",
+      "H1.2"
+    ],
+    "GND": [
+      "J1.A1B12",
+      "J1.B1A12",
+      "J1.1",
+      "J1.2",
+      "J1.3",
+      "J1.4",
+      "R1.2",
+      "R2.2",
+      "C1.2",
+      "C2.2",
+      "C3.2",
+      "U1.1",
+      "U2.1",
+      "D1.2",
+      "R3.2",
+      "H1.3"
+    ],
+    "USB_DP": [
+      "J1.A6",
+      "J1.B6",
+      "D1.1",
+      "D1.6",
+      "U1.5"
+    ],
+    "USB_DN": [
+      "J1.A7",
+      "J1.B7",
+      "D1.3",
+      "D1.4",
+      "U1.6"
+    ],
+    "CC1": [
+      "J1.A5",
+      "R1.1"
+    ],
+    "CC2": [
+      "J1.B5",
+      "R2.1"
+    ],
+    "TXD": [
+      "U1.2",
+      "H1.4"
+    ],
+    "RXD": [
+      "U1.3",
+      "H1.5"
+    ],
+    "DTR": [
+      "U1.13",
+      "H1.6"
+    ],
+    "RTS": [
+      "U1.14",
+      "H1.7"
+    ],
+    "LED_K": [
+      "LED1.2",
+      "R3.1"
+    ]
+  },
+  "netProps": {
+    "5V": {
+      "kind": "power",
+      "voltageV": 5,
+      "currentMa": 300,
+      "typicalMa": 30
+    },
+    "3V3": {
+      "kind": "power",
+      "voltageV": 3.3,
+      "currentMa": 120,
+      "typicalMa": 30
+    }
+  },
+  "pcb": {
+    "power": {
+      "ambientC": 25
+    },
+    "placement": {
+      "J1": {
+        "edge": "left"
+      },
+      "H1": {
+        "edge": "top"
+      }
+    }
+  }
+}
