@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from .direct_route import plan_direct, plan_ground_links
-from .ground import plan_ground_vias
+from .ground import VIA_DIA, VIA_HOLE, plan_ground_vias
 from .netclass import net_props, pcb_net_props, width_classes
 from .pours import plan_pours
 from .power import plan_power_regions, power_needs, power_tree, width_capacity_ma
@@ -51,7 +51,9 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"] + links, connectors=conns, slots=slots, skip=conns,
                            existing=gv_conn["vias"] + bridge_as_vias, skip_pads=linked)
           if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
-    gv = {**gv, "vias": gv_conn["vias"] + gv["vias"], "skipped": gv_conn["skipped"] + gv["skipped"], "linked": sorted(linked)}
+    gv = {**gv, "vias": gv_conn["vias"] + gv["vias"], "skipped": gv_conn["skipped"] + gv["skipped"], "linked": sorted(linked),
+          # 过孔尺寸总要带上：原位重布（make_ground=False）不新建地过孔，但底层桥接过孔仍按这个尺寸创建（2026-12-07 曾传成 null，桥接过孔建不出来）
+          "holeMil": gv.get("holeMil") or round(VIA_HOLE, 2), "diameterMil": gv.get("diameterMil") or round(VIA_DIA, 2)}
     direct["tracks"] = links + direct["tracks"]       # 地焊盘直连线随直连线一起创建
     # 泪滴（先细后粗与焊盘入口）：同一套障碍物，放不下就不加
     from .direct_route import Obstacles

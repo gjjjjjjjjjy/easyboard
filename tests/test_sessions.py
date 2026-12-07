@@ -65,6 +65,10 @@ class SessionTest(unittest.TestCase):
             cli.claim(PROJ)
         self.assertEqual(e.exception.code, "PROJECT_BUSY")
         self.assertEqual(cli.closed, [])
+        self.assertIn("另一个 EasyBoard 运行正在用", e.exception.message)   # 说清是正在跑的运行，不是遗留会话
+        if os.name != "nt":
+            self.assertIn("已运行", e.exception.message)                    # 附上那个运行在做什么、跑了多久
+        self.assertIn("不要去关它的会话", e.exception.message)
 
     def test_unknown_cli_session_not_closed(self):
         cli = FakeCli([sess("q1")])
@@ -102,6 +106,23 @@ class SessionTest(unittest.TestCase):
         self.assertTrue(ecli._pid_alive(os.getpid()))
         self.assertFalse(ecli._pid_alive(None))
         self.assertFalse(ecli._pid_alive(999999))
+
+
+class NoPourRecordTest(unittest.TestCase):
+    """去孤岛禁止覆铜区按 PCB 记录图元 ID（按名称读回不可靠），下次补孔前、重新排布时据此删除。"""
+
+    def test_remember_replace_and_clear(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ecli, "state_dir", lambda: Path(d)):
+            self.assertEqual(ecli.no_pour_ids("pcbA"), [])
+            ecli.remember_no_pour("pcbA", ["r1", "r2"])
+            ecli.remember_no_pour("pcbB", ["r9"])
+            self.assertEqual(ecli.no_pour_ids("pcbA"), ["r1", "r2"])
+            ecli.remember_no_pour("pcbA", ["r3"])                 # 新一轮替换旧记录
+            self.assertEqual(ecli.no_pour_ids("pcbA"), ["r3"])
+            ecli.remember_no_pour("pcbA", [])                     # 清掉
+            self.assertEqual(ecli.no_pour_ids("pcbA"), [])
+            self.assertEqual(ecli.no_pour_ids("pcbB"), ["r9"])    # 别的板不受影响
 
 
 if __name__ == "__main__":

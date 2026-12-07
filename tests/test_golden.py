@@ -72,6 +72,17 @@ class GoldenTest(unittest.TestCase):
         for key in (("C2.1", "U1.4"), ("C3.1", "U1.16"), ("H1.2", "U1.2"), ("H1.3", "U1.3"), ("C1.1", "J1.B4A9"), ("J1.A5", "R1.1")):
             self.assertEqual(pairs.get(key), "直线", key)
 
+    def test_reroute_plan_carries_via_size(self):
+        """原位重布（不新建地过孔）时，底层桥接过孔仍要有孔径 / 外径（2026-12-07 曾传成 null，桥接过孔建不出来、5V 端头悬空）。"""
+        from easyboard.design.route_plan import plan_routing
+        spec = DesignSpec.load(ROOT / "examples/ch340-usb-serial/spec.json")
+        fps, direction = load_footprints(ROOT / "tests/fixtures/ch340-usb-serial.footprints.json")
+        out = plan_offline(spec, fps, direction, "chamfer45", 8.0)
+        rp = plan_routing(spec, out["pads"], tuple(out["placement"]["boardMil"]), "chamfer45", 8.0, make_ground=False)
+        self.assertTrue(rp["direct"].get("vias"))                       # 有底层桥接过孔
+        self.assertGreater(rp["groundVias"]["holeMil"] or 0, 0)
+        self.assertGreater(rp["groundVias"]["diameterMil"] or 0, rp["groundVias"]["holeMil"])
+
 
 class LintTest(unittest.TestCase):
     def test_examples_clean(self):

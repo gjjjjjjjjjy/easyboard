@@ -103,6 +103,8 @@ description: >
 - 不要直接用编辑器命令行的 `session close` 关会话（包括「先 session list 再全部关掉」的清理脚本）：它不知道会话属于哪个运行，
   会把另一个正在跑的运行的会话关掉，对方中途报 `SESSION_CLOSED`。清理只用 `easyboard doctor --fix`（只关运行已结束的遗留会话）。
   同一工程同一时间只跑一个 `build` / `modify`；中途报 `SESSION_CLOSED` 时先查是否有别的程序在跑同一工程，等它结束后重跑，不要去关它的会话。
+- 也不要用编辑器命令行直接 `open --path` 打开工程查看结果：它开出的无头会话没有登记，不会自动关闭，之后的运行会报 `PROJECT_BUSY`（来源不明）或「PCB 未能加载」。看 PCB 用 `easyboard inspect`（只读，用完即关），看原理图 / 布线图读运行目录里的 `schematic.png`、`pcb_routed.png` 与 `report.md`。
+- 编辑器的恢复顺序：`easyboard doctor --fix`（启动客户端、新开窗口、关闭运行已结束的遗留会话）→ 客户端在跑却没有窗口（点程序坞图标没反应）时 `easyboard window` → 仍卡死，征得用户同意后 `easyboard doctor --restart`。`PROJECT_BUSY` 里写着「另一个 EasyBoard 运行正在用」时，那是正在跑的运行（提示里有它的命令与已运行时间），等它结束，不是遗留会话。
 - 报 `ENV_BLOCKED`（沙箱或客户端数据目录权限，如 macOS「文稿」权限）时，把提示原样告诉用户并停止，不要反复重试：每次启动编辑器 CLI 都会让客户端弹「文件权限不足」。需要用户让命令在沙箱外运行，或按提示放行数据目录权限。
 - 不编造料号、引脚号或测试结果；拿不准的参数标为待确认。
 - 独立审查（可选）：easyeda-schematic-review skill。

@@ -247,6 +247,8 @@ def cmd_inspect(a) -> int:
         return 1
     print(f"{a.board}：器件 {r['components']}，走线 {r['tracksByLayer']}，过孔 {r['viasByNet']}")
     print(f"覆铜 {r['pours']}，铺出铜皮块数 {r['pourFills']}")
+    regs = r.get("regions") or []
+    print(f"区域 {len(regs)} 块" + ("：" + "；".join(f"{g.get('name') or '（无名称）'} L{g.get('layer')} 规则 {g.get('ruleType')} ID {g.get('id')}" for g in regs) if regs else ""))
     d = r["drc"]
     print("DRC " + ("0 个错误" if not d.get("groups") and not d.get("error") else str(d.get("groups") or d.get("error"))))
     return 0 if not d.get("groups") else 1
@@ -279,6 +281,16 @@ def cmd_release(a) -> int:
     if report.get("release"):
         print(f"下单文件与核对报告：{report['release']['dir']}")
     return 0 if report.get("ok") else 1
+
+
+def cmd_showcase(a) -> int:
+    from .showcase import build_entry, build_index
+    if not a.run:
+        print(f"首页已更新：{build_index(Path(a.site))}")
+        return 0
+    page = build_entry(Path(a.run), Path(a.meta), Path(a.site))
+    print(f"展示页：{page}（首页 {Path(a.site) / 'index.html'} 已更新）")
+    return 0
 
 
 def cmd_summary(a) -> int:
@@ -713,6 +725,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verbose", action="store_true")
     p.set_defaults(fn=cmd_release)
 
+    p = sub.add_parser("showcase", help="生成展示网页（GitHub Pages）：从运行目录与说明文件生成 docs/showcase/<slug>/，并更新首页")
+    p.add_argument("run", nargs="?", help="运行目录（不给只重建首页）")
+    p.add_argument("--meta", help="说明文件 JSON：slug、title、wish（用户原话）、model、host、stats 等")
+    p.add_argument("--site", default="docs", help="网站目录（默认 docs，GitHub Pages 从 main 分支 /docs 发布）")
+    p.set_defaults(fn=cmd_showcase)
     p = sub.add_parser("summary", help="把运行结果压成十几行（默认最近一次运行）")
     p.add_argument("run", nargs="?", help="运行目录")
     p.add_argument("--board", help="取该板子最近一次运行")

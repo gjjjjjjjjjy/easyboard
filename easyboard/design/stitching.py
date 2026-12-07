@@ -7,7 +7,11 @@
      过孔外缘离其他网络铜皮（焊盘、走线、过孔）≥ 0.5 mm（保证覆铜能把过孔包住）；离已有过孔中心 ≥ 1.5 mm。
   V2 补孔与孤岛：铺铜后检查每一块顶层地铜皮。里面有地过孔 / 地焊盘、或贴着地焊盘的，算连好；
      只靠地走线连上的在铜皮内部补一个过孔（缩短回流路径），放不下就算了（已连上，报告里单列）；
-     连地走线也不碰的才是孤岛（悬空铜皮）——覆铜设为不保留孤岛，编辑器一般已删掉，仍有就报告位置。
+     连地走线也不碰的才是孤岛（悬空铜皮）：先试补过孔（补上就接到底层地）；放不下过孔的（多是两条走线之间的窄条），
+     在它的轮廓（外扩 NOPOUR_GROW）上放一块「禁止覆铜」区域再重新铺铜，把它去掉——悬空铜皮会当天线、窄条加工时易脱落。
+     覆铜虽设为不保留孤岛，读回的铜皮里仍有这种窄条（2026-12-07 ch340-usb-serial：14 × 93 mil，夹在 V3 与 USB_DP 走线之间，不碰任何地铜），
+     所以不依赖编辑器。禁止覆铜区按 PCB 记录图元 ID（eda.cli.remember_no_pour；按名称 NOPOUR_NAME 读回不可靠，只作补充），
+     每次补孔前先删掉上次的，重新排布时也一并清掉；用户自己画的区域不动。
      判断与编辑器一致：只看过孔 / 焊盘中心会把「经地走线连上」「贴着焊盘边、焊盘中心不在外框内」的铜皮误报成孤岛。
   V3 散热：器件最大的贴片焊盘、面积 ≥ 2 mm² 且是中位数的 3 倍以上（芯片底部散热焊盘、稳压器散热片）才算散热焊盘。
      接地的在焊盘内按 1.0 mm 间距打过孔阵列到底层地（焊盘内过孔下单时需塞孔或盖油）；接电源的不打孔（底层是地），
@@ -31,6 +35,8 @@ THERMAL_MIN_MM2 = 2.0
 THERMAL_PITCH = 1.0 * MM
 THERMAL_MARGIN = 0.45 * MM
 R = VIA_DIA / 2
+NOPOUR_GROW = 2.0             # 去孤岛的禁止覆铜区比孤岛轮廓外扩 2 mil（圆弧按弦近似，外扩保证不留碎边；孤岛与别的地铜之间隔着其他网络的铜和两倍间距，外扩碰不到）
+NOPOUR_NAME = "EasyBoard 孤岛禁铺"
 
 
 def _box_dist(p, b) -> float:
@@ -282,3 +288,43 @@ def plan_island_vias(fills: list[list[list[tuple]]], lonely: list[int], cu: Copp
         else:
             failed.append(k)
     return made, failed
+
+
+def grow(ring: list[tuple], d: float) -> list[tuple]:
+    """多边形向外偏移 d（斜接，尖角处限长）。不分顺逆时针。"""
+    pts = [q for i, q in enumerate(ring) if math.dist(q, ring[i - 1]) > 1e-6] or list(ring)
+    n = len(pts)
+    if n < 3:
+        return list(ring)
+    area2 = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+    sgn = 1.0 if area2 > 0 else -1.0
+
+    def normal(a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        l = math.hypot(dx, dy)
+        return (sgn * dy / l, -sgn * dx / l)
+    out = []
+    for i in range(n):
+        n1, n2 = normal(pts[i - 1], pts[i]), normal(pts[i], pts[(i + 1) % n])
+        k = d / max(1.0 + n1[0] * n2[0] + n1[1] * n2[1], 0.25)
+        out.append((round(pts[i][0] + k * (n1[0] + n2[0]), 3), round(pts[i][1] + k * (n1[1] + n2[1]), 3)))
+    return out
+
+
+def plan_islands(fills: list[list[list[tuple]]], anchors: list[tuple], pads: dict, lines: list[dict], cu: "Copper", ground: str) -> dict:
+    """V2：缺地过孔的铜皮补过孔；补不进去、又不碰任何地铜的（孤岛）给出禁止覆铜区轮廓。
+    返回 {need: 缺地过孔的序号, vias: 补的过孔, noPour: [轮廓], dropped: 用禁止覆铜区去掉的序号}。"""
+    pad_touch, track_touch = ground_touch(pads, [], ground), ground_touch({}, lines, ground)
+    need = islands(fills, anchors, pad_touch)
+    made, failed = plan_island_vias(fills, need, cu, ground) if need else ([], [])
+    floating = set(islands(fills, anchors, pad_touch + track_touch)) if failed else set()
+    dropped = [k for k in failed if k in floating]
+    return {"need": need, "vias": made, "noPour": [grow(fills[k][0], NOPOUR_GROW) for k in dropped], "dropped": dropped}
+
+
+def classify_islands(fills: list[list[list[tuple]]], anchors: list[tuple], pads: dict, lines: list[dict], ground: str) -> tuple[list[int], list[int]]:
+    """补孔后复查：（只经地走线连上、里面没有地过孔 / 焊盘的序号，孤岛序号）。"""
+    pad_touch, track_touch = ground_touch(pads, [], ground), ground_touch({}, lines, ground)
+    weak = islands(fills, anchors, pad_touch)
+    floating = set(islands(fills, anchors, pad_touch + track_touch))
+    return [k for k in weak if k not in floating], [k for k in weak if k in floating]

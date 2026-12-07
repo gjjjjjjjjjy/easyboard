@@ -88,6 +88,8 @@ python3 -m venv .venv                        # Windows：py -m venv .venv
 | 找不到 `easyboard` 命令 | 没有安装 | 在仓库里 `pip install -e .`，或在仓库目录用 `python3 -m easyboard` |
 | Agent 看不到 Skill | 没有装到该宿主 | `easyboard skills install --host codex`（或 `opencode`、`all`） |
 | 命令被中途终止 | 宿主的命令超时太短（`build` 需要 30–60 秒） | 调大该宿主的命令超时 |
+| 客户端在跑却没有窗口，点程序坞图标没反应 | 嘉立创是单实例应用，窗口全关后进程仍在后台（命令行服务还活着），点图标只激活进程、不新建窗口 | `easyboard window` 新开窗口；或 `easyboard doctor --fix` |
+| 用编辑器命令行 `open --path` 看过工程之后，运行报 `PROJECT_BUSY`（来源不明）或「PCB 未能加载」 | 直接用命令行打开工程留下的无头会话没有登记，不会自动关闭，一直占着工程 | 看 PCB 用 `easyboard inspect`（用完即关）；已经留下的确认没人在用后 `easyboard doctor --fix` 关闭 |
 | 运行中途报 `SESSION_CLOSED` | 会话被外部关掉，通常是另一个程序用编辑器命令行 `session close` 清理会话时把正在跑的运行一起关了 | 同一工程同一时间只跑一个运行；清理会话只用 `easyboard doctor --fix`（只关运行已结束的遗留会话），不要直接 `session close`；等别的运行结束后重跑 |
 | 「PCB 文档未能加载（notLoaded）」「获取所有器件失败，请先激活图页」或 `PROJECT_BUSY` | 同一工程被另一个会话占着：上一次失败或被终止的运行留下的无头会话、另一个仍在跑的运行，或编辑器窗口里开着这块 PCB | 本程序留下的遗留会话会在下次运行前自动关闭；另一个运行在用就等它结束；提示来源不明时确认没有别的程序在用，再运行 `easyboard doctor --fix`；编辑器窗口里开着的 PCB 标签页先关掉 |
 
@@ -130,6 +132,7 @@ easyboard reroute --project demo1 --board stm32-min --spec examples/stm32-min/sp
 easyboard selftest                             # 不开编辑器的自检：测试 + 示例规格检查
 easyboard golden                               # 规则有意修改后重新生成回归存档
 easyboard evidence                             # 把各示例板最近一次通过的结果拷到 docs/evidence
+easyboard showcase runs/<运行目录> --meta meta.json   # 生成展示网页到 docs/（GitHub Pages）：许愿原话、模型与对话统计、原理图 / PCB、每步结果、下单文件
 ```
 
 `build` 加 `--verbose` 打印每步完整摘要。

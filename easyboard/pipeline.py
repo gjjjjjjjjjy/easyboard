@@ -20,7 +20,7 @@ from .design.sch_draw import plan_drawing
 from .design.sch_pages import plan_page_actions, summarize as summarize_pages
 from .design.sch_layout import STUB as SCH_STUB
 from .design.spec import DesignSpec
-from .eda.cli import EdaCli, EdaError, default_project_root
+from .eda.cli import EdaCli, EdaError, default_project_root, no_pour_ids, remember_no_pour
 from .design.pcb_place import check_pcb, plan_pcb
 from .design.pcb_render import render_png, render_routed_png, render_text
 from .design.route_plan import plan_routing, render_routing_md, summarize as route_summary
@@ -29,6 +29,7 @@ from .design.sch_layout import is_ground
 from .verify.layout import summarize_pcb_drc, summarize_sch_drc
 from .verify.netlist import verify_netlist
 from .verify.pins import pin_name_matches
+from .design.stitching import NOPOUR_NAME
 
 MM_TO_MIL = 1 / 0.0254
 
@@ -216,55 +217,54 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
                             + f"，其余网络自动布线（{state}），DRC "
                             + ("0 个错误" if not cats else str(cats)) + f"，保存 {r.get('saved')}")
         if stitch and pcb_mode != "autolayout":
-            run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (0, 0), f"{spec.name} [{route_style}]")
+            run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (0, 0), f"{spec.name} [{route_style}]", ids["pcbUuid"])
 
 
 
 def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, board_mil, rp: dict, routed: dict,
-               origin: tuple[float, float] = (0, 0), title: str = "") -> None:
+               origin: tuple[float, float] = (0, 0), title: str = "", pcb_uuid: str | None = None) -> None:
     """布线后加过孔（V1 地缝合、V2 孤岛补孔、V3 散热），见 design/stitching.py。pads 为板框坐标；routed 与 rp 的铺铜为编辑器坐标。"""
-    from .design.stitching import Copper, _hulls, ground_touch, island_info, islands, parse_rings, plan_island_vias, plan_stitching
+    from .design.stitching import NOPOUR_NAME, Copper, _hulls, classify_islands, island_info, parse_rings, plan_islands, plan_stitching
     ox, oy = origin
     ground = rp["groundNet"]
     lines = [{**l, "x0": l["x0"] - ox, "y0": l["y0"] - oy, "x1": l["x1"] - ox, "y1": l["y1"] - oy} for l in routed.get("lines", [])]
     vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in routed.get("vias", [])]
     pours = [{**q, "rect": [q["rect"][0] - ox, q["rect"][1] - oy, q["rect"][2] - ox, q["rect"][3] - oy]} for q in rp["pours"]["pours"]]
     gv = rp["groundVias"]
-    via_args = {"net": ground, "holeMil": gv.get("holeMil") or 11.81, "diameterMil": gv.get("diameterMil") or 23.62}
+    via_args = {"net": ground, "holeMil": gv.get("holeMil") or 11.81, "diameterMil": gv.get("diameterMil") or 23.62, "noPourName": NOPOUR_NAME}
     final_vias: list[dict] = []
     with log.step("pcb_stitch") as s:
         plan = plan_stitching(pads, tuple(board_mil), ground, lines, vias, pours, _slots_of(rp))
         first = plan["thermal"] + plan["stitch"]
-        r1 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in first], "drc": False}, 300000)
+        r1 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in first], "drc": False,
+                                        "clearNoPour": True, "noPourIds": no_pour_ids(pcb_uuid)}, 300000)   # 先删上次去孤岛的禁止覆铜区
         to_board = lambda rings: [[(x - ox, y - oy) for x, y in ring] for ring in rings]
         top = [to_board(parse_rings(f["polygon"])) for f in r1["fills"] if f["layer"] == 1]
         gnd_pads = [(q["x"], q["y"]) for c in pads.values() for q in c["pads"] if q["net"] == ground]
         anchors = [(v["x"] - ox, v["y"] - oy) for v in r1["vias"] if v["net"] == ground] + gnd_pads
-        # 要补孔的：里面没有地过孔 / 地焊盘、也不贴着地焊盘的铜皮（只靠走线连上的也补，缩短回流路径）；
-        # 孤岛：连地走线也不碰的（覆铜不保留孤岛，编辑器一般已删掉，仍有就报告位置）
-        pad_touch, track_touch = ground_touch(pads, [], ground), ground_touch({}, lines, ground)
-        lonely = islands(top, anchors, pad_touch)
-        made, failed = [], []
-        if lonely:
-            cu = Copper(pads, lines, [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r1["vias"]], _hulls(pads), _slots_of(rp))
-            made, failed = plan_island_vias(top, lonely, cu, ground)
-        r2 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in made], "drc": True}, 300000)
+        # V2（design/stitching.py）：缺地过孔的铜皮补过孔；补不进去、又不碰任何地铜的孤岛用禁止覆铜区去掉
+        cu = Copper(pads, lines, [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r1["vias"]], _hulls(pads), _slots_of(rp))
+        isl = plan_islands(top, anchors, pads, lines, cu, ground)
+        lonely, made = isl["need"], isl["vias"]
+        r2 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in made], "drc": True,
+                                        "noPour": [[[x + ox, y + oy] for x, y in ring] for ring in isl["noPour"]]}, 300000)
         top2 = [to_board(parse_rings(f["polygon"])) for f in r2["fills"] if f["layer"] == 1]
         anchors2 = [(v["x"] - ox, v["y"] - oy) for v in r2["vias"] if v["net"] == ground] + gnd_pads
-        weak = islands(top2, anchors2, pad_touch)
-        floating = set(islands(top2, anchors2, pad_touch + track_touch))
-        still = [k for k in weak if k in floating]
+        track_only, still = classify_islands(top2, anchors2, pads, lines, ground)
+        remember_no_pour(pcb_uuid, r2.get("regionIds") or [])
         drc = r2.get("drc") or {}
         final_vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r2["vias"]]
         out = {"thermal": plan["thermal"], "stitch": plan["stitch"], "islandVias": made, "islandsBefore": len(lonely),
-               "trackOnly": len(weak) - len(still), "islandsLeft": len(still), "islandsLeftAt": [island_info(top2[k]) for k in still], "topPieces": len(top2), "notes": plan["notes"], "rules": plan["rules"], "drc": drc}
+               "trackOnly": len(track_only), "islandsRemoved": len(isl["dropped"]), "noPourRegions": r2.get("regions"), "noPourCleared": r1.get("regionsCleared"), "noPourErrors": r2.get("regionErrors") or [], "noPourReadback": r2.get("regionReadback") or [], "islandsLeft": len(still), "islandsLeftAt": [island_info(top2[k]) for k in still], "topPieces": len(top2), "notes": plan["notes"], "rules": plan["rules"], "drc": drc}
         s["output"] = out
         s["ok"] = not drc.get("groups") and not drc.get("error")
         report["stitching"] = {k: (len(v) if isinstance(v, list) and k in ("thermal", "stitch", "islandVias") else v)
                                for k, v in out.items() if k not in ("rules",)}
         s["summary"] = ("；".join(plan["notes"])
-                        + (f"；顶层地铜皮 {len(top2)} 块，缺地过孔 {len(lonely)} 块、补孔 {len(made)} 个、孤岛 {len(still)} 块" if top2 else "")
-                        + (f"、只经地走线连上且放不下过孔 {len(weak) - len(still)} 块" if len(weak) > len(still) else "")
+                        + (f"；顶层地铜皮 {len(top2)} 块，缺地过孔 {len(lonely)} 块、补孔 {len(made)} 个" if top2 else "")
+                        + (f"、孤岛放不下过孔用禁止覆铜区去掉 {len(isl['dropped'])} 块" if isl["dropped"] else "")
+                        + (f"、剩余孤岛 {len(still)} 块" if top2 else "")
+                        + (f"、只经地走线连上且放不下过孔 {len(track_only)} 块" if track_only else "")
                         + ("（中心 " + "、".join(f"({i['center'][0]}, {i['center'][1]})" for i in out["islandsLeftAt"]) + " mil，板框坐标）" if still else "")
                         + f"；DRC " + ("0 个错误" if not drc.get("groups") else str(drc.get("groups"))))
         fills = [(f["layer"], to_board(parse_rings(f["polygon"]))) for f in r2["fills"]]
@@ -277,8 +277,10 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, bo
         md = log.dir / "routing.md"
         if md.exists():
             md.write_text(md.read_text(encoding="utf-8") + "\n## 布线后过孔（地缝合 / 散热）\n\n" + "\n".join(f"- {n}" for n in plan["notes"])
-                          + (f"\n- 顶层地铜皮 {len(top2)} 块；缺地过孔 {len(lonely)} 块，补孔 {len(made)} 个；孤岛（不碰任何地铜）{len(still)} 块" if top2 else "")
-                          + (f"；只经地走线连上、放不下过孔 {len(weak) - len(still)} 块" if len(weak) > len(still) else "")
+                          + (f"\n- 顶层地铜皮 {len(top2)} 块；缺地过孔 {len(lonely)} 块，补孔 {len(made)} 个" if top2 else "")
+                          + (f"；孤岛放不下过孔、用禁止覆铜区去掉 {len(isl['dropped'])} 块" if isl["dropped"] else "")
+                          + (f"；剩余孤岛（不碰任何地铜）{len(still)} 块" if top2 else "")
+                          + (f"；只经地走线连上、放不下过孔 {len(track_only)} 块" if track_only else "")
                           + f"\n- DRC：" + ("0 个错误" if not drc.get("groups") else str(drc.get("groups"))) + "\n", encoding="utf-8")
     run_via_in_pad(log, report, pads, final_vias)
 
@@ -770,7 +772,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
             run_sim(log, report, spec, parts)
             if relayout:  # 重新排布：保留器件对象，清掉程序生成的走线 / 过孔 / 覆铜 / 板框，再按规则重新排布、铺铜、布线
                 with log.step("pcb_clear") as s:
-                    r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"]}, 180000)
+                    r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"])}, 180000)   # 连同去孤岛的禁止覆铜区
+                    remember_no_pour(ids["pcbUuid"], [])
                     s["output"], s["summary"] = r, f"删除 {r['removed']}，保留器件 {r['components']} 个"
                 run_pcb(sess, log, report, spec, ids, "rules", True, route_style or "chamfer45", signal_width)
                 report["ok"] = True
@@ -848,7 +851,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                     + f"；DRC {'0 个错误' if not cats else cats}")
                 report["routing"] = {"style": route_style, "widthClasses": classes, "stats": r.get("stats")}
                 report["direct"] = rp["direct"]["stats"]
-                run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (box[0], box[1]), f"{spec.board_name} [{route_style}]")
+                run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (box[0], box[1]), f"{spec.board_name} [{route_style}]", ids["pcbUuid"])
             report["ok"] = True
     except (EdaError, StepFailed) as e:
         report["error"] = str(e)

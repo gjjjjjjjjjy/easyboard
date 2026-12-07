@@ -69,6 +69,37 @@ class StitchTest(unittest.TestCase):
         self.assertEqual(info["bbox"], [200, 200, 300, 260])
         self.assertEqual(info["areaMil2"], 6000)
 
+    def test_grow_offsets_outward_either_winding(self):
+        from easyboard.design.stitching import grow
+        sq = [(0, 0), (10, 0), (10, 10), (0, 10)]
+        for ring in (sq, sq[::-1]):
+            g = grow(ring, 2)
+            self.assertEqual(sorted(g), [(-2, -2), (-2, 12), (12, -2), (12, 12)])
+
+    def test_narrow_floating_strip_gets_no_pour_region(self):
+        """两条走线之间放不下过孔、又不碰任何地铜的窄条（ch340-usb-serial 实测 14 × 93 mil）：给出禁止覆铜区去掉它；
+        只经地走线连上的窄条不去掉；放得下过孔的孤岛补过孔。"""
+        from easyboard.design.stitching import NOPOUR_GROW, classify_islands, plan_islands
+        strip = [[(415.5, 373.4), (429.9, 373.4), (429.9, 466.0), (415.5, 466.0)]]
+        big = [[(600, 100), (700, 100), (700, 200), (600, 200)]]
+        lines = [{"net": "V3", "layer": 1, "x0": 397.4, "y0": 409.6, "x1": 397.4, "y1": 491.8, "width": 8},
+                 {"net": "USB_DP", "layer": 1, "x0": 448.0, "y0": 491.8, "x1": 448.0, "y1": 371.7, "width": 8}]
+        cu = Copper({}, lines, [], [])
+        r = plan_islands([strip, big], [], {}, lines, cu, "GND")
+        self.assertEqual(r["need"], [0, 1])
+        self.assertEqual([v["island"] for v in r["vias"]], [1])           # 大块补过孔
+        self.assertEqual(r["dropped"], [0])                               # 窄条放不下过孔 → 禁止覆铜区
+        xs = [p[0] for p in r["noPour"][0]]
+        self.assertAlmostEqual(min(xs), 415.5 - NOPOUR_GROW)
+        self.assertAlmostEqual(max(xs), 429.9 + NOPOUR_GROW)
+        self.assertGreater(min(xs) - 397.4 - 4, 6)                        # 外扩后离两侧走线仍有间距
+        # 同样的窄条若有地走线顶到它：已连上，不去掉，复查时单列
+        gl = lines + [{"net": "GND", "layer": 1, "x0": 422, "y0": 466, "x1": 422, "y1": 520, "width": 8}]
+        r2 = plan_islands([strip], [], {}, gl, Copper({}, gl, [], []), "GND")
+        self.assertEqual(r2["dropped"], [])
+        self.assertEqual(classify_islands([strip], [], {}, gl, "GND"), ([0], []))
+        self.assertEqual(classify_islands([strip], [], {}, lines, "GND"), ([], [0]))
+
 
 class PowerPourTest(unittest.TestCase):
     def test_theta_to_area(self):

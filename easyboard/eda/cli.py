@@ -308,11 +308,57 @@ def _forget_session(sid: str) -> None:
         pass
 
 
+def no_pour_ids(pcb_uuid: str | None) -> list[str]:
+    """本程序在这块 PCB 上放过的「去孤岛禁止覆铜区」图元 ID（下次补孔前、重新排布时据此删除；按名称识别在编辑器里不可靠）。"""
+    try:
+        return list(json.loads((state_dir() / "no_pour.json").read_text(encoding="utf-8")).get(pcb_uuid or "", []))
+    except (OSError, ValueError):
+        return []
+
+
+def remember_no_pour(pcb_uuid: str | None, ids: list[str]) -> None:
+    if not pcb_uuid:
+        return
+    f = state_dir() / "no_pour.json"
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if ids:
+        data[pcb_uuid] = list(ids)
+    else:
+        data.pop(pcb_uuid, None)
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _session_record(sid: str) -> dict | None:
     try:
         return json.loads((_sessions_dir() / f"{sid}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def _proc_desc(pid) -> str:
+    """进程在做什么（命令行里 easyboard 之后的部分）与已运行时间，写进 PROJECT_BUSY 提示，让人或模型看出这是正在跑的运行、不是遗留会话。
+    只在 macOS / Linux 上读 ps；读不到返回空串。"""
+    if os.name == "nt":
+        return ""
+    try:
+        out = subprocess.run(["ps", "-o", "etime=", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    if not out:
+        return ""
+    etime, _, cmd = out.partition(" ")
+    cmd = cmd.strip()
+    i = cmd.find("easyboard")
+    what = cmd[i:] if i >= 0 else cmd
+    what = what.replace(str(Path.home()), "~")
+    return f"{what[:120]}，已运行 {etime.strip()}"
 
 
 def _pid_alive(pid) -> bool:
@@ -425,12 +471,13 @@ class EdaCli:
                     pass
                 _forget_session(x["sessionId"])
             elif rec:
-                busy.append(f"{x['sessionId']}（EasyBoard 进程 {rec.get('pid')} 仍在运行）")
+                desc = _proc_desc(rec.get('pid'))
+                busy.append(f"{x['sessionId']}（另一个 EasyBoard 运行正在用：进程 {rec.get('pid')}" + (f"，{desc}" if desc else "") + "）")
             else:
                 busy.append(f"{x['sessionId']}（来源不明的命令行会话）")
         if busy:
-            raise EdaError("PROJECT_BUSY", f"工程 {path} 正被其他会话使用：{'；'.join(busy)}。等那个运行结束后重试；"
-                           "确认没有程序在用时运行 easyboard doctor --fix 关闭遗留会话")
+            raise EdaError("PROJECT_BUSY", f"工程 {path} 正被其他会话使用：{'；'.join(busy)}。另一个 EasyBoard 运行在用就等它结束后重试，"
+                           "不要去关它的会话；来源不明的会话确认没有程序在用后，运行 easyboard doctor --fix 关闭（不要直接用编辑器命令行 session close）")
         return user
 
     def stale_sessions(self) -> list[dict]:
