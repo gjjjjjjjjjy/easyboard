@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EasyBoard · 说一句话，得到一块能下单的板子</title>
+<meta name="description" content="EasyBoard：硬件全流程 Agent，许愿式做硬件。">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="hero"><div class="wrap"><div class="nav"><a class="brand" href="index.html"><i></i>EasyBoard</a><nav><a href="index.html#showcase">展示</a><a href="index.html#flow">怎么工作</a><a href="https://github.com/gjjjjjjjjjy/easyboard">GitHub</a></nav></div><div class="hero-grid"><div><p class="eyebrow">嘉立创 EDA × AI Agent</p><h1>说一句话，<br>得到一块<em>能下单</em>的板子</h1><p class="lead">EasyBoard 是一个 Agent Skill 加一套固定程序。模型理解需求、选型、写设计规格；程序画原理图、读数据手册、仿真、排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。下面的板子由 DeepSeek-V4.1-Flash 驱动完成。</p><div class="btns"><a class="btn primary" href="#showcase">看展示</a><a class="btn ghost" href="https://github.com/gjjjjjjjjjy/easyboard">GitHub 源码</a></div></div><a class="board-stage" href="showcase/demo1-2layer/index.html"><img src="showcase/demo1-2layer/board_top.svg" alt="Demo 1 · 两层板：USB-C 转 3.3V 串口"><span class="board-tag">DeepSeek-V4.1-Flash 做的 · Demo 1 · 两层板：USB-C 转 3.3V 串口</span></a></div></div></header>
+<main>
+<div class="wrap band"><div class="grid"><div class="kpi"><div class="k">需求</div><div class="v num">一句话</div><div class="d">说出功能、供电、接口与尺寸</div></div><div class="kpi"><div class="k">闭环步骤</div><div class="v num">26 步</div><div class="d">每步回读核对，失败即停</div></div><div class="kpi good"><div class="k">PCB DRC</div><div class="v num">0 个错误</div><div class="d">嘉立创两层板工艺规则</div></div><div class="kpi"><div class="k">板框</div><div class="v num">26.5 × 28.5 mm</div><div class="d">两层板，按器件占用自动收紧</div></div></div></div><section class="wrap" id="flow"><h2>从一句话到下单文件</h2><p class="sub">模型做判断，程序做执行与核对。同样的规格得到同样的板子，换模型也一样。</p><div class="flow"><div class="node"><div class="via"></div><div><b>许愿</b><span>说出想要的板子：功能、供电、接口、尺寸</span></div></div><div class="node"><div class="via"></div><div><b>规格</b><span>Agent 选型、写设计规格；常用电路由模板计算元件值</span></div></div><div class="node"><div class="via"></div><div><b>原理图</b><span>按功能块分区绘制，回读网表逐脚核对</span></div></div><div class="node"><div class="via"></div><div><b>核对</b><span>读数据手册比对引脚、器件降额、ngspice 电源仿真</span></div></div><div class="node"><div class="via"></div><div><b>PCB</b><span>规则排布、电源先布、固定脚本直连、铺铜与缝合过孔，DRC 为 0</span></div></div><div class="node"><div class="via"></div><div><b>下单</b><span>导出 Gerber / BOM / 坐标并逐项核对</span></div></div></div></section><section class="wrap" id="showcase"><h2>展示</h2><p class="sub">每块板都写明用的哪个模型、对话了多少轮；结果全部取自运行记录。</p><div class="cards"><a class="card" href="showcase/demo1-2layer/index.html"><div class="pic"><img src="showcase/demo1-2layer/board_top.svg" alt="Demo 1 · 两层板：USB-C 转 3.3V 串口" loading="lazy"></div><div class="body"><div><span class="chip cu">DeepSeek-V4.1-Flash</span><span class="chip">两层板</span></div><div class="t">Demo 1 · 两层板：USB-C 转 3.3V 串口</div><div class="m num">26.5 × 28.5 mm · DRC 0 个错误 · 2026-12-07</div><div class="w">“USB Type-C 转 3.3V 电平 TTL 串口：CH340C 的 VCC 与 V3 都接 3V3（V3 加 100nF），TXD/RXD/DTR/RTS 全为 3.3V 电平；电脑 USB 的 5V 经 XC6206P332MR（200mA、SOT-23、低压差）稳到 3.3V，输入 1µF+10µF、输出 1µF+10µF；CC1/CC2 各 5.1kΩ 下拉（设备端请求 5V）；排针 7 脚：1 5V、2 3V3、3 GND、4 TXD、5 RXD、6 DTR、7 RTS，DTR、RTS 供 ESP32/STM32 自动下载；USB 全速 12Mbps、走线短，不做阻抗控制；外壳接地。”</div></div></a></div></section><section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks"><div class="check"><b>规格检查</b><span>悬空网络、缺电流、引脚名、接口线序与描述一致</span></div><div class="check"><b>网表逐脚核对</b><span>回读编辑器网表，与规格逐脚比对</span></div><div class="check"><b>读数据手册</b><span>下载立创手册本地解析引脚表，与符号比对</span></div><div class="check"><b>电源仿真</b><span>ngspice：电压、压差余量、功耗、LED 电流</span></div><div class="check"><b>器件降额</b><span>电容耐压、稳压器、二极管、TVS、MOSFET、保险丝</span></div><div class="check"><b>PCB 规则</b><span>电源先布、直连优先、槽孔避让、泪滴、孤岛处理，DRC 为 0</span></div><div class="check"><b>发版核对</b><span>Gerber / BOM / 坐标 / IPC 网表导出后逐项核对</span></div></div></section>
+</main>
+<footer><div class="wrap">
+  <div class="tags"><span>#嘉立创EDA AI生态热身赛</span><span>#嘉立创EDA CLI API AI硬件开发工具生态热身赛</span></div>
+  <p>EasyBoard 是第三方社区项目，只使用嘉立创 EDA 专业版内置的官方 CLI，非嘉立创官方产品。页面由 <code>easyboard showcase</code> 从运行记录生成；板图为示意渲染，以下单文件为准。
+  源码：<a href="https://github.com/gjjjjjjjjjy/easyboard">https://github.com/gjjjjjjjjjy/easyboard</a></p>
+</div></footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

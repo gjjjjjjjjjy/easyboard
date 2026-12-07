@@ -1,0 +1,22 @@
+{
+ "slug": "demo1-2layer",
+ "title": "Demo 1 · 两层板：USB-C 转 3.3V 串口",
+ "wishLabel": "需求（取自设计规格）",
+ "wish": "USB Type-C 转 3.3V 电平 TTL 串口：CH340C 的 VCC 与 V3 都接 3V3（V3 加 100nF），TXD/RXD/DTR/RTS 全为 3.3V 电平；电脑 USB 的 5V 经 XC6206P332MR（200mA、SOT-23、低压差）稳到 3.3V，输入 1µF+10µF、输出 1µF+10µF；CC1/CC2 各 5.1kΩ 下拉（设备端请求 5V）；排针 7 脚：1 5V、2 3V3、3 GND、4 TXD、5 RXD、6 DTR、7 RTS，DTR、RTS 供 ESP32/STM32 自动下载；USB 全速 12Mbps、走线短，不做阻抗控制；外壳接地。",
+ "model": "DeepSeek-V4.1-Flash",
+ "effort": "High",
+ "date": "2026-12-07",
+ "stats": {
+  "turns": 11,
+  "steps": 211,
+  "tokens": "43.3M",
+  "cacheHit": "99.6%",
+  "tokPerSec": 206
+ },
+ "notes": [
+  "对话统计为这次 DeepSeek 会话的累计值，含排查与重跑。",
+  "紧凑版：板框由原版 21.5 × 39.0 mm 改为 26.5 × 28.5 mm，最长边短 10.5 mm（功能块拆细后重新排布）。"
+ ],
+ "order": 10,
+ "run": "runs/20261207-023725-ch340-usb3v3-modify"
+}

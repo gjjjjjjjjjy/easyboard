@@ -427,7 +427,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 neck = neck if neck and _carries(neck, props.get(e["net"], {})) else None   # 收窄后仍要承载网络电流
                 pieces = None
                 for src, dst, box_src, box_dst in ((e["a"], e["to"], e["boxA"], e["boxB"]), (e["b"], e["from"], e["boxB"], e["boxA"])):
-                    pieces = maze_route(obs, e["net"], src, None, box_dst, w, targets=group_targets(e["net"], dst),
+                    dst_pt = ((box_dst[0] + box_dst[2]) / 2, (box_dst[1] + box_dst[3]) / 2)  # 焊盘中心，终点集合为空时用
+                    pieces = maze_route(obs, e["net"], src, dst_pt, box_dst, w, targets=group_targets(e["net"], dst),
                                         neck=neck, neck_boxes=[box_src, box_dst])
                     if pieces:
                         break

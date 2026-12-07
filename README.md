@@ -46,6 +46,8 @@
 
 #嘉立创EDA AI生态热身赛
 
+在线展示：<https://gjjjjjjjjjy.github.io/easyboard/>（Demo 1：DeepSeek-V4.1-Flash 驱动完成的两层板，DRC 0；页面由 `easyboard showcase` 从运行记录生成）。
+
 设计说明与规则见 [docs/design.md](docs/design.md)，读数据手册的方案见 [docs/datasheet.md](docs/datasheet.md)，目标验收表、真实工程验证计划与测试用例见 [docs/acceptance.md](docs/acceptance.md)。
 
 ## 环境

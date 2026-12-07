@@ -149,6 +149,16 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
     mb = board.rects[main]
     mcx, mcy = (mb[0] + mb[2]) / 2, (mb[1] + mb[3]) / 2
 
+    # P0：其余器件也可用 atMm 指定坐标（规格文档允许逐器件指定；主芯片在上面的 P1 处理）。
+    # 已指定的器件不再参与自动排布，重叠仍由 check_pcb 的 P6 核对。连接器保留 edge 标记，电源出线走廊照常预留。
+    for ref in refs:
+        hh = hints.get(ref, {})
+        if ref == main or "atMm" not in hh or ref in place:
+            continue
+        commit(ref, hh["atMm"][0] * MIL, hh["atMm"][1] * MIL, int(hh.get("rotation", 0)), "P0 指定坐标")
+        if "edge" in hh:
+            place[ref]["edge"] = hh["edge"]
+
     def outward(p: dict) -> tuple[float, float]:
         """焊盘位于芯片哪条边，返回该边的外法向。"""
         d = {(-1, 0): p["ax"] - mb[0], (1, 0): mb[2] - p["ax"], (0, -1): p["ay"] - mb[1], (0, 1): mb[3] - p["ay"]}
@@ -190,6 +200,8 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
     pairs += [(vp, None) for vp in power if all(vp is not q[0] for q in pairs)]
     decap_pairs = {}
     for ref in sorted(decaps, key=lambda s: (len(s), s)):
+        if ref in place:  # 已用 atMm 指定坐标，不再按 P3 规则挪动
+            continue
         hint = hints.get(ref, {})
         if "near" in hint and pad_of(hint["near"]):
             vp = pad_of(hint["near"])
@@ -221,6 +233,11 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
         cb = (min(r[0] for r in board.rects.values()), min(r[1] for r in board.rects.values()),
               max(r[2] for r in board.rects.values()), max(r[3] for r in board.rects.values()))
         for ref in connectors:
+            if ref in place:  # 已用 atMm 指定位置：不再移动，但照常预留电源出线走廊
+                e = place[ref].get("edge")
+                if e:
+                    reserve_entry(ref, {"left": (-1, 0), "right": (1, 0), "bottom": (0, -1), "top": (0, 1)}[e])
+                continue
             hint = hints.get(ref, {})
             mine = set(pins[ref].values())
             placed_pads = [{"ax": place[o]["x"] + q["dx"], "ay": place[o]["y"] + q["dy"], "net": q["net"]}

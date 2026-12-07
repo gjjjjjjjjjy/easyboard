@@ -5,7 +5,8 @@
   · 每个展示一页：docs/showcase/<slug>/index.html，图片与下单文件复制到同一目录；首页 docs/index.html 列出全部展示。
   · 内容全部取自运行目录（report.json、各步摘要、原理图 / PCB 图、release/ 下单文件），不手写结果；同一运行生成同样的页面。
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
-  · meta.json：{slug, title, wish, model, effort?, host?, date?, stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes},
+  · meta.json：{slug, title, wish, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
+                stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes}, order?（越大越靠前，首页首屏放最靠前的一块）,
                 notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
@@ -36,6 +37,23 @@ IMAGES = [("schematic.png", "原理图（按功能块分区绘制，回读网表
           ("pcb_routed.png", "PCB 布线（红：顶层，蓝：底层，绿：过孔；虚线为固定脚本直连）")]
 
 
+def tidy(text: str) -> str:
+    """摘要里的 Python 字典 / 列表写法换成人读的样子：{'pours': 2, 'lines': 127} → pours 2、lines 127；['a', 'b'] → a、b。"""
+    import ast
+
+    def one(m):
+        try:
+            v = ast.literal_eval(m.group(0))
+        except (ValueError, SyntaxError):
+            return m.group(0)
+        if isinstance(v, dict):
+            return "、".join(f"{k} {w}" for k, w in v.items()) or "无"
+        if isinstance(v, (list, tuple)):
+            return "、".join(str(w) for w in v) or "无"
+        return m.group(0)
+    return re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]", one, text)
+
+
 def sanitize(text: str, run_dir: Path | None = None) -> str:
     """去掉本机信息：用户目录 → ~，运行目录前缀去掉。"""
     s = str(text)
@@ -53,7 +71,7 @@ def _e(s) -> str:
 def load_run(run_dir: Path) -> dict:
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
     steps = [{"name": s["name"], "label": STEP_LABELS.get(s["name"], s["name"]), "ok": bool(s.get("ok")),
-              "seconds": s.get("seconds") or 0, "summary": sanitize(s.get("summary") or "", run_dir)} for s in report.get("steps", [])]
+              "seconds": s.get("seconds") or 0, "summary": tidy(sanitize(s.get("summary") or "", run_dir))} for s in report.get("steps", [])]
     by = {s["name"]: s for s in steps}
     bom = []
     rel = report.get("release") or {}
@@ -97,66 +115,219 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
     return out
 
 
+PHASES = [
+    ("规格与选型", {"lint", "environment", "claim_session", "create_project", "find_board", "project_tree", "resolve_parts", "symbol_geometry", "pin_names"}),
+    ("原理图", {"prepare_pages", "sch_scan", "plan_schematic", "place_parts", "sch_refresh", "draw_zones", "draw_wires", "wire_nets", "schematic_check"}),
+    ("核对与仿真", {"verify_netlist", "datasheet_pins", "derating", "simulate"}),
+    ("PCB 排布", {"pcb_clear", "pcb_import", "pcb_prepare", "pcb_pads", "pcb_new_parts", "plan_pcb", "pcb_autolayout", "pcb_apply", "pcb_outline",
+                 "check_pcb", "fp_slots"}),
+    ("布线与铺铜", {"plan_routing", "pcb_route", "pcb_reroute", "pcb_repour", "pcb_stitch", "via_in_pad"}),
+    ("发版", {"release"}),
+]
+
+FLOW = [("许愿", "说出想要的板子：功能、供电、接口、尺寸"), ("规格", "Agent 选型、写设计规格；常用电路由模板计算元件值"),
+        ("原理图", "按功能块分区绘制，回读网表逐脚核对"), ("核对", "读数据手册比对引脚、器件降额、ngspice 电源仿真"),
+        ("PCB", "规则排布、电源先布、固定脚本直连、铺铜与缝合过孔，DRC 为 0"), ("下单", "导出 Gerber / BOM / 坐标并逐项核对")]
+
+CHECKS = [("规格检查", "悬空网络、缺电流、引脚名、接口线序与描述一致"), ("网表逐脚核对", "回读编辑器网表，与规格逐脚比对"),
+          ("读数据手册", "下载立创手册本地解析引脚表，与符号比对"), ("电源仿真", "ngspice：电压、压差余量、功耗、LED 电流"),
+          ("器件降额", "电容耐压、稳压器、二极管、TVS、MOSFET、保险丝"), ("PCB 规则", "电源先布、直连优先、槽孔避让、泪滴、孤岛处理，DRC 为 0"),
+          ("发版核对", "Gerber / BOM / 坐标 / IPC 网表导出后逐项核对")]
+
+# 走线纹理（首屏背景）：细线 + 过孔，低对比
+_TRACE_BG = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E"
+             "%3Cg fill='none' stroke='%23ffffff' stroke-opacity='.07' stroke-width='2'%3E"
+             "%3Cpath d='M0 40h70l30 30h80l20-20h40'/%3E%3Cpath d='M0 150h40l25-25h60l40 40h75'/%3E"
+             "%3Cpath d='M120 0v30l-20 20v40'/%3E%3Cpath d='M200 240v-50l-25-25v-30'/%3E%3C/g%3E"
+             "%3Cg fill='%23ffffff' fill-opacity='.09'%3E%3Ccircle cx='100' cy='90' r='5'/%3E%3Ccircle cx='175' cy='135' r='5'/%3E"
+             "%3Ccircle cx='70' cy='40' r='4'/%3E%3Ccircle cx='165' cy='165' r='4'/%3E%3C/g%3E%3C/svg%3E")
+
 CSS = """
-:root{--bg:#f7f7f4;--card:#ffffff;--ink:#1d1f21;--muted:#5d646b;--line:#e2e2dc;--accent:#0b6e4f;--accent-soft:#e3f1ea;--warn:#a15c00;--code:#f0f0ea}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121416;--card:#1b1e21;--ink:#e8e9ea;--muted:#9aa3ab;--line:#2c3035;--accent:#4cc495;--accent-soft:#163428;--warn:#e0a24a;--code:#22262a}}
-:root[data-theme="dark"]{--bg:#121416;--card:#1b1e21;--ink:#e8e9ea;--muted:#9aa3ab;--line:#2c3035;--accent:#4cc495;--accent-soft:#163428;--warn:#e0a24a;--code:#22262a}
+:root{--paper:#f5f3ec;--card:#fff;--ink:#15201a;--muted:#5d6a63;--line:#e3dfd3;--mask:#0d4a2f;--mask2:#12603d;--copper:#d2a64b;
+--copper-ink:#3a2a06;--ok:#13804e;--ok-soft:#e2f2e9;--bad:#b5560b;--code:#efece2;--shadow:0 1px 2px rgba(20,32,26,.06),0 8px 24px rgba(20,32,26,.06)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#0e1411;--card:#151d19;--ink:#e6ece8;--muted:#9aa9a1;--line:#24302a;
+--ok:#4cc58a;--ok-soft:#173326;--bad:#e59a4e;--code:#1a231f;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}}
+:root[data-theme="dark"]{--paper:#0e1411;--card:#151d19;--ink:#e6ece8;--muted:#9aa9a1;--line:#24302a;--ok:#4cc58a;--ok-soft:#173326;--bad:#e59a4e;
+--code:#1a231f;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-a{color:var(--accent)}
-.wrap{max-width:1040px;margin:0 auto;padding:0 16px}
-.top{border-bottom:1px solid var(--line);background:var(--card)}
-.top .wrap{display:flex;align-items:center;justify-content:space-between;height:56px}
-.brand{font-weight:700;text-decoration:none;color:var(--ink)}
-.brand span{color:var(--accent)}
-.top nav a{margin-left:18px;text-decoration:none;color:var(--muted);font-size:15px}
-.hero{padding:40px 0 8px}
-.eyebrow{color:var(--accent);font-weight:600;font-size:14px;letter-spacing:.02em;margin:0 0 8px}
-h1{font-size:30px;line-height:1.3;margin:0 0 16px}
-h2{font-size:21px;margin:40px 0 14px}
-.lead{color:var(--muted);max-width:760px}
-.wish{margin:18px 0 0;padding:16px 20px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px}
-.wish b{display:block;font-size:13px;color:var(--muted);font-weight:600;margin-bottom:6px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:20px}
-@media (max-width:520px){.grid{grid-template-columns:1fr 1fr}.tile .v{font-size:19px}}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.tile .k{font-size:13px;color:var(--muted)}
-.tile .v{font-size:22px;font-weight:700;margin:2px 0}
-.tile .d{font-size:13px;color:var(--muted);line-height:1.5}
-.tile.good .v{color:var(--accent)}
-figure{margin:0 0 18px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
-figure img{width:100%;height:auto;display:block;border-radius:6px;background:#fff}
-figcaption{font-size:14px;color:var(--muted);margin-top:8px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-.grid>*,.two>*,.cards>*{min-width:0}
-@media (max-width:760px){.two{grid-template-columns:1fr}h1{font-size:25px}}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14px}
-th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-weight:600;color:var(--muted);background:var(--code)}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+-webkit-font-smoothing:antialiased}
+a{color:var(--ok)}
+img{max-width:100%}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+.num,.mono{font-variant-numeric:tabular-nums}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* 首屏（绿油） */
+.hero{position:relative;color:#f1f5f2;background:radial-gradient(1200px 500px at 85% 10%,#1a7a4c 0,transparent 60%),
+  url("TRACE_BG"),linear-gradient(160deg,var(--mask2),var(--mask) 55%,#0a3b25);overflow:hidden}
+.hero a{color:#f1f5f2}
+.nav{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.01em;text-decoration:none;font-size:18px}
+.brand i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#f3d98b,#c99a3a);box-shadow:inset 0 0 0 4px #0d4a2f,0 0 0 2px #e6c26a}
+.nav nav a{margin-left:22px;text-decoration:none;opacity:.85;font-size:15px}
+.nav nav a:hover{opacity:1}
+.hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:48px;align-items:center;padding:40px 0 88px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;color:var(--copper);font-weight:700;font-size:14px;letter-spacing:.04em;margin:0 0 14px}
+.eyebrow:before{content:"";width:18px;height:2px;background:var(--copper)}
+.hero h1{font-size:44px;line-height:1.18;margin:0 0 18px;letter-spacing:-.01em}
+.hero h1 em{font-style:normal;color:var(--copper)}
+.hero p.lead{font-size:17px;color:#cfe0d6;margin:0 0 28px;max-width:560px}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:10px;font-weight:700;text-decoration:none;font-size:15px}
+.btn.primary{background:linear-gradient(135deg,#f0d27e,#d2a64b);color:var(--copper-ink)!important;box-shadow:0 6px 18px rgba(210,166,75,.3)}
+.btn.ghost{border:1.5px solid rgba(255,255,255,.35);color:#fff}
+.btn.ghost:hover{border-color:#fff}
+.board-stage{position:relative;perspective:1400px}
+.board-stage img{display:block;width:100%;filter:drop-shadow(0 30px 40px rgba(0,0,0,.45));transform:rotateX(14deg) rotateY(-16deg) rotateZ(3deg);
+  transition:transform .6s ease}
+.board-stage:hover img{transform:rotateX(4deg) rotateY(-4deg) rotateZ(1deg)}
+.board-tag{position:absolute;right:0;bottom:-6px;font-size:13px;color:#cfe0d6;background:rgba(0,0,0,.28);padding:4px 10px;border-radius:999px}
+
+/* 首屏下的数字条 */
+.band{margin-top:-46px;position:relative;z-index:2}
+.band .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+.kpi .k{font-size:13px;color:var(--muted)}
+.kpi .v{font-size:26px;font-weight:800;line-height:1.25;margin-top:2px}
+.kpi .d{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:4px}
+.kpi.good .v{color:var(--ok)}
+
+main section.wrap{margin-top:76px}
+main .band+section.wrap{margin-top:64px}
+h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
+.sub{color:var(--muted);margin:0 0 24px;max-width:720px}
+
+/* 流程：铜线 + 过孔 */
+.flow{display:grid;grid-template-columns:repeat(6,1fr);gap:0;position:relative;margin-top:8px}
+.flow:before{content:"";position:absolute;left:8%;right:8%;top:23px;height:4px;border-radius:2px;background:linear-gradient(90deg,#d2a64b,#e9c977,#d2a64b)}
+.node{position:relative;text-align:center;padding:0 8px}
+.node .via{width:50px;height:50px;margin:0 auto 12px;border-radius:50%;background:radial-gradient(circle,#0d4a2f 0 9px,#e9c977 10px 18px,#b98a2e 19px 24px,transparent 25px);
+  display:flex;align-items:center;justify-content:center}
+.node b{display:block;font-size:17px}
+.node span{display:block;font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:4px}
+
+/* 展示卡片 */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px}
+.card{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;text-decoration:none;color:var(--ink);
+  box-shadow:var(--shadow);transition:transform .2s ease,box-shadow .2s ease}
+.card:hover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(20,32,26,.08),0 18px 36px rgba(20,32,26,.12)}
+.card .pic{background:linear-gradient(160deg,var(--mask2),var(--mask));padding:22px;display:flex;justify-content:center}
+.card .pic img{height:210px;width:auto;filter:drop-shadow(0 12px 16px rgba(0,0,0,.35))}
+.card .body{padding:16px 18px 18px}
+.card .t{font-weight:800;font-size:18px;margin:8px 0 4px}
+.card .m{font-size:14px;color:var(--muted)}
+.card .w{font-size:14px;color:var(--muted);margin-top:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chip{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--ok-soft);color:var(--ok);font-weight:700;margin-right:6px}
+.chip.cu{background:#f6ead0;color:#7a5512}
+.hero .chip{background:rgba(255,255,255,.12);color:#e9f2ec}
+.hero .chip.cu{background:rgba(210,166,75,.22);color:#f3d98b}
+
+/* 检查项 */
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.check{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.check b{display:flex;align-items:center;gap:8px;font-size:16px}
+.check b:before{content:"";width:10px;height:10px;border-radius:50%;background:var(--copper);box-shadow:0 0 0 3px #f6ead0}
+.check span{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+
+/* 展示页首屏：对话 + 板子 */
+.crumb{font-size:14px;opacity:.8;margin:6px 0 18px}
+.crumb a{text-decoration:none}
+.hero h1.entry{font-size:36px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 22px}
+.chat{display:flex;flex-direction:column;gap:12px;max-width:600px}
+.msg{padding:14px 16px;border-radius:14px;font-size:15.5px;line-height:1.7}
+.msg small{display:block;font-size:12px;opacity:.75;font-weight:700;margin-bottom:4px;letter-spacing:.02em}
+.msg.user{background:#fff;color:#16221b;border-bottom-left-radius:4px;box-shadow:0 8px 20px rgba(0,0,0,.18)}
+.msg.bot{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-bottom-right-radius:4px;align-self:flex-end;width:92%}
+.viewer{text-align:center}
+.viewer img{width:100%;max-width:520px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.45))}
+.toggle{display:inline-flex;background:rgba(0,0,0,.25);border-radius:999px;padding:4px;margin-top:16px}
+.toggle button{appearance:none;border:0;background:transparent;color:#d8e6dd;font:inherit;font-size:14px;padding:6px 16px;border-radius:999px;cursor:pointer}
+.toggle button[aria-pressed="true"]{background:#f1f5f2;color:#0d4a2f;font-weight:700}
+.vnote{font-size:12.5px;color:#b9cfc2;margin-top:8px}
+
+/* 图、表 */
+figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow)}
+figure img{display:block;width:100%;height:auto;border-radius:8px;background:#fff;cursor:zoom-in}
+figcaption{font-size:14px;color:var(--muted);margin-top:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.agent{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.agent .kpi:first-child{grid-column:span 2}
+.notes{color:var(--muted);margin:14px 0 0;padding-left:20px}
+.phases{display:grid;gap:16px}
+.phase{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.phase>header{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:var(--code);font-weight:800}
+.phase>header span{font-weight:600;font-size:13.5px;color:var(--muted)}
+.step{display:grid;grid-template-columns:28px 190px 64px 1fr;gap:10px;padding:10px 18px;border-top:1px solid var(--line);font-size:14.5px;align-items:start}
+.step:first-of-type{border-top:0}
+.step .ic{width:20px;height:20px;border-radius:50%;background:var(--ok);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:3px}
+.step .ic.bad{background:var(--bad)}
+.step .lb{font-weight:700}
+.step .tm{color:var(--muted);text-align:right}
+.step .sm{color:var(--muted);font-size:13.5px;word-break:break-word}
+.scroll{overflow-x:auto;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+td.wrap{white-space:normal}
+th{font-weight:700;color:var(--muted);background:var(--code);font-size:13.5px}
 tr:last-child td{border-bottom:0}
-.scroll{overflow-x:auto}
-.ok{color:var(--accent);font-weight:700}
-.bad{color:var(--warn);font-weight:700}
-.num{white-space:nowrap;color:var(--muted)}
-.sum{color:var(--muted);word-break:break-word}
-pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px;overflow-x:auto;font-size:13.5px;line-height:1.55}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-ul.files{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:10px}
-ul.files a{display:inline-block;padding:8px 14px;background:var(--card);border:1px solid var(--line);border-radius:8px;text-decoration:none}
-.notes li{margin:4px 0}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:16px}
-.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;text-decoration:none;color:var(--ink)}
-.card img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff;border-bottom:1px solid var(--line)}
-.card .body{padding:14px 16px}
-.card .t{font-weight:700;font-size:17px}
-.card .m{font-size:14px;color:var(--muted);margin-top:4px}
-.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600;margin-right:6px}
-footer{margin:56px 0 0;border-top:1px solid var(--line);padding:22px 0 40px;color:var(--muted);font-size:14px}
-footer .tags span{margin-right:12px}
+.files{display:flex;flex-wrap:wrap;gap:12px}
+.file{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--card);border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--ink);min-width:220px}
+.file i{width:34px;height:34px;border-radius:8px;background:var(--ok-soft);color:var(--ok);font-style:normal;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+.file small{display:block;color:var(--muted);font-size:12.5px}
+pre{background:#0f1714;color:#dbe7e0;border-radius:14px;padding:18px 20px;overflow-x:auto;font-size:13.5px;line-height:1.65;margin:0}
+pre .c{color:#7f9a8b}
+
+/* 放大看图 */
+.lb-wrap{position:fixed;inset:0;background:rgba(6,12,9,.88);display:none;align-items:center;justify-content:center;padding:24px;z-index:50;cursor:zoom-out}
+.lb-wrap.on{display:flex}
+.lb-wrap img{max-width:100%;max-height:100%;border-radius:8px;background:#fff}
+
+footer{margin-top:72px;background:#0b1510;color:#9fb3a8;padding:28px 0 44px;font-size:14px}
+footer a{color:#cfe0d6}
+footer .tags span{margin-right:14px;color:#cfe0d6}
+
+@media (max-width:900px){
+ .hero-grid{grid-template-columns:1fr;gap:28px;padding:24px 0 80px}
+ .hero h1{font-size:32px}.hero h1.entry{font-size:28px}
+ .board-stage img{transform:none}
+ .board-tag{position:static;display:inline-block;margin-top:12px}
+ .band .grid{grid-template-columns:1fr 1fr}
+ .flow{grid-template-columns:1fr;gap:14px}
+ .flow:before{left:24px;right:auto;top:10px;bottom:10px;width:4px;height:auto}
+ .node{display:grid;grid-template-columns:50px 1fr;gap:14px;text-align:left;padding:0}
+ .node .via{margin:0}
+ .two{grid-template-columns:1fr}
+ .step{grid-template-columns:24px 1fr 56px}
+ .step .sm{grid-column:2 / 4}
+ .nav nav a{margin-left:14px}
+}
+@media (max-width:420px){.kpi .v{font-size:20px}.hero h1{font-size:28px}.kpi{padding:14px}}
+""".replace("TRACE_BG", _TRACE_BG)
+
+JS = """
+(function(){
+  var t=document.querySelectorAll('[data-layer]');
+  t.forEach(function(b){b.addEventListener('click',function(){
+    var img=document.getElementById('board');img.src=b.getAttribute('data-layer');
+    t.forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});
+    var n=document.getElementById('vnote');if(n)n.textContent=b.getAttribute('data-note')||'';});});
+  var w=document.createElement('div');w.className='lb-wrap';w.innerHTML='<img alt="">';document.body.appendChild(w);
+  document.querySelectorAll('figure img').forEach(function(i){i.addEventListener('click',function(){w.firstChild.src=i.src;w.firstChild.alt=i.alt;w.classList.add('on');});});
+  w.addEventListener('click',function(){w.classList.remove('on');});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')w.classList.remove('on');});
+})();
 """
 
 
-def _page(title: str, body: str, depth: int) -> str:
+def _nav(up: str) -> str:
+    return (f'<div class="nav"><a class="brand" href="{up}index.html"><i></i>EasyBoard</a>'
+            f'<nav><a href="{up}index.html#showcase">展示</a><a href="{up}index.html#flow">怎么工作</a><a href="{REPO}">GitHub</a></nav></div>')
+
+
+def _page(title: str, hero: str, body: str, depth: int, desc: str = "") -> str:
     up = "../" * depth
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -164,38 +335,51 @@ def _page(title: str, body: str, depth: int) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{_e(title)}</title>
+<meta name="description" content="{_e(desc)}">
 <link rel="stylesheet" href="{up}assets/site.css">
 </head>
 <body>
-<header class="top"><div class="wrap">
-  <a class="brand" href="{up}index.html">Easy<span>Board</span> 展示</a>
-  <nav><a href="{up}index.html">全部展示</a><a href="{REPO}">GitHub</a></nav>
-</div></header>
-<main class="wrap">
+<header class="hero"><div class="wrap">{_nav(up)}{hero}</div></header>
+<main>
 {body}
 </main>
 <footer><div class="wrap">
   <div class="tags">{''.join(f'<span>{_e(t)}</span>' for t in TAGS)}</div>
-  <p>EasyBoard 是第三方社区项目，只使用嘉立创 EDA 专业版内置的官方 CLI，非嘉立创官方产品。页面内容由 <code>easyboard showcase</code> 从运行记录生成。</p>
+  <p>EasyBoard 是第三方社区项目，只使用嘉立创 EDA 专业版内置的官方 CLI，非嘉立创官方产品。页面由 <code>easyboard showcase</code> 从运行记录生成；板图为示意渲染，以下单文件为准。
+  源码：<a href="{REPO}">{REPO}</a></p>
 </div></footer>
+<script src="{up}assets/site.js"></script>
 </body>
 </html>
 """
 
 
-def _agent_block(meta: dict) -> str:
-    st = meta.get("stats") or {}
-    rows = [("模型", meta.get("model", "") + (f"（{meta['effort']}）" if meta.get("effort") else "")),
-            ("Agent 宿主", meta.get("host")), ("对话轮数", st.get("turns")), ("工具调用步数", st.get("steps")),
-            ("消耗 token", st.get("tokens")), ("缓存命中", st.get("cacheHit")), ("输出速度", f"{st['tokPerSec']} tok/s" if st.get("tokPerSec") else None),
-            ("用时", f"{st['minutes']} 分钟" if st.get("minutes") else None)]
-    tiles = "".join(f'<div class="tile"><div class="k">{_e(k)}</div><div class="v">{_e(v)}</div></div>' for k, v in rows if v not in (None, ""))
-    notes = "".join(f"<li>{_e(n)}</li>" for n in meta.get("notes") or [])
-    return (f'<h2>Agent 怎么做的</h2><div class="grid">{tiles}</div>'
-            + (f'<ul class="notes">{notes}</ul>' if notes else ""))
+def _reply(facts: list[tuple[str, str, str]]) -> str:
+    """Agent 的回复气泡：只用运行结果拼出来，不编造。"""
+    f = {k: v for k, v, _ in facts}
+    parts = []
+    if f.get("板框"):
+        parts.append(f"两层板 {f['板框']}")
+    if f.get("PCB DRC"):
+        parts.append(f"DRC {f['PCB DRC']}")
+    if f.get("网表核对"):
+        parts.append(f"网表 {f['网表核对']} 一致")
+    if f.get("电源仿真"):
+        parts.append(f"电源仿真{f['电源仿真']}")
+    if f.get("器件降额"):
+        parts.append(f"器件降额 {f['器件降额']} 通过")
+    if f.get("发版核对"):
+        parts.append("下单文件已导出并核对" + ("" if f["发版核对"] == "通过" else "（有问题，见下）"))
+    return "完成：" + "，".join(parts) + "。" if parts else "完成。"
+
+
+def _ext(name: str) -> str:
+    n = name.lower()
+    return "ZIP" if n.endswith(".zip") else ("BOM" if "bom" in n else ("CPL" if "cpl" in n or "pick" in n else ("IPC" if n.endswith((".ipc", ".356a")) else "MD")))
 
 
 def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
+    from .pcb_svg import write_board_svgs
     run_dir, meta_path, site = Path(run_dir), Path(meta_path), Path(site)
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     slug = meta["slug"]
@@ -206,6 +390,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
+    boards = write_board_svgs(run_dir, out)
     imgs = []
     for name, cap in IMAGES:
         if (run_dir / name).exists():
@@ -222,50 +407,95 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     rel = run["report"].get("release") or {}
     for f in rel.get("files") or []:
         p = run_dir / "release" / Path(f).name
-        if p.exists() and p.suffix.lower() in (".zip", ".csv", ".ipc", ".356a", ".md"):
+        if p.exists() and p.suffix.lower() in (".zip", ".csv", ".ipc", ".356a"):
             shutil.copy2(p, out / p.name)
-            files.append(p.name)
+            files.append((p.name, p.stat().st_size))
     r = run["report"]
     facts = _facts(run)
-    tiles = "".join(f'<div class="tile{" good" if ("0 个错误" in v or "通过" in v or re.fullmatch(r"(\d+)/\1", v)) else ""}">'
-                    f'<div class="k">{_e(k)}</div><div class="v">{_e(v)}</div><div class="d">{_e(d)}</div></div>' for k, v, d in facts)
-    eyebrow = " · ".join(x for x in [meta.get("model"), "两层板", f"{r['boardMm'][0]:g} × {r['boardMm'][1]:g} mm" if r.get("boardMm") else None,
-                                     meta.get("date")] if x)
-    figs = ""
-    if imgs:
-        sch = [x for x in imgs if x[0] == "schematic.png"]
-        pcb = [x for x in imgs if x[0] != "schematic.png"]
-        figs += "".join(f'<h2>原理图</h2><figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in sch)
-        if pcb:
-            figs += '<h2>PCB</h2><div class="two">' + "".join(
-                f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in pcb) + "</div>"
+    good = lambda v: "0 个错误" in v or "通过" in v or bool(re.fullmatch(r"(\d+)/\1", v))
+
+    # 首屏：标题、对话、板子
+    chips = "".join(f'<span class="chip{c}">{_e(t)}</span>' for t, c in [
+        (meta.get("model", "") + (f" · {meta['effort']}" if meta.get("effort") else ""), " cu"), ("两层板", ""),
+        (f"{r['boardMm'][0]:g} × {r['boardMm'][1]:g} mm" if r.get("boardMm") else "", ""), (meta.get("date", ""), "")] if t)
+    viewer = ""
+    if boards:
+        viewer = ('<div class="viewer"><img id="board" src="board_top.svg" alt="PCB 渲染">'
+                  '<div><div class="toggle" role="group" aria-label="层">'
+                  '<button type="button" data-layer="board_top.svg" data-note="顶层：沉金焊盘、绿油下的走线与地铜、丝印位号" aria-pressed="true">顶层</button>'
+                  '<button type="button" data-layer="board_bottom.svg" data-note="底层（从顶面透视）：整板地平面与少量跳线" aria-pressed="false">底层</button>'
+                  '</div></div><div class="vnote" id="vnote">顶层：沉金焊盘、绿油下的走线与地铜、丝印位号</div></div>')
+    hero = (f'<div class="hero-grid"><div><div class="crumb"><a href="../../index.html#showcase">全部展示</a> / {_e(meta["title"])}</div>'
+            f'<h1 class="entry">{_e(meta["title"])}</h1><div class="chips">{chips}</div>'
+            f'<div class="chat"><div class="msg user"><small>{_e(meta.get("wishLabel") or "用户")}</small>{_e(meta["wish"])}</div>'
+            f'<div class="msg bot"><small>{_e(meta.get("model") or "Agent")} + EasyBoard</small>{_e(_reply(facts))}</div></div></div>'
+            f'{viewer}</div>')
+
+    kpis = "".join(f'<div class="kpi{" good" if good(v) else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div>'
+                   f'<div class="d">{_e(d)}</div></div>' for k, v, d in facts[:8])
+    body = f'<div class="wrap band"><div class="grid">{kpis}</div></div>'
+
+    st = meta.get("stats") or {}
+    arows = [("模型", (meta.get("model") or "") + (f"（{meta['effort']}）" if meta.get("effort") else "")), ("Agent 宿主", meta.get("host")),
+             ("对话轮数", st.get("turns")), ("工具调用", f"{st['steps']} 步" if st.get("steps") else None), ("消耗 token", st.get("tokens")),
+             ("缓存命中", st.get("cacheHit")), ("输出速度", f"{st['tokPerSec']} tok/s" if st.get("tokPerSec") else None),
+             ("用时", f"{st['minutes']} 分钟" if st.get("minutes") else None)]
+    atiles = "".join(f'<div class="kpi"><div class="k">{_e(k)}</div><div class="v num" style="font-size:20px">{_e(v)}</div></div>'
+                     for k, v in arows if v not in (None, ""))
+    notes = "".join(f"<li>{_e(n)}</li>" for n in meta.get("notes") or [])
+    if atiles:
+        body += (f'<section class="wrap"><h2>Agent 怎么做的</h2><p class="sub">模型只负责理解需求、选型和写设计规格；画图、核对、仿真、排布布线、出下单文件由固定程序完成，'
+                 f'每一步把结果回读核对，出错就把原因交回模型。</p><div class="agent">{atiles}</div>'
+                 + (f'<ul class="notes">{notes}</ul>' if notes else "") + "</section>")
+    sch = [x for x in imgs if x[0] == "schematic.png"]
+    eng = [x for x in imgs if x[0] != "schematic.png"]
+    if sch:
+        n, c = sch[0]
+        body += f'<section class="wrap"><h2>原理图</h2><p class="sub">{_e(c)}。点图放大。</p><figure><img src="{n}" alt="原理图" loading="lazy"></figure></section>'
+    if eng:
+        body += ('<section class="wrap"><h2>工程视图</h2><p class="sub">程序生成的排布与布线检查图，与编辑器读回的数据一致。点图放大。</p><div class="two">'
+                 + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in eng) + "</div></section>")
     if shots:
-        figs += "<h2>过程截图</h2>" + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in shots)
-    bom = ""
+        body += ('<section class="wrap"><h2>过程截图</h2><div class="two">'
+                 + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in shots) + "</div></section>")
+    # 闭环步骤，按阶段分组（保持原顺序）
+    groups: list[tuple[str, list]] = []
+    for s in run["steps"]:
+        ph = next((p for p, names in PHASES if s["name"] in names), "其他")
+        if groups and groups[-1][0] == ph:
+            groups[-1][1].append(s)
+        else:
+            groups.append((ph, [s]))
+    ph_html = ""
+    for ph, ss in groups:
+        ok = sum(1 for s in ss if s["ok"])
+        rows = "".join(f'<div class="step"><div class="ic{"" if s["ok"] else " bad"}">{"✓" if s["ok"] else "✗"}</div><div class="lb">{_e(s["label"])}</div>'
+                       f'<div class="tm num">{s["seconds"]:.1f} s</div><div class="sm">{_e(s["summary"])}</div></div>' for s in ss)
+        ph_html += f'<div class="phase"><header>{_e(ph)}<span>{ok}/{len(ss)} 通过 · {sum(s["seconds"] for s in ss):.1f} 秒</span></header>{rows}</div>'
+    total = sum(s["seconds"] for s in run["steps"])
+    body += (f'<section class="wrap"><h2>闭环每一步</h2><p class="sub">{len(run["steps"])} 步，程序执行共 {total:.0f} 秒（不含模型思考）。'
+             f'每一步回读编辑器结果核对，失败即停并给出原因与位置。</p><div class="phases">{ph_html}</div></section>')
     if run["bom"]:
-        rows = "".join(f"<tr><td>{_e(', '.join(b.get('refs') or []))}</td><td>{_e(b.get('value') or b.get('comment', ''))}</td>"
-                       f"<td>{_e(b.get('footprint', ''))}</td><td>{_e(b.get('lcsc', ''))}</td><td class='num'>{_e(b.get('quantity', ''))}</td></tr>"
+        rows = "".join(f"<tr><td class='wrap'>{_e(', '.join(b.get('refs') or []))}</td><td>{_e(b.get('value') or b.get('comment', ''))}</td>"
+                       f"<td>{_e(b.get('footprint', ''))}</td><td class='mono'>{_e(b.get('lcsc', ''))}</td><td class='num'>{_e(b.get('quantity', ''))}</td></tr>"
                        for b in run["bom"])
-        bom = ('<h2>物料清单（立创编号逐个核对过）</h2><div class="scroll"><table><thead><tr><th>位号</th><th>值 / 型号</th><th>封装</th>'
-               f'<th>立创编号</th><th>数量</th></tr></thead><tbody>{rows}</tbody></table></div>')
-    srows = "".join(f"<tr><td class='num'>{i}</td><td>{_e(s['label'])}</td><td class='{'ok' if s['ok'] else 'bad'}'>{'✓' if s['ok'] else '✗'}</td>"
-                    f"<td class='num'>{s['seconds']:.1f} s</td><td class='sum'>{_e(s['summary'])}</td></tr>" for i, s in enumerate(run["steps"], 1))
-    steps = ('<h2>闭环每一步（程序回读核对，失败即停）</h2><div class="scroll"><table><thead><tr><th>#</th><th>步骤</th><th>结果</th><th>耗时</th>'
-             f'<th>说明</th></tr></thead><tbody>{srows}</tbody></table></div>')
-    dl = ""
+        body += ('<section class="wrap"><h2>物料清单</h2><p class="sub">立创编号逐个核对过型号、封装与基础库 / 扩展库。</p><div class="scroll"><table><thead><tr>'
+                 f'<th>位号</th><th>值 / 型号</th><th>封装</th><th>立创编号</th><th>数量</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
     if files:
-        dl = '<h2>下单文件</h2><ul class="files">' + "".join(f'<li><a href="{_e(f)}" download>{_e(f)}</a></li>' for f in files) + "</ul>"
-    body = (f'<section class="hero"><p class="eyebrow">{_e(eyebrow)}</p><h1>{_e(meta["title"])}</h1>'
-            f'<div class="wish"><b>用户的原话</b>{_e(meta["wish"])}</div><div class="grid">{tiles}</div></section>'
-            + _agent_block(meta) + figs + bom + steps + dl
-            + '<h2>自己试一下</h2><pre><code>git clone ' + REPO + '.git\ncd easyboard\npython3 -m venv .venv &amp;&amp; .venv/bin/pip install -e ".[preview]"\n'
-            '.venv/bin/easyboard skills install --host all   # 装进 Agent（Claude Code / Codex / OpenCode）\n'
-            '.venv/bin/easyboard doctor                      # 嘉立创 EDA 专业版客户端保持打开\n'
-            '# 然后对 Agent 说出你想要的板子</code></pre>')
-    page = _page(f"{meta['title']} · EasyBoard 展示", body, 2)
+        body += ('<section class="wrap"><h2>下单文件</h2><p class="sub">导出后核对过：层齐全、BOM 与规格一致、坐标在板框内、IPC 网表与规格一致。</p><div class="files">'
+                 + "".join(f'<a class="file" href="{_e(n)}" download><i>{_ext(n)}</i><div>{_e(n)}<small>{sz / 1024:.0f} KB</small></div></a>' for n, sz in files)
+                 + "</div></section>")
+    body += ('<section class="wrap"><h2>自己试一下</h2><p class="sub">需要嘉立创 EDA 专业版桌面客户端（保持打开）与 Python 3.10+。</p><pre><code>'
+             f'git clone {REPO}.git && cd easyboard\n'
+             'python3 -m venv .venv && .venv/bin/pip install -e ".[preview]"\n'
+             '.venv/bin/easyboard skills install --host all   <span class="c"># 装进 Agent（Claude Code / Codex / OpenCode）</span>\n'
+             '.venv/bin/easyboard doctor                      <span class="c"># 检查客户端、连接与窗口</span>\n'
+             '<span class="c"># 然后对 Agent 说出你想要的板子</span></code></pre></section>')
+    page = _page(f"{meta['title']} · EasyBoard", hero, body, 2, meta["wish"][:120])
     (out / "index.html").write_text(page, encoding="utf-8")
     entry = {"slug": slug, "title": meta["title"], "model": meta.get("model"), "date": meta.get("date"), "wish": meta["wish"],
-             "boardMm": r.get("boardMm"), "facts": facts, "thumb": "pcb_routed.png" if (out / "pcb_routed.png").exists() else (imgs[0][0] if imgs else None),
+             "boardMm": r.get("boardMm"), "facts": facts, "steps": len(run["steps"]),
+             "thumb": "board_top.svg" if boards else ("pcb_routed.png" if (out / "pcb_routed.png").exists() else None),
              "order": meta.get("order", 0)}
     (out / "entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
     build_index(site)
@@ -276,32 +506,49 @@ def build_index(site: Path) -> Path:
     site = Path(site)
     (site / "assets").mkdir(parents=True, exist_ok=True)
     (site / "assets" / "site.css").write_text(CSS.lstrip(), encoding="utf-8")
+    (site / "assets" / "site.js").write_text(JS.lstrip(), encoding="utf-8")
     (site / ".nojekyll").write_text("", encoding="utf-8")       # 不经 Jekyll，Markdown 原样提供
-    entries = []
-    for f in sorted((site / "showcase").glob("*/entry.json")):
-        entries.append(json.loads(f.read_text(encoding="utf-8")))
-    entries.sort(key=lambda e: (-(e.get("order") or 0), e.get("date") or "", e["slug"]), reverse=False)
+    entries = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((site / "showcase").glob("*/entry.json"))]
+    entries.sort(key=lambda e: (-(e.get("order") or 0), e.get("date") or "", e["slug"]))
+    feat = entries[0] if entries else None
+    stage = ""
+    if feat and feat.get("thumb"):
+        stage = (f'<a class="board-stage" href="showcase/{feat["slug"]}/index.html"><img src="showcase/{feat["slug"]}/{feat["thumb"]}" alt="{_e(feat["title"])}">'
+                 f'<span class="board-tag">{_e(feat.get("model") or "")} 做的 · {_e(feat["title"])}</span></a>')
+    models = sorted({e["model"] for e in entries if e.get("model")})
+    hero = ('<div class="hero-grid"><div><p class="eyebrow">嘉立创 EDA × AI Agent</p>'
+            '<h1>说一句话，<br>得到一块<em>能下单</em>的板子</h1>'
+            '<p class="lead">EasyBoard 是一个 Agent Skill 加一套固定程序。模型理解需求、选型、写设计规格；程序画原理图、读数据手册、仿真、'
+            '排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。'
+            + (f"下面的板子由 {'、'.join(_e(m) for m in models)} 驱动完成。" if models else "") + '</p>'
+            f'<div class="btns"><a class="btn primary" href="#showcase">看展示</a><a class="btn ghost" href="{REPO}">GitHub 源码</a></div></div>'
+            f'{stage}</div>')
+    body = ""
+    if feat:
+        f = {k: v for k, v, _ in feat.get("facts") or []}
+        band = [("需求", "一句话", "说出功能、供电、接口与尺寸"), ("闭环步骤", f"{feat.get('steps', '')} 步", "每步回读核对，失败即停"),
+                ("PCB DRC", f.get("PCB DRC", "—"), "嘉立创两层板工艺规则"), ("板框", f.get("板框", "—"), "两层板，按器件占用自动收紧")]
+        body += ('<div class="wrap band"><div class="grid">' + "".join(
+            f'<div class="kpi{" good" if "0 个错误" in v else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div><div class="d">{_e(d)}</div></div>'
+            for k, v, d in band) + "</div></div>")
+    body += ('<section class="wrap" id="flow"><h2>从一句话到下单文件</h2><p class="sub">模型做判断，程序做执行与核对。同样的规格得到同样的板子，换模型也一样。</p>'
+             '<div class="flow">' + "".join(f'<div class="node"><div class="via"></div><div><b>{_e(t)}</b><span>{_e(d)}</span></div></div>' for t, d in FLOW)
+             + "</div></section>")
     cards = ""
     for e in entries:
         fact = {k: v for k, v, _ in e.get("facts") or []}
         meta_line = " · ".join(x for x in [f"{e['boardMm'][0]:g} × {e['boardMm'][1]:g} mm" if e.get("boardMm") else None,
                                            f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, e.get("date")] if x)
-        img = f'<img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])} 的 PCB" loading="lazy">' if e.get("thumb") else ""
+        img = f'<div class="pic"><img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])}" loading="lazy"></div>' if e.get("thumb") else ""
+        mchip = f'<span class="chip cu">{_e(e["model"])}</span>' if e.get("model") else ""
         cards += (f'<a class="card" href="showcase/{e["slug"]}/index.html">{img}<div class="body">'
-                  f'<div>{f"<span class=badge>{_e(e["model"])}</span>" if e.get("model") else ""}<span class="badge">两层板</span></div>'
-                  f'<div class="t">{_e(e["title"])}</div><div class="m">{_e(meta_line)}</div>'
-                  f'<div class="m">“{_e(e["wish"][:90])}{"…" if len(e["wish"]) > 90 else ""}”</div></div></a>')
-    body = ('<section class="hero"><p class="eyebrow">EasyBoard · 硬件全流程 Agent</p><h1>说出想要的板子，Agent 做到可以下单</h1>'
-            '<p class="lead">EasyBoard 是一个 Agent Skill 加一套固定程序：Agent 负责理解需求、选型、写设计规格；程序负责原理图、网表核对、'
-            '读数据手册、电源仿真、器件降额、PCB 排布与布线、DRC 和下单文件核对，每一步回读编辑器结果，出错就把原因交回 Agent 改了重跑。'
-            '换模型也能跑——下面每块板都写明用的是哪个模型、花了多少轮对话。</p></section>'
-            '<h2>展示</h2>' + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>")
-            + '<h2>闭环做了哪些检查</h2><div class="grid">'
-            + "".join(f'<div class="tile"><div class="k">{_e(k)}</div><div class="d">{_e(d)}</div></div>' for k, d in [
-                ("规格检查", "悬空网络、缺电流、引脚名、接口线序与描述一致"), ("网表逐脚核对", "回读编辑器网表，与规格逐脚比对"),
-                ("读数据手册", "下载立创手册本地解析引脚表，与符号比对"), ("电源仿真", "ngspice：电压、压差余量、功耗、LED 电流"),
-                ("器件降额", "电容耐压、稳压器、二极管、TVS、MOSFET、保险丝"), ("PCB", "规则排布、电源先布、固定脚本直连、地平面与缝合过孔、DRC 为 0"),
-                ("发版核对", "Gerber / BOM / 坐标 / IPC 网表导出后逐项核对")])
-            + f'</div><p class="lead" style="margin-top:18px">源码、设计说明与规则：<a href="{REPO}">{REPO}</a></p>')
-    (site / "index.html").write_text(_page("EasyBoard 展示", body, 0), encoding="utf-8")
+                  f'<div>{mchip}<span class="chip">两层板</span></div>'
+                  f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
+                  f'<div class="w">“{_e(e["wish"])}”</div></div></a>')
+    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">每块板都写明用的哪个模型、对话了多少轮；结果全部取自运行记录。</p>'
+             + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
+    body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
+             + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")
+    (site / "index.html").write_text(_page("EasyBoard · 说一句话，得到一块能下单的板子", hero, body, 0,
+                                           "EasyBoard：硬件全流程 Agent，许愿式做硬件。"), encoding="utf-8")
     return site / "index.html"
