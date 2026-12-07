@@ -38,6 +38,20 @@ def cmd_window(a) -> int:
 
 def cmd_parts(a) -> int:
     cli = EdaCli.find(a.cli)
+    if a.search:                    # 按关键字搜候选（去掉社区伪编号），基础库在前；选定后再用 parts <编号> 核对
+        with cli.session() as s:
+            r = s.invoke("find_parts", {"queries": [{"key": k, "limit": a.limit} for k in a.lcsc]}, 300000)
+        errs = r.get("__errors__") or {}
+        for k in a.lcsc:
+            if k in errs:                       # 搜索服务失败 ≠ 没有候选
+                print(f"# {k}：{errs[k]}（不是没有候选；稍后重试，或 easyboard doctor 检查连接与运行模式）")
+                continue
+            rows = sorted(r.get(k) or [], key=lambda d: (0 if "Basic" in str(d.get("cls")) else 1, str(d.get("mpn"))))
+            print(f"# {k}：{len(rows)} 个候选" + ("" if rows else "（换个关键字：型号、封装或中文类别名）"))
+            for d in rows:
+                cls = "基础库" if "Basic" in str(d.get("cls")) else "扩展库"
+                print(f"{d.get('lcsc')}  {d.get('mpn')}  封装 {d.get('footprint')}  {cls}  {' '.join(str(d.get('desc') or '').split())[:70]}")
+        return 1 if errs else 0
     with cli.session() as s:
         r = s.invoke("resolve_parts", {"lcsc": a.lcsc})
     if a.json:
@@ -147,7 +161,11 @@ def cmd_circuit(a) -> int:
             print(f"{k:12} {(d or '').strip().splitlines()[0]}")
         return 0
     if a.action == "show":
-        print((DOCS.get(a.name) or "没有这个模板").strip())
+        if a.name not in DOCS:
+            print(f"没有这个模板：{a.name}；circuit list 列出全部")
+            return 1
+        print((DOCS.get(a.name) or "").strip())
+        print("参数：" + _template_params(a.name))
         return 0
     kv = dict(x.split("=", 1) for x in a.params)
     num = {k: float(v) for k, v in kv.items() if k in ("vsupply", "current_ma", "value", "stray_pf", "vin_max", "vadc_max", "total_k", "vin", "vin_min", "vout")}
@@ -158,9 +176,22 @@ def cmd_circuit(a) -> int:
         for x in r["reasons"]:
             print(f"  {x}")
         return 0 if r["choice"] else 1
-    path = Path(a.spec)
+    if a.name not in TEMPLATES:
+        print(f"没有这个模板：{a.name}；circuit list 列出全部")
+        return 1
+    path = Path(a.spec or "")
+    if not a.spec or not path.exists():
+        print(f"规格文件 {a.spec} 不存在：先写一个骨架再加模板——"
+              '{"project": {"name": "工程名", "board": "板子名"}, "board": {"auto": true}, "parts": [], "nets": {}}'
+              "（格式见 Skill 的 references/spec-format.md）")
+        return 1
     spec = _json.loads(path.read_text(encoding="utf-8"))
-    f = TEMPLATES[a.name](spec, **kv)
+    try:
+        f = TEMPLATES[a.name](spec, **kv)
+    except TypeError as e:              # 缺参数 / 参数名写错：列出该模板的参数，不抛堆栈
+        print(f"模板 {a.name} 的参数不对（{e}）。参数：{_template_params(a.name)}")
+        print("  连到别的器件的参数写「位号.引脚」，如 scl=U1.21；没有 MCU 时写连接器的引脚，如 scl=J2.4")
+        return 1
     apply(spec, f)
     path.write_text(_json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"已加入 {path}：器件 {[p['ref'] for p in f.parts]}，网络 {list(f.nets)}")
@@ -169,6 +200,19 @@ def cmd_circuit(a) -> int:
     for t in f.todo:
         print(f"  待办：{t}")
     return 0
+
+
+def _template_params(name: str) -> str:
+    """模板函数的参数（第一个是规格本身，不列）：必填的写名字，有默认值的写 名=默认值。"""
+    import inspect
+    from . import circuits
+    fn = circuits.TEMPLATES[name]
+    if fn.__name__ == "<lambda>":                    # pullup / pulldown 包了一层 t_pull
+        fn = circuits.t_pull
+    ps = [q for q in list(inspect.signature(fn).parameters.values())[1:] if q.kind not in (q.VAR_KEYWORD, q.VAR_POSITIONAL) and q.name != "kind"]
+    req = [q.name for q in ps if q.default is q.empty]
+    opt = [f"{q.name}={q.default!r}" for q in ps if q.default is not q.empty]
+    return ("必填 " + " ".join(f"{x}=…" for x in req) if req else "没有必填") + ("；可选 " + " ".join(opt) if opt else "")
 
 
 def _circuit_args(a):
@@ -229,6 +273,14 @@ def cmd_datasheet(a) -> int:
 
 def cmd_boards(a) -> int:
     with _project_session(a) as s:
+        if a.delete:                # 删除板子（须用户同意）：板子及只属于它的原理图、PCB，删后回读核对
+            bad = 0
+            for name in a.delete:
+                r = s.invoke("delete_board", {"boardName": name}, 120000)
+                print(f"{name}：{'已删除' if r.get('ok') else '未删干净'}（板子 {r.get('boardDeleted')}、原理图 {r.get('schematicDeleted', '无')}、"
+                      f"PCB {r.get('pcbDeleted', '无')}）；剩余板子 {', '.join(r.get('boardsAfter') or [])}")
+                bad += 0 if r.get("ok") else 1
+            return 1 if bad else 0
         for b in s.invoke("list_boards", {}, 60000)["boards"]:
             print(f"{b['name']}  原理图 {b['sch']}  PCB {b['pcb']}")
     return 0
@@ -515,7 +567,13 @@ def cmd_plan(a) -> int:
     if a.out:
         Path(a.out).write_text(text + "\n", encoding="utf-8")
         st = out["routing"]["direct"]["stats"]
-        print(f"已写入 {a.out}：器件 {len(out['placement']['placements'])}，直连 {st['direct']}/{st['connections']}"
+        w, h = (v * 0.0254 for v in out["placement"]["boardMil"])
+        bad = [f"{r['id']} {r['rule']}" for r in out["rules"] if not r["ok"]]
+        edges = {p["ref"]: p["edge"] for p in out["placement"]["placements"] if p.get("edge")}
+        print(f"已写入 {a.out}")
+        print(f"板框 {w:.1f} × {h:.1f} mm（{w * h:.0f} mm²）；排布规则 {len(out['rules']) - len(bad)}/{len(out['rules'])} 通过"
+              + (f"，不通过：{bad}" if bad else "") + (f"；连接器板边 {edges}" if edges else ""))
+        print(f"器件 {len(out['placement']['placements'])}，直连 {st['direct']}/{st['connections']}"
               f"（直线 {st['straight']}），地过孔 {len(out['routing']['groundVias']['vias'])}，铺铜 {len(out['pours']['pours'])} 块")
     else:
         print(text)
@@ -659,8 +717,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("window", help="编辑器在后台运行却没有窗口时，新开一个窗口并置前").set_defaults(fn=cmd_window)
 
     p = sub.add_parser("parts", help="按立创 C 编号核对器件（每个料号一行）")
-    p.add_argument("lcsc", nargs="+")
+    p.add_argument("lcsc", nargs="+", help="立创编号；加 --search 时为搜索关键字")
     p.add_argument("--json", action="store_true", help="输出完整参数")
+    p.add_argument("--search", action="store_true", help="按关键字搜候选（型号、封装、类别），不是编号核对")
+    p.add_argument("--limit", type=int, default=15, help="--search 每个关键字最多列几个")
     p.set_defaults(fn=cmd_parts)
 
     p = sub.add_parser("common", help="常用器件表（已核对，基础库优先）：common R 4.7k、common C 10u --min-v 16、common TVS；不给参数列出类别")
@@ -708,8 +768,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_datasheet)
 
-    p = sub.add_parser("boards", help="列出工程中的板子")
+    p = sub.add_parser("boards", help="列出工程中的板子；--delete 删除指定板子（须用户同意）")
     p.add_argument("--project", required=True)
+    p.add_argument("--delete", nargs="+", metavar="板子名", help="删除这些板子及只属于它们的原理图与 PCB（不可撤销，先征得用户同意）")
     p.set_defaults(fn=cmd_boards)
 
     p = sub.add_parser("inspect", help="只读查看板子 PCB 现状（走线、过孔、覆铜、DRC）")

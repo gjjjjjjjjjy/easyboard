@@ -30,7 +30,7 @@ STEP_LABELS = {
     "pcb_prepare": "导入器件与焊盘", "pcb_pads": "读取焊盘", "pcb_new_parts": "新增器件", "plan_pcb": "规则排布",
     "pcb_autolayout": "自动布局（对照）", "pcb_apply": "写入排布", "pcb_outline": "板框", "check_pcb": "排布规则检查",
     "fp_slots": "读取槽孔 / 定位孔", "plan_routing": "布线规划", "pcb_route": "布线与铺铜", "pcb_reroute": "重新布线",
-    "pcb_repour": "重新铺铜", "pcb_stitch": "缝合过孔与 DRC", "via_in_pad": "过孔压焊盘检查", "release": "发版核对（Gerber / BOM / 坐标）",
+    "pcb_repour": "重新铺铜", "pcb_stitch": "缝合过孔与 DRC", "pcb_silk": "丝印位号", "via_in_pad": "过孔压焊盘检查", "release": "发版核对（Gerber / BOM / 坐标）",
 }
 IMAGES = [("pcb_preview.png", "PCB 排布（规则排布，不用编辑器自动布局）"),
           ("pcb_routed.png", "PCB 布线（红：顶层，蓝：底层，绿：过孔；虚线为固定脚本直连）")]
@@ -139,7 +139,7 @@ PHASES = [
     ("核对与仿真", {"verify_netlist", "datasheet_pins", "derating", "simulate"}),
     ("PCB 排布", {"pcb_clear", "pcb_import", "pcb_prepare", "pcb_pads", "pcb_new_parts", "plan_pcb", "pcb_autolayout", "pcb_apply", "pcb_outline",
                  "check_pcb", "fp_slots"}),
-    ("布线与铺铜", {"plan_routing", "pcb_route", "pcb_reroute", "pcb_repour", "pcb_stitch", "via_in_pad"}),
+    ("布线与铺铜", {"plan_routing", "pcb_route", "pcb_reroute", "pcb_repour", "pcb_stitch", "pcb_silk", "via_in_pad"}),
     ("发版", {"release"}),
 ]
 
@@ -425,7 +425,18 @@ def _ext(name: str) -> str:
     return "ZIP" if n.endswith(".zip") else ("BOM" if "bom" in n else ("CPL" if "cpl" in n or "pick" in n else ("IPC" if n.endswith((".ipc", ".356a")) else "MD")))
 
 
-def _design_sections(design: dict, board_mm: list[float], meta_dir: Path) -> str:
+def same_release(source_dir: Path, run_release: Path) -> bool:
+    """示例目录的 release/ 与运行导出的下单文件是否同一版：示例里的每个下单文件都要在运行导出里有、且逐字节相同。"""
+    import hashlib
+    src = source_dir / "release"
+    if not src.is_dir() or not run_release.is_dir():
+        return False
+    files = [f for f in src.iterdir() if f.suffix.lower() in (".zip", ".csv", ".356a", ".ipc")]
+    digest = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()
+    return bool(files) and all((run_release / f.name).exists() and digest(f) == digest(run_release / f.name) for f in files)
+
+
+def _design_sections(design: dict, board_mm: list[float], meta_dir: Path, run_dir: Path) -> str:
     rows = "".join(f'<div class="check"><b>{_e(label)}</b><span>{_e(detail)}</span></div>'
                    for label, detail in design["rows"])
     pinout = ""
@@ -438,8 +449,10 @@ def _design_sections(design: dict, board_mm: list[float], meta_dir: Path) -> str
                '<a href="#layout">尺寸对照</a><a href="#verification">验证记录</a><a href="#files">下单文件</a></nav>'
                f'<h2>设计与接口</h2><div class="checks">{rows}</div>{pinout}</section>')
 
-    reference_path = meta_dir / design["layoutReferenceRun"] / "report.json"
-    reference_mm = json.loads(reference_path.read_text(encoding="utf-8"))["boardMm"]
+    reference_run = (meta_dir / design["layoutReferenceRun"]).resolve() if design.get("layoutReferenceRun") else None
+    if reference_run is None or reference_run == run_dir.resolve():   # 没有另一次运行可比：不出尺寸对照（自己比自己没有意义）
+        return content
+    reference_mm = json.loads((reference_run / "report.json").read_text(encoding="utf-8"))["boardMm"]
     max_dimension = max(*reference_mm, *board_mm)
     areas = []
     diagrams = []
@@ -543,7 +556,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
 
     design = meta.get("design")
     if design is not None:
-        body += _design_sections(design, r["boardMm"], meta_path.parent)
+        body += _design_sections(design, r["boardMm"], meta_path.parent, run_dir)
     st = meta.get("stats") or {}
     arows = [("模型", (meta.get("model") or "") + (f"（{meta['effort']}）" if meta.get("effort") else "")), ("Agent 宿主", meta.get("host")),
              ("对话轮数", st.get("turns")), ("工具调用", f"{st['steps']} 步" if st.get("steps") else None), ("消耗 token", st.get("tokens")),
@@ -599,15 +612,20 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         body += ('<section class="wrap" id="files"><h2>下单文件</h2><p class="sub">导出后核对过：层齐全、BOM 与规格一致、坐标在板框内、IPC 网表与规格一致。</p><div class="files">'
                  + "".join(f'<a class="file" href="{_e(n)}" download><i>{_ext(n)}</i><div>{_e(n)}<small>{sz / 1024:.0f} KB</small></div></a>' for n, sz in files)
                  + "</div></section>")
-    if design is not None:
-        source = _e(design["sourceDir"])
-        source_links = [
-            f'<a href="{REPO}/blob/main/{source}/README.md">设计说明、BOM 与复现命令</a>',
-            f'<a href="{REPO}/tree/main/{source}/release">下单文件目录</a>',
-            *(f'<a href="{n}">{c} PNG</a>' for n, c in schematics),
-            f'<a href="{REPO}/tree/main/{source}/eda-project">可编辑 EDA 工程</a>',
-        ]
-        body += '<p class="wrap">' + " · ".join(source_links) + "</p>"
+    links = [f'<a href="{n}">{c} PNG</a>' for n, c in schematics]      # 本页自带的原理图各页：一定有效
+    if design is not None and design.get("sourceDir"):
+        src_dir = meta_path.parent / design["sourceDir"]
+        src_dir = src_dir if src_dir.exists() else Path(design["sourceDir"])
+        if same_release(src_dir, run["relDir"] / "release"):      # 示例目录与本次运行是同一版才链接
+            source = _e(design["sourceDir"])
+            links = [f'<a href="{REPO}/blob/main/{source}/README.md">设计说明、BOM 与复现命令</a>',
+                     f'<a href="{REPO}/tree/main/{source}/release">下单文件目录</a>', *links,
+                     f'<a href="{REPO}/tree/main/{source}/eda-project">可编辑 EDA 工程</a>']
+        else:
+            import sys
+            print(f"警告：{design['sourceDir']}/release 与本次运行导出的下单文件不一致（不是同一版），不放该目录的链接", file=sys.stderr)
+    if design is not None and links:
+        body += '<p class="wrap">' + " · ".join(links) + "</p>"
     body += ('<section class="wrap"><h2>自己试一下</h2><p class="sub">需要嘉立创 EDA 专业版桌面客户端（保持打开）与 Python 3.10+。</p><pre><code>'
              f'git clone {REPO}.git && cd easyboard\n'
              'python3 -m venv .venv && .venv/bin/pip install -e ".[preview]"\n'

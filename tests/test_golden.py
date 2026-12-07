@@ -99,8 +99,13 @@ class GoldenTest(unittest.TestCase):
         self.assertEqual({at["J1"].get("edge"), at["H1"].get("edge")} - {None}, {at["J1"]["edge"], at["H1"]["edge"]})
         self.assertNotEqual(at["J1"]["edge"], at["H1"]["edge"])
         pairs = {(t["from"], t["to"]): t["shape"] for t in g["routing"]["direct"]["tracks"]}
-        for key in (("C2.1", "U1.4"), ("C3.1", "U1.16"), ("H1.2", "U1.2"), ("H1.3", "U1.3"), ("C1.1", "J1.B4A9"), ("J1.A5", "R1.1")):
+        for key in (("C2.1", "U1.4"), ("C3.1", "U1.16"), ("H1.2", "U1.2"), ("H1.3", "U1.3")):
             self.assertEqual(pairs.get(key), "直线", key)
+        # CC 下拉电阻由固定脚本直连（不留给引擎）；P2b 自动选板边按「面积 + 飞线」选方案（这块板小了约 28 %），
+        # 换边后它可能是倒角 L 而不是直线
+        self.assertIn(pairs.get(("J1.A5", "R1.1")), ("直线", "倒角 L"))
+        # 输入电容正对 VBUS 直线直连：USB-C 两个 VBUS 焊盘在底层连通，对哪一个取决于连接器朝哪条板边（P2b 自动选板边）
+        self.assertIn("直线", {pairs.get(("C1.1", v)) for v in ("J1.A4B9", "J1.B4A9")})
 
     def test_reroute_plan_carries_via_size(self):
         """原位重布（不新建地过孔）时，底层桥接过孔仍要有孔径 / 外径（2026-12-07 曾传成 null，桥接过孔建不出来、5V 端头悬空）。"""
@@ -140,3 +145,49 @@ class LintTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DesignatorFormatTest(unittest.TestCase):
+    """紧凑排布的依附关系按已知位号精确匹配：带下划线的合法位号（如 U_LDO1）不能把稳压器组拆散——旧正则只认出其中的 LDO1。"""
+
+    def test_unusual_designators_keep_regulator_group(self):
+        import re
+        from easyboard.design.pcb_place import plan_pcb, MIL
+        d = json.loads((ROOT / "examples/stm32-ldo/spec.json").read_text(encoding="utf-8"))
+        ren = {"U2": "U_LDO1", "C5": "C_IN5", "C6": "C_OUT6"}
+        text = json.dumps(d, ensure_ascii=False)
+        for old, new in ren.items():
+            text = re.sub(r'"%s(?=["\.])' % old, '"' + new, text)
+        spec = DesignSpec.from_dict(json.loads(text))
+        fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-ldo.footprints.json")
+        fps = {ren.get(k, k): v for k, v in fps.items()}
+        plan = plan_pcb(spec, fps, (spec.board_mm[0] * MIL, spec.board_mm[1] * MIL) if spec.board_mm else (0, 0), direction)
+        rule = {p["ref"]: p["rule"] for p in plan["placements"]}
+        moved = [r for r in ("C_IN5", "C_OUT6") if "P9" in rule[r]]
+        for r in moved:                                     # 电容若被紧凑移动，必须是随稳压器那组
+            self.assertIn("随 U_LDO1 组", rule[r], rule[r])
+        self.assertIn("P9", rule["U_LDO1"])                 # 稳压器组确实被紧凑移动了，测试才有意义
+        self.assertEqual(sorted(moved), ["C_IN5", "C_OUT6"])
+
+
+class AutoEdgeTest(unittest.TestCase):
+    """P2b 自动选板边：没写 edge 的连接器比较各板边组合（按面积 + 飞线）；用户写了 edge 的照用户的。"""
+
+    def plan(self, hints):
+        from easyboard.design.pcb_place import plan_pcb, MIL
+        d = json.loads((ROOT / "examples/ch340-usb-serial/spec.json").read_text(encoding="utf-8"))
+        d.setdefault("pcb", {})["placement"] = hints
+        spec = DesignSpec.from_dict(d)
+        fps, direction = load_footprints(ROOT / "tests/fixtures/ch340-usb-serial.footprints.json")
+        return plan_pcb(spec, fps, (spec.board_mm[0] * MIL, spec.board_mm[1] * MIL) if spec.board_mm else (0, 0), direction)
+
+    def test_scans_when_no_edge_given(self):
+        plan = self.plan({})
+        self.assertTrue(any("P2b 自动选板边" in n for n in plan["notes"]))
+
+    def test_user_edges_are_kept(self):
+        plan = self.plan({"J1": {"edge": "top"}, "H1": {"edge": "bottom"}})
+        self.assertFalse(any("P2b" in n for n in plan["notes"]))
+        edges = {p["ref"]: p.get("edge") for p in plan["placements"]}
+        self.assertEqual((edges["J1"], edges["H1"]), ("top", "bottom"))
+

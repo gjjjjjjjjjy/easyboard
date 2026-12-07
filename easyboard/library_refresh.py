@@ -109,7 +109,11 @@ def _spec(d: str) -> str:
 def _search(s, keys: list[str], limit: int) -> dict:
     out = {}
     for i in range(0, len(keys), 40):
-        out.update(s.invoke("find_parts", {"queries": [{"key": k, "limit": limit} for k in keys[i:i + 40]]}, 900000))
+        got = s.invoke("find_parts", {"queries": [{"key": k, "limit": limit} for k in keys[i:i + 40]]}, 900000)
+        errs = got.pop("__errors__", None) or {}
+        if errs:                                  # 搜索失败不能当成「没有这个型号」：整表刷新会漏料
+            raise RuntimeError(f"器件搜索失败 {len(errs)} 个：" + "；".join(f"{k} {v}" for k, v in list(errs.items())[:5]))
+        out.update(got)
     return out
 
 

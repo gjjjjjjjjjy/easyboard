@@ -34,6 +34,9 @@ ALIGN_BACKOFF = 3 * MIL     # P7 对齐时沿外法向最多后退 3 mm
 ENTRY_LEN = 1.5 * MIL       # P8 电源入口走廊从焊盘端头朝板内的长度
 ENTRY_WIDTH = 20.0          # P8 走廊宽度下限（mil，与电源线宽下限一致）；网络线宽更宽时取线宽
 CAP_GAP = 0.6 * MIL         # 滤波电容电源焊盘中心到芯片外框的距离
+COMPACT_RANGE = 20 * MIL    # P9 紧凑：每组在 ±20 mm 的位移网格里找最好的位置
+COMPACT_STEP = 0.5 * MIL     # 网格步长 0.5 mm
+COMPACT_WIRE = MIL          # P9 代价里连线长度的权重：1 mm 连线 ≈ 1 mm² 板面积（电源连线另按两倍计，见 compact）
 
 
 EDGE_NORMAL = {"left": (-1, 0), "right": (1, 0), "bottom": (0, -1), "top": (0, 1)}
@@ -107,7 +110,7 @@ def _rot_aligning(fp: dict, a: str, b: str, target: tuple[float, float], directi
     return best
 
 
-def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, float], direction: str) -> dict:
+def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, float], direction: str, compact_pass: bool = True) -> dict:
     spec.validate_placement_frame()
     hints = spec.pcb_placement
     pins = spec.pins_by_ref()
@@ -466,6 +469,249 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
                 x, y, r, n = cand[0]
                 search(cap, x, y, r, n, rule)
 
+    def compact() -> None:
+        """P9 紧凑（自动板框）。前面的规则逐个器件贪心放置，会把稳压器链、连接器推得离主芯片很远（ch340-3v3-mini 实测
+        26.5 × 26.5 mm，手工摆到 22.5 × 16.6 mm），电源也不是从入口顺下来的。这里把器件按依附关系成组
+        （锚点取自排布规则里引用的「位号.引脚」：滤波电容随稳压器、挂在连接器上的电阻随连接器），整组刚性移动，组内对齐直连不变：
+          · 主芯片与直接挂在主芯片上的器件（去耦电容等）不动，P3 距离不变；规格指定坐标的不动；
+          · 连接器只沿板边法向朝板内平移（不沿板边滑动，保住与主芯片的直线对齐），并且仍是该板边方向最外侧的器件；
+          · 组根必须是不挂在别的器件上的器件（稳压器、连接器等）；根挂在主芯片上的链整条不动；
+          · 其余组（如稳压器 + 滤波电容）还可整组旋转 90° 的倍数——电源从入口开始：连线长度里电源网络按两倍计，
+            稳压器会转到输入朝电源入口、输出朝负载；
+          · 每一步都满足器件间距（P6）与电源出线走廊（P8，走廊随连接器移动）；
+          · 不拉长连线：该组到组外同网络最近焊盘的距离之和（电源 × 2，地走铺铜不计）不比移动前长；
+          · 选法：代价 = 占用面积 + COMPACT_WIRE × 连线长度（1 mm 连线约折 1 mm² 面积），取代价最小、且面积不变大的方案；
+            只接受让代价下降的移动，所以一定收敛。离主芯片远的组先动。"""
+        import re as _re
+        pinned = {r for r, pl in place.items() if str(pl.get("rule", "")).startswith(("P0", "P1 提示坐标"))}   # 规格指定坐标的不动
+        anchor = {}
+        refs_by_len = sorted(place, key=len, reverse=True)
+
+        def first_ref(text: str, me: str) -> str | None:
+            """规则说明里最早出现的「位号.引脚」的位号：按已知位号精确匹配（任何合法位号写法都认，如 U1_A、J-USB1；
+            前面不能紧挨字母数字，避免 U1 被当成 U10 的一部分；同一位置取最长的位号）。"""
+            best = None
+            for cand in refs_by_len:
+                if cand == me:
+                    continue
+                for m in _re.finditer(_re.escape(cand) + r"\.", text):
+                    i = m.start()
+                    if i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_-"):
+                        continue
+                    if best is None or i < best[0]:
+                        best = (i, cand)
+                    break
+            return best[1] if best else None
+        for ref, pl in place.items():
+            anchor[ref] = first_ref(pl["rule"], ref)
+
+        def root(ref: str) -> str:
+            seen = set()
+            while anchor.get(ref) and anchor[ref] != main and ref not in seen:
+                seen.add(ref)
+                ref = anchor[ref]
+            return ref
+        groups: dict[str, list[str]] = {}
+        for ref in place:
+            if ref == main or anchor.get(ref) == main or ref in pinned:
+                continue
+            r = root(ref)
+            if r != main and r not in pinned and anchor.get(r) is None:   # 根挂在主芯片上的链（如 R→LED）整条不动，保住对齐直连
+                groups.setdefault(r, []).append(ref)
+        if not groups:
+            return
+        conn_edge = {r: place[r]["edge"] for r in place if "edge" in place[r]}
+        state = {m: (place[m]["x"], place[m]["y"], place[m]["rotation"]) for m in place}
+        cache: dict = {}
+
+        def rp(m: str, r: int) -> list[dict]:
+            if (m, r) not in cache:
+                cache[(m, r)] = rotated_pads(fps[m], r, direction)
+            return cache[(m, r)]
+        # 编辑器旋转方向（ccw / cw）下，器件旋转 90° 时焊盘偏移怎么转：用一个偏心焊盘实测，组内位置按同一方向转
+        sense = 1
+        for m in place:
+            q0 = next((q for q in rp(m, 0) if abs(q["dx"]) + abs(q["dy"]) > 1), None)
+            if q0:
+                q1 = next(q for q in rp(m, 90) if q["num"] == q0["num"])
+                sense = 1 if abs(q1["dx"] + q0["dy"]) < 1 and abs(q1["dy"] - q0["dx"]) < 1 else -1
+                break
+
+        def rot(vx: float, vy: float, k: int) -> tuple[float, float]:
+            for _ in range(k % 4):
+                vx, vy = (-vy, vx) if sense > 0 else (vy, -vx)
+            return vx, vy
+
+        def rect_of(m: str, x: float, y: float, r: int):
+            b = bbox(rp(m, r))
+            return (x + b[0], y + b[1], x + b[2], y + b[3])
+
+        net_pads: dict[str, list] = {}
+
+        def pads_at(m: str, x: float, y: float, r: int):
+            return [(pins.get(m, {}).get(q["num"]) or "", x + q["dx"], y + q["dy"]) for q in rp(m, r)]
+
+        from .power import power_tree
+        sources = {n: set(r.get("source") or []) for n, r in power_tree(spec)["rails"].items()}   # 电源网络 → 入口器件
+
+        def wire(members: list[str], trial: dict, others: dict | None = None) -> float:
+            """组到组外同网络焊盘的距离之和；电源网络按两倍计，并且只量到这路电源的入口（电源从入口开始，不把
+            对外输出这路电源的排针脚当来源）。"""
+            mem = set(members)
+            if others is None:
+                others = outside(members)
+            total = 0.0
+            for m in members:
+                for net, px, py in pads_at(m, *trial[m]):
+                    if net and not is_ground(net) and others.get(net):
+                        d = min(math.hypot(px - a, py - b) for a, b in others[net])
+                        total += d * (2 if is_power(net) else 1)
+            return total
+
+        def outside(members: list[str]) -> dict:
+            """组外各网络的焊盘位置；电源网络只取这路电源的入口器件（电源从入口开始）。"""
+            mem = set(members)
+            others: dict[str, list] = {}
+            for o, (x, y, r) in state.items():
+                if o in mem:
+                    continue
+                for net, px, py in pads_at(o, x, y, r):
+                    if not net or is_ground(net):
+                        continue
+                    if sources.get(net) and o not in sources[net] and not (sources[net] & mem):
+                        continue
+                    others.setdefault(net, []).append((px, py))
+            return others
+
+        def span() -> tuple[float, float, float, float]:
+            rs = board.rects.values()
+            return (min(r[0] for r in rs), min(r[1] for r in rs), max(r[2] for r in rs), max(r[3] for r in rs))
+
+        def area(b) -> float:
+            return (b[2] - b[0]) * (b[3] - b[1])
+
+        def edges_ok() -> bool:
+            b = span()
+            for c, e in conn_edge.items():
+                r = board.rects[c]
+                if (e == "left" and r[0] > b[0] + 0.5) or (e == "right" and r[2] < b[2] - 0.5) or \
+                        (e == "bottom" and r[1] > b[1] + 0.5) or (e == "top" and r[3] < b[3] - 0.5):
+                    return False
+            return True
+
+        def hit(a, b) -> bool:
+            return a[0] < b[2] + CLEAR and b[0] < a[2] + CLEAR and a[1] < b[3] + CLEAR and b[1] < a[3] + CLEAR
+
+        def apply(members: list[str], trial: dict, commit: bool):
+            """把整组放到 trial（位号 → (x, y, 旋转)）；满足间距、走廊、连接器仍在板边最外侧时返回移动后的占用范围，否则 None。"""
+            old = {m: board.rects.pop(m) for m in members}
+            keeps = {k: board.keep.pop(k) for k in [k for k in board.keep if k.split(".")[0] in members]}
+            new = {m: rect_of(m, *trial[m]) for m in members}
+            nk = {}
+            for k, (r, net) in keeps.items():
+                c = k.split(".")[0]
+                dx, dy = trial[c][0] - state[c][0], trial[c][1] - state[c][1]
+                nk[k] = ((r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy), net)
+            ok = all(board.fits(m, r) for m, r in new.items()) and \
+                all(not hit(r, o) for _, (r, net) in nk.items() for k2, o in board.rects.items() if net not in board.nets.get(k2, set()))
+            board.rects.update(new)
+            board.keep.update(nk)
+            res = span() if ok and edges_ok() else None
+            if res is not None and commit:
+                for m in members:
+                    state[m] = trial[m]
+                return res
+            board.rects.update(old)
+            for k in nk:
+                board.keep.pop(k)
+            board.keep.update(keeps)
+            return res
+
+        grid = [i * COMPACT_STEP for i in range(-int(COMPACT_RANGE / COMPACT_STEP), int(COMPACT_RANGE / COMPACT_STEP) + 1)]
+
+        def run(order: list[str]) -> set[str]:
+            changed: set[str] = set()
+            for _ in range(12):
+                progress = False
+                for g in order:
+                    members = groups[g]
+                    here = {m: state[m] for m in members}
+                    outs = outside(members)
+                    a0, w0 = area(span()), wire(members, here, outs)
+                    cx, cy = state[g][0], state[g][1]
+                    turns = [0] if g in conn_edge else [0, 1, 2, 3]
+                    found = []
+
+                    def offsets(k: int):
+                        """先在 2 倍步长的粗网格上试，再在粗网格最好的几个点附近按步长细调（与全网格结果相近，快约 4 倍）。"""
+                        coarse = [(dx, dy) for dx in grid[::2] for dy in grid[::2]]
+                        yield from coarse
+                        top = sorted((f for f in found if f[3] == k), key=lambda f: f[0] + COMPACT_WIRE * f[1])[:4]
+                        for f in top:
+                            for ex in (-COMPACT_STEP, 0.0, COMPACT_STEP):
+                                for ey in (-COMPACT_STEP, 0.0, COMPACT_STEP):
+                                    if ex or ey:
+                                        yield (f[4] + ex, f[5] + ey)
+                    for k in turns:
+                        base = {}
+                        for m in members:
+                            vx, vy = rot(state[m][0] - cx, state[m][1] - cy, k)
+                            base[m] = (cx + vx, cy + vy, (state[m][2] + 90 * k) % 360)
+                        for dx, dy in offsets(k):
+                                if not k and not dx and not dy:
+                                    continue
+                                if g in conn_edge:          # 连接器只沿法向朝板内移动（沿板边平移会破坏与主芯片的直线对齐）
+                                    nx, ny = EDGE_NORMAL[conn_edge[g]]
+                                    if dx * nx + dy * ny > 0 or dx * ny or dy * nx:
+                                        continue
+                                trial = {m: (x + dx, y + dy, r) for m, (x, y, r) in base.items()}
+                                sp = apply(members, trial, commit=False)
+                                if sp is None:
+                                    continue
+                                w = wire(members, trial, outs)
+                                if w > w0 + 0.5:
+                                    continue                   # 不拉长连线
+                                a = area(sp)
+                                found.append((a, w, trial, k, dx, dy))
+                    found = [f for f in found if f[0] <= a0 + 1e-6]           # 板子不变大
+                    if not found:
+                        continue
+                    a, w, trial = min(found, key=lambda f: f[0] + COMPACT_WIRE * f[1])[:3]
+                    if a + COMPACT_WIRE * w < a0 + COMPACT_WIRE * w0 - 1:
+                        apply(members, trial, commit=True)
+                        changed.update(members)
+                        progress = True
+                if not progress:
+                    break
+            return changed
+
+        # 几种组的先后顺序各跑一遍（组少时全排列），取「面积 + 连线」总代价最小的结果：贪心顺序会落在不同的局部最优
+        import itertools
+        names = sorted(groups, key=lambda g: -math.hypot(state[g][0] - mcx, state[g][1] - mcy))
+        orders = [list(o) for o in itertools.permutations(names)] if len(names) <= 4 else \
+            [names, names[::-1], sorted(names, key=lambda g: -len(groups[g])), sorted(names)]
+        snap = (dict(board.rects), dict(board.keep), dict(state))
+        best = None
+        for order in orders:
+            board.rects.clear(); board.rects.update(snap[0])
+            board.keep.clear(); board.keep.update(snap[1])
+            state.clear(); state.update(snap[2])
+            ch = run(order)
+            cost = area(span()) + COMPACT_WIRE * sum(wire(groups[g], {m: state[m] for m in groups[g]}) for g in groups)
+            if best is None or cost < best[0] - 1:
+                best = (cost, dict(board.rects), dict(board.keep), dict(state), ch)
+        _, rects, keep, st_, changed = best
+        board.rects.clear(); board.rects.update(rects)
+        board.keep.clear(); board.keep.update(keep)
+        state.clear(); state.update(st_)
+        for m in changed:
+            x, y, r = state[m]
+            pl = place[m]
+            note = f"；P9 紧凑：随 {root(m)} 组" + (f"旋转 {(r - pl['rotation']) % 360}°、" if r != pl["rotation"] else "") + \
+                f"平移 ({(x - pl['x']) / MIL:+.1f}, {(y - pl['y']) / MIL:+.1f}) mm"
+            pl["x"], pl["y"], pl["rotation"] = round(x, 1), round(y, 1), r
+            pl["rule"] += note
+
     if auto:  # 先放主芯片周围的器件，再放稳压器等次级芯片，再按器件群放连接器，最后放挂在连接器上的器件
         place_others()
         place_hubs()
@@ -481,6 +727,9 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
         pending = place_others(final=True)
     for ref in pending:
         search(ref, mcx, mb[1] - 2 * MIL, 0, (0, -1), "P6 其余器件")
+
+    if auto and compact_pass:
+        compact()
 
     board_mil = (board.w, board.h)
     if auto:  # 板框 = 器件占用范围 + 四周留边，尺寸向上取整到 0.5 mm，再整体平移到原点
@@ -503,6 +752,69 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
     return {"placements": list(place.values()), "decapPairs": decap_pairs, "main": main, "notes": notes,
             "rotationDirection": direction, "boardMil": list(board_mil), "autoBoard": auto,
             "entryKeep": sorted(board.keep)}
+
+
+EDGES = ("left", "right", "top", "bottom")
+EDGE_SCAN_MAX = 3            # P2b：用户没指定板边的连接器最多 3 个时自动比较板边组合（4 × 3 × 2 = 24 种）
+EDGE_SCAN_KEEP = 3           # 快速初筛后取最好的几种做完整排布（含紧凑）
+
+
+def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, float], direction: str) -> dict:
+    """排布入口。P2b 自动选板边（自动板框时）：连接器靠哪条板边对板子大小与连线影响最大（ch340-3v3-mini 实测默认 26.5 × 26.5 mm；
+    AHT20 小板默认 12.5 × 34 mm 还布线失败，换一组板边是 19 × 18 mm）。用户没写 `edge` 的连接器（不超过 EDGE_SCAN_MAX 个）
+    把各种板边组合（不同连接器尽量不同边）都快速排一遍：排布规则要全过，按「面积 + 飞线长度」初筛，取最好的几种（含默认方案）
+    做完整排布（含 P9 紧凑），选「面积 + 飞线」最小的。用户写了 edge 的照用户的；规格指定坐标的连接器不参与。"""
+    import dataclasses
+    import itertools
+    base = _plan_pcb_once(spec, fps, board_mil, direction)
+    if not spec.board_auto:
+        return base
+    hints = spec.pcb_placement
+    conns = [p["ref"] for p in base["placements"] if "edge" in p and "edge" not in hints.get(p["ref"], {})
+             and "atMm" not in hints.get(p["ref"], {})]
+    if not conns or len(conns) > EDGE_SCAN_MAX:
+        return base
+
+    def cost(plan: dict) -> tuple[bool, float]:
+        pads = pads_from_plan(fps, plan)
+        chk = check_pcb(pads, tuple(plan["boardMil"]), spec, plan)
+        w, h = plan["boardMil"]
+        return chk["ok"], (w / MIL) * (h / MIL) + chk["ratsnestMm"]
+
+    def with_edges(combo) -> DesignSpec:
+        new = {k: dict(v) for k, v in hints.items()}
+        for ref, e in zip(conns, combo):
+            new.setdefault(ref, {})["edge"] = e
+        return dataclasses.replace(spec, pcb_placement=new)
+    default = tuple(next(p["edge"] for p in base["placements"] if p["ref"] == r) for r in conns)
+    combos = [c for c in itertools.product(EDGES, repeat=len(conns)) if len(set(c)) == len(c) or len(conns) > len(EDGES)]
+    quick = []
+    for c in combos:
+        ok, v = cost(_plan_pcb_once(with_edges(c), fps, board_mil, direction, compact_pass=False))
+        if ok:
+            quick.append((v, c))
+    quick.sort()
+    finalists = [c for _, c in quick[:EDGE_SCAN_KEEP]]
+    if default not in finalists:
+        finalists.append(default)
+    best = None
+    for c in finalists:
+        plan = base if c == default else _plan_pcb_once(with_edges(c), fps, board_mil, direction)
+        ok, v = cost(plan)
+        if ok and (best is None or v < best[0] - 1e-6):
+            best = (v, c, plan)
+    if best is None or best[1] == default:
+        if best is not None:
+            base["notes"].append(f"P2b 自动选板边：比较 {len(combos)} 种组合，默认方案最好（" +
+                                 "、".join(f"{r}={e}" for r, e in zip(conns, default)) + "）")
+        return base
+    v, c, plan = best
+    plan["notes"].append(f"P2b 自动选板边：比较 {len(combos)} 种组合，选 " + "、".join(f"{r}={e}" for r, e in zip(conns, c))
+                         + f"（面积 + 飞线 {v:.0f}，默认方案 {cost(base)[1]:.0f}）")
+    for pl in plan["placements"]:
+        if pl["ref"] in conns:
+            pl["rule"] = pl["rule"].replace("P2 连接器", "P2b 自动选板边：连接器", 1)
+    return plan
 
 
 def pads_from_plan(fps: dict[str, dict], plan: dict) -> dict:

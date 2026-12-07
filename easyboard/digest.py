@@ -92,8 +92,15 @@ def digest(run: Path) -> str:
     failed = [s for s in r.get("steps", []) if not s.get("ok")]
     done = [s["name"] for s in r.get("steps", []) if s.get("ok")]
     lines.append(f"步骤 {len(done)}/{len(r.get('steps', []))} 通过" + (f"；失败：{failed[0]['name']}" if failed else ""))
+    mm = r.get("boardMm")                       # 汇报必含：板框尺寸、丝印隐藏的位号（SKILL「汇报」）
+    if mm:
+        lines.append(f"  板框：{mm[0]:g} × {mm[1]:g} mm（{mm[0] * mm[1]:.0f} mm²）")
+    silk = r.get("silk")
+    if silk is not None:
+        lines.append("  丝印位号：" + (f"放不下而隐藏 {silk['hidden']}（装配以坐标文件为准）" if silk.get("hidden") else "全部放上")
+                     + (f"；读回核对问题 {silk['problems']}" if silk.get("problems") else ""))
     key = {s["name"]: s for s in r.get("steps", [])}
-    for name in ("lint", "pin_names", "verify_netlist", "datasheet_pins", "derating", "simulate", "check_pcb", "plan_routing", "pcb_route", "pcb_reroute", "pcb_stitch", "via_in_pad", "release"):
+    for name in ("lint", "pin_names", "verify_netlist", "datasheet_pins", "derating", "simulate", "check_pcb", "plan_routing", "pcb_route", "pcb_reroute", "pcb_stitch", "pcb_silk", "via_in_pad", "release"):
         if name in key and key[name].get("ok"):
             lines.append(f"  {name}: {_cut(key[name].get('summary', ''))}")
     if r.get("pcbDrc") is not None:

@@ -26,9 +26,10 @@ description: >
 | 常用器件 | `easyboard common`；`common R 4.7k`、`common C 10u --min-v 16`、`common TVS --min-v 24`、`common --text SS34` | 已核对的通用器件表（1000 个：E24 电阻、电容、二极管、TVS / ESD、MOS、三极管、晶振、磁珠、保险丝、连接器、运放、接口芯片等），基础库在前，8 脚以内显示符号脚序；被动器件先查这里，表里没有再用 `parts` 核对 |
 | 工艺取值 | `easyboard fab [2|4|6]` | 嘉立创两层 / 四层 / 六层：编辑器 DRC 规则（设计以它为准）、官网加工能力、EasyBoard 取值、默认叠层与介电常数 |
 | 核对料号 | `easyboard parts C8734 C1525 …` | 每个料号一行：型号、封装、基础 / 扩展库 |
+| 搜候选 | `easyboard parts --search "DC-005" "SM04B-SRSS-TB"` | 按关键字（型号、封装、类别）列候选，基础库在前，去掉社区伪编号；选定后再按编号核对 |
 | 查引脚号 | `easyboard pins C8734 …` | 每个器件一行：脚号=符号引脚名 |
 | 读数据手册 | `easyboard datasheet C8734 [--spec spec.json --ref U1]` | 本地解析手册引脚表（编号、名称、类型、复用功能），与符号的一致率；加 --spec / --ref 把用到的引脚名写入 pinNames；提示「没有可识别的引脚表」时人工核对 |
-| 常用电路 | `easyboard circuit list`；`circuit show 名称`；`circuit add spec.json 名称 参数=值 …` | 16 个模板（电源、降压、输入防护、USB-C、RS-485、光耦输入、继电器、传感器、指示灯、按键、复位、晶振、分压等），元件值由程序算并写入规格；输出里的「待办」必须处理 |
+| 常用电路 | `easyboard circuit list`；`circuit show 名称`（说明 + 必填 / 可选参数）；`circuit add spec.json 名称 参数=值 …` | 16 个模板（电源、降压、输入防护、USB-C、RS-485、光耦输入、继电器、传感器、指示灯、按键、复位、晶振、分压等），元件值由程序算并写入规格；输出里的「待办」必须处理。`add` 前规格文件要先存在（骨架见 spec-format.md）；连到别的器件的参数写「位号.引脚」，没有 MCU 时写连接器引脚（如 `scl=J2.4`）。模板是起点：生成后可按手册和需求改（换电容值、单一电源时去掉或运算二极管），改完再 `lint` |
 | 电源选型 | `easyboard circuit power vin=5 vin_min=4.4 vout=3.3 current_ma=300` | 在低压差稳压器与降压芯片中选，并给出每个候选的理由 |
 | 硬件计算 | `easyboard calc list`；`calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n`；`calc derate mosfet-vds rated=650 stress=480`；`calc ecap-life …`；`calc deadtime …`；`calc i2c-pullup vdd=3.3 cb=100p mode=fast`；`calc adc-source bits=12 ts=10u cadc=5p rain=1k` | 占空比、电感纹波与有效值、损耗、效率、降额、电解寿命、死区下限、I²C 上拉范围、ADC 最大源阻抗；数值一律由程序算，不心算（见「硬件知识」） |
 | 检查规格 | `easyboard lint spec.json [--parts parts.json]` | 错误必须改，建议尽量补；给 `--parts`（`easyboard parts --json C… > parts.json`）时同时核对器件降额 D01–D10：电容耐压、二极管、TVS（含钳位电压对同网络器件）、MOSFET、保险丝、稳压器输入与电流、降压电感饱和电流；查不到应力的列为「跳过」并写明原因 |
@@ -36,7 +37,8 @@ description: >
 | 跑闭环 | `easyboard build spec.json --decide agent` | 每步一行，最后是十几行摘要（含 `derating` 降额核对一步，不通过只标 ⚠，不阻塞） |
 | 看结果 | `easyboard summary [运行目录] [--board 名]` | 同上摘要；失败时列出关键细节 |
 | 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B` | 板子列表；走线 / 过孔 / 铺铜 / DRC |
-| 只看计划 | `easyboard plan spec.json --footprints <运行目录>/steps/NN_pcb_prepare.json --out plan.json` | 离线排布与布线计划 |
+| 删除板子 | `easyboard boards --project P --delete 板名 …` | 删除板子及只属于它的原理图与 PCB，删后回读核对；不可撤销，**先征得用户同意**（常用于清理失败重跑留下的板子） |
+| 比较排布 | `easyboard plan spec.json --footprints <运行目录>/steps/NN_pcb_prepare.json --out plan.json`（NN 以运行目录里的文件名为准，跑过一次 `build` 才有） | 不连编辑器、几秒出结果：打印板框尺寸、排布规则通过情况、连接器板边（含自动选板边的结论）、直连条数。改规格后先用它看排布，再跑 `build` |
 
 ## 流程
 
@@ -44,6 +46,9 @@ description: >
    默认：工程不存在新建工程、存在则新建板子（不动原有内容）；布线 `chamfer45`；信号线 8 mil。
    交给 Agent 用 `--decide agent`；用户自己定则用 `--target new-project|new-board|modify`、`--route-style`、`--signal-width`。
    未给 `--decide` 又缺设置时，`build` 以退出码 6 停止并给出问句。
+   **重跑不要再新建板子**：`--target new-board` 每次都新建一块（重名时自动加 `_2`、`_3`），第一次之后改用 `--target modify`，
+   并把规格的 `project.board` 改成第一次新建的板名（摘要第一行有）；已经留下的失败板子列给用户，同意后 `easyboard boards --delete`。
+   运行记录默认写到当前目录的 `runs/`，需要放别处时加 `--runs 目录`。
 2. **选器件**：电阻、电容、分立器件先查 `common`（已核对、基础库优先；同一阻值 0603 基础库常比 0402 多）；其余给出候选料号，`parts` 核对（优先基础库，社区伪编号 C99… 不用）。
    二极管、TVS 的 1 脚不一定是阴极（SMBJ24A 与 SMBJ28A 的符号就相反），按 `common` / `pins` 给出的脚名连线。
    24 V 工业电源按 −15 % / +20 % 算上限 28.8 V（FIO-01）：`input-protect` 会选关断电压够的 TVS（24 V 时为 SMBJ33A，钳位 53.3 V），
@@ -53,14 +58,34 @@ description: >
    （程序会和符号逐脚核对，不一致时先查手册，不要改 `pinNames` 迁就符号）。电源网络写 `netProps.<网>.currentMa`（必要时 `voltageV`），
    它决定线宽、稳压器散热铺铜；不要随手写 `pour: true`。用 `blocks` 按功能分组，滤波电容和它的芯片同组。然后 `lint`。
    描述（`project.description`）只是说明，接口线序等事实以 `nets` 为准；lint 报 L13 时按它给出的实际脚序改描述。
+   **电源从入口开始**：每路电源按「入口连接器 → 输入保护 / 输入电容 → 稳压器 → 输出电容 → 负载」组织，稳压器和它的输入、输出电容放进同一个
+   block；同一路电源接了不止一个连接器（如 USB 的 5V 又从排针引出）时，写 `netProps.<网>.source` 指明入口。排布据此把稳压器转到
+   输入朝入口、输出朝负载（P9），布线先布电源。
+   **排布交给规则，不要手写坐标**：用自动板框（`board.auto`）。用户要「尽量小」时把 `board.marginMm` 写 1.0，紧凑由程序的 P9 完成
+   （按功能组整体靠拢、不拉长连线、间距不变）。`pcb.placement` 只写 `edge`（连接器靠哪条板边，取 `left` / `right` / `top` / `bottom`）和 `near`；`atMm` 只用于用户给定的
+   机械位置（安装孔、按键、对外接口），并且要固定板框尺寸——不要用 `atMm` 逐个摆器件来压尺寸：检查与排布同一个标准，挤在一起会被
+   `check_pcb` 的 P6b 拦下。连接器放在哪条板边对板子大小影响最大，程序会自动比较各种板边组合（P2b，按面积 + 飞线选），
+   所以 `edge` 只在用户指定了朝向（如 USB 口必须朝某一侧）时写。仍嫌大时，把能再缩小的结构改动（排针少一脚、换小封装、去掉可选功能）
+   列给用户选，不要缩小间距。
 4. **跑闭环**：`build`。看最后的摘要：通过就汇报；失败按摘要改规格后重跑。
    - `verify_netlist` 不一致：多半是引脚号写错。
    - `pin_names` 不一致：核对手册与料号。
-   - `check_pcb` 规则不通过：用 `pcb.placement` 提示（连接器 `edge`、电容 `near`）。
+   - `check_pcb` 规则不通过：P6b 列出相距不足的器件对与实际距离、P8 列出挡在电源出线走廊里的器件——去掉相关器件的 `atMm` 交给规则排布，
+     或改 `edge` / `near` 提示；不要缩小间距，也不要用坐标把器件硬塞进去。P2 / P3 不通过同样改提示。
+   - `pcb_prepare` 报「符号引脚号与封装焊盘号对不上」：这个料号的符号与封装没对应好，排布按引脚找不到焊盘——换同类料号（`common` / `parts --search`），
+     不要改规格的引脚号去迁就。
+   - `pcb_route` 报「直连线段缺失」而 DRC 为 0：程序画的某条直连被引擎改掉了，多半是排布让这条连接绕得很远。规格里若写了 `edge`，
+     先去掉让程序自动选板边再跑；仍出现就把摘要原文报告给用户，不要手工补线。
+   - `datasheet_pins` 标「需人工核对」（手册引脚表是图片等）：摘要给出了手册在本机的路径，打开找对应型号的引脚表核对，把用到的引脚名写进
+     `pinNames`，汇报里写明是人工核对的。
+   - `datasheet_pins` 失败（规格 `pinNames` 与手册不符）：按手册里该型号对应的那一列核对后改 `pinNames`；摘要标「已接线引脚需核对」时，
+     说明手册与符号对不上（常见于一张表列了同系列多个型号），核对型号与封装后再继续，并在汇报里写明。
+   - `pcb_silk` 报某些位号「放不下而隐藏」：器件太挤。用户要最小时以尺寸为准、不为位号放大板子；否则可放宽排布。不要缩小字号（字高线宽按工艺），
+     汇报时告诉用户这些位号装配以坐标文件为准。
    - `pcb_route` / `pcb_stitch` 有 DRC：不要手工补线，看摘要列出的违规位置，改规格或排布提示后重跑。
      间距只差零点几 mil、且一方是过孔的，多半是编辑器布线引擎在连接器旁硬塞：同样不要手工挪（下次重布会回来、别的板子还会出）。
      按设计文档「疑难模式：连接器附近的电源入口」的顺序查：`routing_plan.json` 的 `direct.left` 里电源入口为什么留给了引擎、电源脚前方是否被别的器件挡住、`fp_slots` 步骤是否读出了槽孔；把结论报告给用户。规则见 [references/layout-rules.md](references/layout-rules.md) 的 P8 与布线第 5 条。
-5. **汇报**：工程路径、摘要里的结果（网表一致、直连条数、过孔、DRC）、未解决的问题；提醒用户下单前人工复查关键网络
+5. **汇报**：工程路径、板框尺寸、摘要里的结果（网表一致、直连条数、过孔、DRC、丝印隐藏的位号）、未解决的问题；提醒用户下单前人工复查关键网络
    （晶振、USB 差分、大电流回路，见 [references/routing-guide.md](references/routing-guide.md) 第 3.5 节）。
    能看图就看运行目录的 `pcb_routed.png`、`schematic.png`；不能看图读 `routing.md`、`schematic_preview.md`。
 
@@ -85,6 +110,7 @@ description: >
 | 读数据手册：绝对最大值、典型 / 保证值、热参数、引脚表与裸焊盘、勘误、分销商参数、替换料 | [datasheet-reading.md](references/hardware/datasheet-reading.md) |
 | 板级热设计：结温估算、铜面积、散热过孔、外壳内温升、热测量 | [thermal.md](references/hardware/thermal.md) |
 | 可制造性与下单：封装、基础库 / 扩展库、钢网、丝印、坐标、拼板、测试点、BOM | [manufacturing.md](references/hardware/manufacturing.md) |
+| 连接器怎么选：电源入口、调试下载、排针排母、传感器与电池线缆、额定值与装配（每类对应已核对料号） | [connectors.md](references/hardware/connectors.md) |
 | 什么时候按高速处理：临界长度、回流、阻抗、端接、差分、串扰 | [signal-integrity.md](references/hardware/signal-integrity.md) |
 
 用法：数值用 `easyboard calc` 算；结论里写出条目编号（如 CMP-03）；标【经验】的比例要告诉用户这是经验值，公司规范不同时以规范为准；

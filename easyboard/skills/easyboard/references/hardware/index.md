@@ -18,6 +18,7 @@
 | 读数据手册：绝对最大值与推荐条件、典型值与保证值、特性曲线、热参数、引脚表与裸焊盘、版本与勘误、分销商参数、替换料 | [datasheet-reading.md](datasheet-reading.md)（DSR） | `easyboard datasheet` |
 | 板级热设计：结温估算、θJA 与铜面积、散热过孔、外壳内温升、热测量、无源件温升 | [thermal.md](thermal.md)（THM） | `circuit power`、电源树结温 |
 | 可制造性与下单：封装选择、基础库 / 扩展库、钢网与盘中孔、丝印、坐标文件、拼板与 Mark 点、测试点、机械配合、BOM | [manufacturing.md](manufacturing.md)（DFM） | `easyboard common --basic` |
+| 连接器方案：电源入口（USB-C / Micro-USB / DC 座 / 端子）、调试下载（SWD 1×4、ARM 10 针）、排针排母、Qwiic、PH / XH 线缆、额定值与装配 | [connectors.md](connectors.md)（CON） | `easyboard common J`、`easyboard parts --search` |
 | 什么时候按高速处理：边沿与临界长度、回流路径、受控阻抗、端接、差分对、串扰、扩展高速接口所需资料 | [signal-integrity.md](signal-integrity.md)（SIG） | — |
 
 ## 依据标注

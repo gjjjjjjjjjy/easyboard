@@ -56,6 +56,13 @@ class ShowcaseTest(unittest.TestCase):
             meta.write_text(json.dumps({"slug": "sensor", "title": "温湿度小板", "wish": "做一块小板",
                                         "design": {"rows": [], "layoutReferenceRun": str(run.relative_to(root)),
                                                    "layoutNote": "布局说明", "sourceDir": "examples/sensor"}}), encoding="utf-8")
+            # 示例目录与运行导出的下单文件逐字节一致（同一版）：才放示例目录的链接
+            report = json.loads((run / "report.json").read_text(encoding="utf-8"))
+            report["release"] = {"ok": True, "files": ["Board1_gerber.zip"]}
+            (run / "report.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+            for d_ in (run / "release", root / "examples/sensor/release"):
+                d_.mkdir(parents=True)
+                (d_ / "Board1_gerber.zip").write_bytes(b"gerber v1")
             page = build_entry(run, meta, root / "site")
             self.assertEqual((page.parent / "schematic-1.png").read_bytes(), page_two)
             self.assertEqual((page.parent / "schematic-2.png").read_bytes(), page_ten)
@@ -63,6 +70,11 @@ class ShowcaseTest(unittest.TestCase):
             self.assertIn('href="schematic-1.png"', text)
             self.assertIn('href="schematic-2.png"', text)
             self.assertIn("examples/sensor/eda-project", text)
+            # 示例目录是另一版：示例目录链接不放，本页自带的原理图链接照常
+            (root / "examples/sensor/release/Board1_gerber.zip").write_bytes(b"gerber v2")
+            text = build_entry(run, meta, root / "site").read_text(encoding="utf-8")
+            self.assertNotIn("examples/sensor/eda-project", text)
+            self.assertIn('href="schematic-2.png"', text)
 
     def test_bad_slug_rejected(self):
         with tempfile.TemporaryDirectory() as d:

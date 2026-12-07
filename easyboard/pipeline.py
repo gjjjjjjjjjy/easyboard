@@ -118,8 +118,11 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
     with log.step("pcb_prepare", pcb_in) as s:
         prep = sess.invoke("pcb_prepare", pcb_in, 300000)
         s["output"] = prep
-        s["ok"] = bool(prep["footprints"]) and prep["rotation"] in ("ccw", "cw")
-        s["summary"] = f"导入 {len(prep['footprints'])} 个器件并读取焊盘；编辑器旋转方向 {prep['rotation']}"
+        mismatch = pin_pad_mismatch(spec, prep["footprints"])
+        s["ok"] = bool(prep["footprints"]) and prep["rotation"] in ("ccw", "cw") and not mismatch
+        s["summary"] = (f"导入 {len(prep['footprints'])} 个器件并读取焊盘；编辑器旋转方向 {prep['rotation']}"
+                        + (("；符号引脚号与封装焊盘号对不上（这个料号的符号与封装没对应好，排布无法按引脚找焊盘）："
+                            + "；".join(mismatch) + "。换同类料号（easyboard common / parts --search），或核对规格里的引脚号") if mismatch else ""))
 
     with log.step("plan_pcb", {"mode": pcb_mode, "hints": spec.pcb_placement, "autoBoard": spec.board_auto}) as s:
         pplan = plan_pcb(spec, prep["footprints"], tuple(fixed_mil), prep["rotation"])
@@ -308,7 +311,66 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, bo
                           + (f"；剩余孤岛（不碰任何地铜）{len(still)} 块" if top2 else "")
                           + (f"；只经地走线连上、放不下过孔 {len(track_only)} 块" if track_only else "")
                           + f"\n- DRC：" + ("0 个错误" if not drc.get("groups") else str(drc.get("groups"))) + "\n", encoding="utf-8")
+    run_silk(sess, log, report, pads, final_vias, board_mil, origin)
     run_via_in_pad(log, report, pads, final_vias)
+
+
+def pin_pad_mismatch(spec: DesignSpec, fps: dict) -> list[str]:
+    """规格用到的引脚号是否都在封装焊盘里。符号引脚号与封装焊盘号不对应的料号（如某些 6P Type-C：符号 A5 / A9 / 13，
+    焊盘 1–8）会让排布按引脚找不到焊盘，这里提前说清楚是哪个器件、哪些脚。"""
+    out = []
+    for ref, pins in spec.pins_by_ref().items():
+        fp = fps.get(ref)
+        if not fp:
+            continue
+        nums = {str(q["num"]) for q in fp.get("pads") or []}
+        missing = sorted(str(x) for x in pins if str(x) not in nums)
+        if missing:
+            out.append(f"{ref} 规格用到 {missing}，封装焊盘只有 {sorted(nums)[:12]}")
+    return out
+
+
+def run_silk(sess, log: RunLog, report: dict, pads: dict, vias: list[dict], board_mil, origin: tuple[float, float] = (0, 0)) -> None:
+    """丝印位号（实物板）：每个器件的位号放在自己旁边，不上焊盘、不被别的器件盖住，字高线宽按嘉立创工艺（design/silk.py）。
+    pads、vias 为板框坐标；编辑器里加上 origin。"""
+    from .design.silk import check_designators, plan_designators
+    ox, oy = origin
+    with log.step("pcb_silk") as s:
+        plan = plan_designators(pads, vias, tuple(board_mil))
+        items = [{**it, "x": round(it["x"] + ox, 2), "y": round(it["y"] + oy, 2)} for it in plan["items"]]
+        r = sess.invoke("pcb_silk", {"items": items}, 180000)
+        # 读回逐个比对：每个计划里的位号都要读回，位置、字号、线宽、旋转、显隐与计划一致；之后的 SK3 核对用读回的实际值
+        done = {d.get("ref"): d for d in r.get("done", [])}
+        back, problems = [], []
+        num = lambda v: v if isinstance(v, (int, float)) else None
+        for it in plan["items"]:
+            d = done.get(it["ref"])
+            if d is None or num(d.get("x")) is None or num(d.get("y")) is None:
+                problems.append(f"{it['ref']} 位号没有读回")
+                continue
+            got = {"x": d["x"] - ox, "y": d["y"] - oy, "fontSize": num(d.get("fontSize")), "lineWidth": num(d.get("lineWidth")),
+                   "rotation": num(d.get("rotation")), "visible": d.get("visible")}
+            diff = [k for k, tol in (("x", 0.5), ("y", 0.5), ("fontSize", 0.1), ("lineWidth", 0.1))
+                    if got[k] is None or abs(got[k] - it[k]) > tol]
+            if got["rotation"] is None or round(got["rotation"]) % 360 != it["rotation"] % 360:
+                diff.append("rotation")
+            if bool(got["visible"]) != bool(it["visible"]):
+                diff.append("显隐")
+            if diff:
+                problems.append(f"{it['ref']} 读回与计划不符：{'、'.join(diff)}")
+            back.append({**it, **{k: v for k, v in got.items() if v is not None}})
+        problems += check_designators(back, pads, vias, tuple(board_mil))
+        where: dict[str, int] = {}
+        for it in plan["items"]:
+            where[it["where"]] = where.get(it["where"], 0) + 1
+        s["output"] = {"plan": plan, "editor": r, "problems": problems}
+        s["ok"] = not r.get("errors") and not r.get("missing") and not problems and bool(r.get("saved"))
+        s["summary"] = (f"位号 {len(plan['items'])} 个（字高 {plan['rules']['textHeightMm']} mm、线宽 {plan['rules']['lineWidthMm']} mm）："
+                        + "、".join(f"{k} {v}" for k, v in where.items())
+                        + (f"；放不下而隐藏 {plan['hidden']}（装配以坐标文件为准）" if plan["hidden"] else "")
+                        + (f"；未找到位号 {r['missing']}" if r.get("missing") else "") + (f"；出错 {r['errors']}" if r.get("errors") else "")
+                        + ("；读回核对：" + "；".join(problems) if problems else "；读回核对通过"))
+        report["silk"] = {"hidden": plan["hidden"], "problems": problems, "where": where}
 
 
 def run_via_in_pad(log: RunLog, report: dict, pads: dict, vias: list[dict]) -> None:
@@ -370,7 +432,9 @@ def run_datasheet(log: RunLog, report: dict, spec: DesignSpec, parts: dict, geom
             sc = r["symbol"]
             if not r.get("reliable", True):
                 out[p.ref] = {"lcsc": p.lcsc, "reliable": False, "coverage": r.get("coverage")}
-                lines.append(f"{p.ref} 手册中没有可识别的引脚表，需人工核对")
+                from .datasheet import cache_dir
+                lines.append(f"{p.ref} 手册中没有可识别的引脚表（常是图片），需人工核对：手册在 {cache_dir() / (p.lcsc + '.pdf')}，"
+                             "找「引脚」「Pin」表，核对后把用到的引脚名写进规格 pinNames")
                 continue
             want = spec.pin_names.get(p.ref, {})
             bad = [k for k, v in want.items() if k.upper() in r["pins"] and not pin_name_matches(r["pins"][k.upper()]["name"], v)

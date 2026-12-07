@@ -5,8 +5,8 @@
     "description": "最小的 USB 转 3.3V 电平 TTL 串口：CH340C 的 VCC 与 V3 都接 3V3（3V3 由 XC6206P332MR 从 USB 5V 稳压，1µF 输入、1µF 输出），TXD/RXD/DTR/RTS 全为 3.3V 电平；Type-C 16P 母座，CC1/CC2 各 5.1kΩ 下拉；2.54mm 7 针排针，1 脚 5V、2 脚 3V3、3 脚 GND、4 脚 TXD、5 脚 RXD、6 脚 DTR、7 脚 RTS，DTR/RTS 可实现 ESP32/STM32 自动下载；USB 全速 12Mbps，走线短，不做阻抗控制。"
   },
   "board": {
-    "widthMm": 22.5,
-    "heightMm": 16.6
+    "auto": true,
+    "marginMm": 1.5
   },
   "schematic": {
     "layout": "zones"
@@ -194,76 +194,10 @@
   "pcb": {
     "placement": {
       "J1": {
-        "atMm": [
-          3.88,
-          5.5
-        ],
-        "rotation": 270,
         "edge": "left"
       },
       "H1": {
-        "atMm": [
-          12.0,
-          15.4
-        ],
-        "rotation": 180,
         "edge": "top"
-      },
-      "U1": {
-        "atMm": [
-          16.0,
-          8.0
-        ],
-        "rotation": 0
-      },
-      "U2": {
-        "atMm": [
-          16.4,
-          2.75
-        ],
-        "rotation": 0
-      },
-      "C1": {
-        "atMm": [
-          11.6,
-          2.2
-        ],
-        "rotation": 180
-      },
-      "C2": {
-        "atMm": [
-          19.2,
-          3.7
-        ],
-        "rotation": 0
-      },
-      "C3": {
-        "atMm": [
-          13.8,
-          3.4
-        ],
-        "rotation": 270
-      },
-      "C4": {
-        "atMm": [
-          10.1,
-          12.35
-        ],
-        "rotation": 0
-      },
-      "R1": {
-        "atMm": [
-          8.6,
-          6.75
-        ],
-        "rotation": 0
-      },
-      "R2": {
-        "atMm": [
-          8.6,
-          3.9
-        ],
-        "rotation": 0
       }
     }
   }

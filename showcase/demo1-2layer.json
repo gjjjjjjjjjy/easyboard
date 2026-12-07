@@ -1,16 +1,16 @@
 {
  "slug": "demo1-2layer",
- "title": "Demo 1 · 两层板：USB-C 转 3.3V 串口（迷你版）",
+ "title": "Demo 1 · 两层板：USB-C 转 3.3V 串口",
  "wish": "设计做一个3.3V电平的CH340，我需要连接电脑usb，板子尽量小",
  "model": "DeepSeek-V4.1-Flash",
  "date": "2026-12-07",
  "notes": [
-  "原理图保留 1 条未用引脚悬空提示。顶层排针焊盘间保留 1 块孤立地铜，运行报告记录了它的位置。",
+  "原理图保留 1 条未用引脚悬空提示。按新版间距规则排布后无孤立地铜（顶层地铜皮 39 块、缺地过孔 0），板框 26.5 × 26.5 mm。",
   "USB ESD 保护需按使用环境增补。H1 排针、J1 的通孔固定脚按手焊处理。目标板掉电时，应考虑通过 3.3 V 串口信号线的反向灌电。"
  ],
  "order": 10,
- "run": "runs/20261207-035221-ch340-3v3-mini-modify",
- "releaseRun": "runs/20261207-035347-Board1-release",
+ "run": "runs/20261207-062537-ch340-3v3-mini-modify",
+ "releaseRun": "runs/20261207-062641-Board1-release",
  "dialog": [
   {
    "role": "agent",
@@ -41,7 +41,7 @@
    ],
    [
     "两层 PCB",
-    "板厚 1.6 mm，8 mil 信号线、15 mil 电源线。双层 GND 覆铜和 13 个缝合过孔，全部 32 个过孔均通过避焊盘核对。"
+    "板厚 1.6 mm，8 mil 信号线、15 mil 电源线。双层 GND 覆铜和 39 个缝合过孔，全部 63 个过孔均通过避焊盘核对。"
    ]
   ],
   "pins": [
@@ -74,8 +74,8 @@
     "5V"
    ]
   ],
-  "layoutReferenceRun": "../runs/20261207-032116-ch340-3v3-mini",
-  "layoutNote": "USB-C 贴左边，排针沿上边，CH340C 居中，LDO 和滤波电容放在下方。J1 到 U1 留出约 3.5 mm 走线空间，USB-C 的两组 VBUS 焊盘从底层桥接。10 个器件的坐标由模型写入规格，EasyBoard 执行放置、布线与核对。",
+  "layoutReferenceRun": "../runs/20261207-062537-ch340-3v3-mini-modify",
+  "layoutNote": "USB-C 贴左边，排针沿上边，CH340C 居中，LDO 和滤波电容放在下方。按新版间距规则由程序规则排布（焊盘相距 ≥ 0.9 mm），J1 到 U1 留出走线空间，USB-C 的两组 VBUS 焊盘从底层桥接。放置、布线与核对均由 EasyBoard 完成。",
   "sourceDir": "examples/ch340-3v3-mini"
  }
 }

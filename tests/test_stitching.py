@@ -146,6 +146,9 @@ class IslandRoundsTest(unittest.TestCase):
 
         class Sess:
             def invoke(self, name, args, timeout):
+                if name == "pcb_silk":                      # 丝印位号：原样读回
+                    return {"done": [{k: i[k] for k in ("ref", "x", "y", "fontSize", "lineWidth", "rotation")} | {"visible": i["visible"]}
+                                     for i in args["items"]], "saved": True}
                 calls.append(args)
                 n = len(calls)
                 fills = [main, strip_a] if n == 1 else ([main, strip_b] if n == 2 else [main])
@@ -163,3 +166,63 @@ class IslandRoundsTest(unittest.TestCase):
         self.assertEqual(report["stitching"]["islandRounds"], 2)
         self.assertEqual(report["stitching"]["islandsLeft"], 0)
         self.assertTrue(calls[1]["noPour"] and calls[2]["noPour"])
+
+
+class SilkTest(unittest.TestCase):
+    """丝印位号：放在自己器件旁边，不上焊盘、不进别的器件外框；字高线宽取工艺表；放不下才隐藏。"""
+
+    def test_designators_beside_parts_and_clear_of_pads(self):
+        from easyboard.design.silk import check_designators, plan_designators
+        pads = {"U1": {"pads": [pad(str(i), 300 + 50 * i, 300, "S", 24, 60) for i in range(4)]},
+                "C1": {"pads": [pad("1", 300, 500, "3V3"), pad("2", 340, 500, "GND")]}}
+        fab = {"minTextHeight": 1.0, "minLineWidth": 0.15, "padToSilk": 0.15}
+        r = plan_designators(pads, [], (800, 800), fab)
+        got = {i["ref"]: i for i in r["items"]}
+        self.assertEqual(r["hidden"], [])
+        self.assertTrue(all(i["visible"] for i in r["items"]))
+        self.assertAlmostEqual(got["U1"]["fontSize"], 1.0 / 0.0254, places=1)    # 字高 1.0 mm（工艺表）
+        self.assertEqual(check_designators(r["items"], pads, [], (800, 800), fab), [])
+        self.assertGreater(got["U1"]["y"], 330)                                     # 外框上方优先
+
+    def test_no_room_hides_instead_of_covering_pads(self):
+        from easyboard.design.silk import plan_designators
+        # 板子只比器件大一点：四周和本体上都放不下，宁可隐藏也不压焊盘
+        pads = {"R1": {"pads": [pad("1", 30, 30, "A", 30, 30), pad("2", 70, 30, "B", 30, 30)]}}
+        r = plan_designators(pads, [], (100, 60), {"minTextHeight": 1.0, "minLineWidth": 0.15, "padToSilk": 0.15})
+        self.assertEqual(r["hidden"], ["R1"])
+
+
+class SilkReadbackTest(unittest.TestCase):
+    """丝印位号读回逐个比对：没读回、位置或字号与计划不符时这一步不通过（不能只核对读回到的那部分）。"""
+
+    def run_silk(self, mutate):
+        import tempfile
+        from pathlib import Path
+        from easyboard import pipeline as P
+
+        class Sess:
+            def invoke(self, name, args, timeout):
+                done = [{k: i[k] for k in ("ref", "x", "y", "fontSize", "lineWidth", "rotation")} | {"visible": i["visible"]} for i in args["items"]]
+                return {"done": mutate(done), "saved": True, "missing": [], "errors": []}
+        pads = {"U1": {"pads": [pad("1", 300, 300, "A"), pad("2", 360, 300, "B")]},
+                "R1": {"pads": [pad("1", 300, 500, "A"), pad("2", 340, 500, "B")]}}
+        with tempfile.TemporaryDirectory() as d:
+            log, report = P.RunLog(Path(d), "t"), {}
+            try:
+                P.run_silk(Sess(), log, report, pads, [], (800, 800))
+                return True, report["silk"]["problems"]
+            except P.StepFailed as e:
+                return False, str(e)
+
+    def test_exact_readback_passes(self):
+        ok, problems = self.run_silk(lambda done: done)
+        self.assertTrue(ok, problems)
+
+    def test_missing_or_moved_readback_fails(self):
+        ok, msg = self.run_silk(lambda done: done[:1])                                   # 少读回一个
+        self.assertFalse(ok)
+        self.assertIn("没有读回", msg)
+        ok, msg = self.run_silk(lambda done: [{**done[0], "x": done[0]["x"] + 20}] + done[1:])   # 位置不对
+        self.assertFalse(ok)
+        self.assertIn("读回与计划不符", msg)
+

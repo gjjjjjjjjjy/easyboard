@@ -29,7 +29,7 @@
 | `netProps.<网>.source` | 这路电源的来源器件（多个连接器都接这路电源时指定，如 `J1`） |
 | `netProps.<网>.pour` | true / false：强制铺 / 不铺电源铜皮；一般不写，由规则判断（散热、≥ 1 A） |
 | `netProps.<网>.widthMil` | 强制线宽（一般不写，按电流计算） |
-| `pcb.placement.<位号>` | 排布提示：`edge`（连接器靠哪条板边）、`near`（靠近 `U1.24`）、`atMm` + `rotation`（坐标以固定板框左下角为原点，单位 mm） |
+| `pcb.placement.<位号>` | 排布提示：`edge`（连接器靠哪条板边：`left` / `right` / `top` / `bottom`）、`near`（去耦电容靠近主芯片引脚，如 `U1.24`；对其他器件不起作用）、`atMm` + `rotation`（坐标以固定板框左下角为原点，单位 mm，只用于用户给定的机械位置） |
 | `pcb.routing` | `style`、`signalWidthMil`（命令行参数优先） |
 | `pcb.power` | `pour`：auto（默认）/ off；`ambientC`（默认 25，装外壳可写 40）；`tjLimitC`（默认 100） |
 | `schematic.layout` | zones（同页分区，默认）/ pages（每块一页） |
