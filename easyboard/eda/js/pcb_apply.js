@@ -29,14 +29,16 @@ if (a.boardMil) {
 }
 const pads = {};
 for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
+  const ref = st(c, 'Designator');
   const list = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(st(c, 'PrimitiveId'));
-  pads[st(c, 'Designator')] = {
+  if (!Array.isArray(list)) throw new Error(`PCB 器件 ${ref} 未返回焊盘列表`);
+  pads[ref] = {
     x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
     pads: list.map((q) => { const s = (arr(st(q, 'Pad')) || []);
       return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }),
   };
 }
-let drc;
-try { drc = await eda.pcb_Drc.check(true, false, true); } catch (e) { drc = { error: String((e && e.message) || e) }; }
+const drc = await eda.pcb_Drc.check(true, false, true);
+if (!Array.isArray(drc)) throw new Error('PCB 排布后的 DRC 未返回检查结果');
 const saved = await eda.pcb_Document.save();
 return { applied, outline, pads, drc, saved };

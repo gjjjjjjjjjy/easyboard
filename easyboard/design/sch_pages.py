@@ -5,7 +5,7 @@
   plan_pages：排布规划的图页 [{name, parts: [{ref, x, y, rotation, ...}]}]
 规则
   1 图页对应：同名的已有图页直接对应；其余规划图页依次复用「没有规格外器件」的已有图页（改名），仍不够就新建。
-    单页规划（zones / manual）对应第一页并沿用它的名字。不改名、不删除含有规格外器件（用户自己画的内容）的图页。
+    允许沿用首个页名且实际只有一张规划图页时，沿用已有的首个页名。不改名、不删除含有规格外器件（用户自己画的内容）的图页。
   2 器件：在规划图页上、器件引用完好的就地移动（保留对象与唯一 ID，PCB 关联不变）；
     在别的图页上的删除后在规划图页重新放置（repaged，PCB 中按新器件导入）；引用丢失的删除后重放（readded）；
     同一位号出现多次时只保留规划图页上的第一个；规格里有、哪页都没有的新增（added）。
@@ -20,7 +20,7 @@ def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool) ->
     other = {pg["uuid"]: [p["ref"] for p in pg["parts"] if p["ref"] not in spec_refs] for pg in scan}
     pages: list[dict] = []          # 规划图页 → 已有图页
     used: set[str] = set()
-    if single and plan_pages:
+    if single and len(plan_pages) == 1:
         if scan:
             plan_pages[0]["name"] = scan[0]["name"]
             pages.append({"name": scan[0]["name"], "uuid": scan[0]["uuid"], "action": "kept"})

@@ -165,6 +165,35 @@ def layout_block(name: str, refs: list[str], spec: DesignSpec, geom: dict[str, d
     return b
 
 
+def zone_origin(name: str, width: float, height: float) -> tuple[float, float]:
+    x0, y0, x1, y1 = REGIONS[0]
+    if width > x1 - x0 or height > y1 - y0:
+        raise ValueError(f"功能块「{name}」占用 {width:g} × {height:g}，A4 主区域为 {x1 - x0} × {y1 - y0}。请拆分功能块。")
+    return x0 + (x1 - x0 - width) / 2, y0 + (y1 - y0 - height) / 2
+
+
+def pack_zones(zones):
+    """将每个功能区放进当前页的可用区域，产出 (页索引, x, y)。"""
+    page, region = 0, 0
+    x, row_top, row_h = REGIONS[0][0], REGIONS[0][3], 0.0
+    for name, width, height in zones:
+        zone_origin(name, width, height)
+        while True:
+            x0, y0, x1, _ = REGIONS[region]
+            if row_h and x + width > x1:
+                x, row_top, row_h = x0, row_top - row_h - GAP, 0.0
+            if x + width <= x1 and row_top - height >= y0:
+                yield page, x, row_top - height
+                x += width + GAP
+                row_h = max(row_h, height)
+                break
+            region += 1
+            if region == len(REGIONS):
+                page += 1
+                region = 0
+            x, row_top, row_h = REGIONS[region][0], REGIONS[region][3], 0.0
+
+
 def plan_schematic(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
                    blocks: list[tuple[str, list[str]]] | None = None) -> dict:
     """返回 {pages: [{name, parts: [{ref,x,y,rotation}], zones: [{title,x,y,width,height}]}], blocks: [...]}"""
@@ -190,41 +219,16 @@ def plan_schematic(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
                             "titleAt": [round(zx + 8), round(zy + blk.h + 2 * ZONE_PAD + ZONE_TITLE / 2)]})
 
     if mode == "pages":
-        x0, y0, x1, y1 = REGIONS[0]
         for blk in laid:
-            pg = new_page(blk.name)
             zw, zh = blk.w + 2 * ZONE_PAD, blk.h + 2 * ZONE_PAD + ZONE_TITLE
-            put(pg, blk, x0 + max(0, (x1 - x0 - zw) / 2), y0 + max(0, (y1 - y0 - zh) / 2))
-        return {"mode": mode, "pages": pages, "blocks": [(b.name, b.refs) for b in laid]}
-
-    # zones：按行从上往下装箱，主区域放不下时用标题栏左侧空白，再不行换页
-    pg = new_page("P1")
-    slots = [list(r) for r in REGIONS]
-    cursor = {"region": 0, "x": REGIONS[0][0], "row_top": REGIONS[0][3], "row_h": 0.0}
-    for blk in sorted(laid, key=lambda b: -(b.w * b.h)):
-        zw, zh = blk.w + 2 * ZONE_PAD, blk.h + 2 * ZONE_PAD + ZONE_TITLE
-        while True:
-            x0, y0, x1, y1 = slots[cursor["region"]]
-            if cursor["x"] + zw > x1:  # 换行
-                cursor["x"] = x0
-                cursor["row_top"] -= cursor["row_h"] + GAP
-                cursor["row_h"] = 0
-            if cursor["row_top"] - zh >= y0 and cursor["x"] + zw <= x1:
-                put(pg, blk, cursor["x"], cursor["row_top"] - zh)
-                cursor["x"] += zw + GAP
-                cursor["row_h"] = max(cursor["row_h"], zh)
-                break
-            fresh = cursor["region"] == 0 and cursor["x"] == x0 and cursor["row_top"] == y1 and not pg["parts"]
-            if fresh:  # 空白页的主区域也放不下：放在左上角并在结果中标出超框
-                put(pg, blk, x0, y1 - zh)
-                pg.setdefault("overflow", []).append(blk.name)
-                cursor["row_top"] -= zh + GAP
-                break
-            if cursor["region"] + 1 < len(slots):
-                cursor["region"] += 1
-                nx0, ny0, nx1, ny1 = slots[cursor["region"]]
-                cursor.update(x=nx0, row_top=ny1, row_h=0)
-            else:
-                pg = new_page(f"P{len(pages) + 1}")
-                cursor.update(region=0, x=REGIONS[0][0], row_top=REGIONS[0][3], row_h=0)
+            x, y = zone_origin(blk.name, zw, zh)
+            put(new_page(blk.name), blk, x, y)
+    else:
+        new_page("P1")
+        ordered = sorted(laid, key=lambda b: -(b.w * b.h))
+        sized = ((b.name, b.w + 2 * ZONE_PAD, b.h + 2 * ZONE_PAD + ZONE_TITLE) for b in ordered)
+        for blk, (index, x, y) in zip(ordered, pack_zones(sized)):
+            if index == len(pages):
+                new_page(f"P{index + 1}")
+            put(pages[index], blk, x, y)
     return {"mode": mode, "pages": pages, "blocks": [(b.name, b.refs) for b in laid]}

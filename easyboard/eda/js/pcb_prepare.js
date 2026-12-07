@@ -15,14 +15,20 @@ const arr = (v) => (Array.isArray(v) ? v : typeof v === 'string' && v ? JSON.par
 const st = (o, k) => (typeof o['getState_' + k] === 'function' ? o['getState_' + k]() : undefined);
 const tab = await eda.dmt_EditorControl.openDocument(a.pcbUuid);
 if (tab) { try { await eda.dmt_EditorControl.activateDocument(tab); } catch (e) { /* 激活失败时仍按 UUID 等待 */ } } // 懒加载标签页须激活后才加载
-log.push(['ready', await eda.dmt_EditorControl.waitForDocumentReady(tab || a.pcbUuid, 60000)]);
+const ready = await eda.dmt_EditorControl.waitForDocumentReady(tab ?? a.pcbUuid, 60000);
+if (!ready) throw new Error(`PCB ${a.pcbUuid} 未加载完成，停止导入原理图`);
+log.push(['ready', ready]);
 log.push(['importChanges', await eda.pcb_Document.importChanges(a.schematicUuid, true)]);
 
-const readPads = async (id) => (await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(id)).map((p) => {
-  const shape = (arr(st(p, 'Pad')) || []);
-  return { num: String(st(p, 'PadNumber')), x: st(p, 'X'), y: st(p, 'Y'), 
-           shape: shape[0], ...padWH(shape, st(p, 'Rotation')), net: st(p, 'Net') || '', layer: st(p, 'Layer'), tht: st(p, 'Layer') === 12 }; // 多层（12）才是通孔；多边形贴片焊盘也带孔属性
-});
+const readPads = async (id, ref) => {
+  const pads = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(id);
+  if (!Array.isArray(pads)) throw new Error(`PCB 器件 ${ref} 未返回焊盘列表`);
+  return pads.map((p) => {
+    const shape = (arr(st(p, 'Pad')) || []);
+    return { num: String(st(p, 'PadNumber')), x: st(p, 'X'), y: st(p, 'Y'),
+             shape: shape[0], ...padWH(shape, st(p, 'Rotation')), net: st(p, 'Net') || '', layer: st(p, 'Layer'), tht: st(p, 'Layer') === 12 };
+  });
+};
 
 const footprints = {};
 let probe;
@@ -31,7 +37,7 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
   const ref = st(c, 'Designator');
   const cx = st(c, 'X'), cy = st(c, 'Y');
   if (st(c, 'Rotation') !== 0) await eda.pcb_PrimitiveComponent.modify(id, { rotation: 0 });
-  const pads = (await readPads(id)).map((p) => ({ ...p, dx: +(p.x - cx).toFixed(3), dy: +(p.y - cy).toFixed(3) }));
+  const pads = (await readPads(id, ref)).map((p) => ({ ...p, dx: +(p.x - cx).toFixed(3), dy: +(p.y - cy).toFixed(3) }));
   footprints[ref] = { primitiveId: id, footprint: st(c, 'Footprint'), layer: st(c, 'Layer'), pads };
   if (!probe && pads.length >= 2 && pads.some((p) => Math.abs(p.dx) + Math.abs(p.dy) > 1)) probe = { ref, id, cx, cy };
 }
@@ -41,7 +47,7 @@ let rotation = 'unknown';
 if (probe) {
   const before = footprints[probe.ref].pads.find((p) => Math.abs(p.dx) + Math.abs(p.dy) > 1);
   await eda.pcb_PrimitiveComponent.modify(probe.id, { rotation: 90 });
-  const after = (await readPads(probe.id)).find((p) => p.num === before.num);
+  const after = (await readPads(probe.id, probe.ref)).find((p) => p.num === before.num);
   const dx = after.x - probe.cx, dy = after.y - probe.cy;
   if (Math.abs(dx + before.dy) < 1 && Math.abs(dy - before.dx) < 1) rotation = 'ccw';
   else if (Math.abs(dx - before.dy) < 1 && Math.abs(dy + before.dx) < 1) rotation = 'cw';

@@ -53,6 +53,12 @@ class DesignSpec:
     net_props: dict[str, dict] = field(default_factory=dict)  # netProps：网络电气属性，见 design/netclass.py
     power: dict = field(default_factory=dict)  # pcb.power：{pour: auto|off, ambientC, tjLimitC}，见 design/power.py
 
+    def validate_placement_frame(self) -> None:
+        if self.board_auto:
+            refs = sorted(ref for ref, hint in self.pcb_placement.items() if "atMm" in hint)
+            if refs:
+                raise SpecError([f"{', '.join(refs)} 的 atMm 以板框左下角为原点，请指定固定 board.widthMm / board.heightMm"])
+
     @classmethod
     def from_dict(cls, d: dict) -> "DesignSpec":
         problems = []
@@ -129,10 +135,12 @@ class DesignSpec:
                 problems.append(f"pcb.placement 引用了不存在的位号 {r}")
         if problems:
             raise SpecError(problems)
-        return cls(name, str(proj.get("description", "")), board_mm, parts, nets, pin_names, blocks, layout, placement,
+        spec = cls(name, str(proj.get("description", "")), board_mm, parts, nets, pin_names, blocks, layout, placement,
                    board_auto, board_margin, str(proj.get("board", "")), dict((d.get("pcb") or {}).get("routing") or {}),
                    {str(k): dict(v) for k, v in (d.get("netProps") or {}).items()},
                    dict((d.get("pcb") or {}).get("power") or {}))
+        spec.validate_placement_frame()
+        return spec
 
     @classmethod
     def load(cls, path: str | Path) -> "DesignSpec":

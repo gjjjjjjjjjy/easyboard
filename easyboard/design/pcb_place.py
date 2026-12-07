@@ -22,7 +22,7 @@ from __future__ import annotations
 import math
 
 from .sch_layout import is_ground, is_power
-from .spec import DesignSpec
+from .spec import DesignSpec, SpecError
 
 MIL = 1 / 0.0254  # 1 mm = 39.37 mil
 from .clearance import PART_GAP as CLEAR   # 器件外框之间（统一取自 clearance.py）
@@ -36,6 +36,7 @@ ENTRY_WIDTH = 20.0          # P8 走廊宽度下限（mil，与电源线宽下�
 CAP_GAP = 0.6 * MIL         # 滤波电容电源焊盘中心到芯片外框的距离
 
 
+EDGE_NORMAL = {"left": (-1, 0), "right": (1, 0), "bottom": (0, -1), "top": (0, 1)}
 EDGE_NAME = {(-1, 0): "左", (1, 0): "右", (0, -1): "下", (0, 1): "上"}
 
 
@@ -93,6 +94,7 @@ def _rot_aligning(fp: dict, a: str, b: str, target: tuple[float, float], directi
 
 
 def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, float], direction: str) -> dict:
+    spec.validate_placement_frame()
     hints = spec.pcb_placement
     pins = spec.pins_by_ref()
     from .netclass import net_props
@@ -164,10 +166,6 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
         d = {(-1, 0): p["ax"] - mb[0], (1, 0): mb[2] - p["ax"], (0, -1): p["ay"] - mb[1], (0, 1): mb[3] - p["ay"]}
         return min(d, key=d.get)
 
-    def pad_of(ref_pin: str) -> dict | None:
-        ref, pin = ref_pin.split(".", 1)
-        return mpads.get(pin) if ref == main else None
-
     connectors = [r for r in refs if r != main and is_conn(r)]
     two_pad = [r for r in refs if r != main and r not in connectors and len(fps[r]["pads"]) == 2]
     all_decaps = [r for r in two_pad if {is_ground(n) or is_power(n) for n in pins.get(r, {}).values()} == {True}
@@ -186,6 +184,29 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
     decaps = [c for c in all_decaps if owner_of(c) == main]
     hub_caps = [c for c in all_decaps if c not in decaps]
 
+    def reserve_entry(ref: str, nv: tuple[int, int]) -> None:
+        """P8：连接器非地电源脚前方朝板内预留出线走廊。"""
+        o = place[ref]
+        ix, iy = -nv[0], -nv[1]
+        for q in rotated_pads(fps[ref], o["rotation"], direction):
+            net = pins.get(ref, {}).get(q["num"]) or q.get("net") or ""
+            if not net or is_ground(net) or not is_power(net):
+                continue
+            w = max(ENTRY_WIDTH, float((widths.get(net) or {}).get("widthMil") or 0))
+            cx, cy = o["x"] + q["dx"], o["y"] + q["dy"]
+            half_along = (q["pw"] if ix else q["ph"]) / 2
+            x0, y0 = cx + ix * half_along, cy + iy * half_along
+            x1, y1 = x0 + ix * ENTRY_LEN, y0 + iy * ENTRY_LEN
+            if ix:
+                rect = (min(x0, x1), cy - w / 2, max(x0, x1), cy + w / 2)
+            else:
+                rect = (cx - w / 2, min(y0, y1), cx + w / 2, max(y0, y1))
+            board.keep[f"{ref}.{q['num']}"] = (rect, net)
+
+    for ref in connectors:
+        if ref in place and "edge" in place[ref]:
+            reserve_entry(ref, EDGE_NORMAL[place[ref]["edge"]])
+
     # P3 去耦电容 ↔ VDD/VSS 引脚对
     names = spec.pin_names.get(main, {})
     power = [p for p in mpads.values() if is_power(p["net"])]
@@ -199,20 +220,31 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
             pairs.append((vp, gp))
     pairs += [(vp, None) for vp in power if all(vp is not q[0] for q in pairs)]
     decap_pairs = {}
-    for ref in sorted(decaps, key=lambda s: (len(s), s)):
-        if ref in place:  # 已用 atMm 指定坐标，不再按 P3 规则挪动
-            continue
-        hint = hints.get(ref, {})
-        if "near" in hint and pad_of(hint["near"]):
-            vp = pad_of(hint["near"])
-            gp = next((g for v, g in pairs if v is vp), None)
-        elif pairs:
-            vp, gp = pairs.pop(0)
-        else:
+    near_main = {ref: hints[ref]["near"] for ref in decaps
+                 if hints.get(ref, {}).get("near", "").startswith(main + ".")}
+    ordered = sorted(decaps, key=lambda ref: (ref not in near_main, ref not in place, len(ref), ref))
+    for ref in ordered:
+        pwr = next(k for k, v in pins[ref].items() if is_power(v))
+        candidates = [pair for pair in pairs if pair[0]["net"] == pins[ref][pwr]]
+        if ref in near_main:
+            target = near_main[ref]
+            candidates = [pair for pair in candidates if f"{main}.{pair[0]['num']}" == target]
+            if not candidates:
+                raise SpecError([f"{ref} 的 near={target} 需要指向同电源网络上尚未配对的引脚"])
+        if not candidates:
             notes.append(f"{ref} 没有可配对的电源引脚，按普通器件放置")
             continue
+        vp, gp = candidates[0]
+        if ref in place and ref not in near_main:
+            fixed = place[ref]
+            pad = next(q for q in rotated_pads(fps[ref], fixed["rotation"], direction) if q["num"] == pwr)
+            point = (fixed["x"] + pad["dx"], fixed["y"] + pad["dy"])
+            vp, gp = min(candidates, key=lambda pair: math.dist(point, (pair[0]["ax"], pair[0]["ay"])))
+        pairs.remove((vp, gp))
+        decap_pairs[ref] = {"vdd": vp["num"], "vss": gp["num"] if gp else None}
+        if ref in place:
+            continue
         n = outward(vp)
-        pwr = next(k for k, v in pins[ref].items() if is_power(v))
         gnd = next(k for k, v in pins[ref].items() if is_ground(v))
         t = ((gp["ax"] - vp["ax"], gp["ay"] - vp["ay"]) if gp else (-n[1], n[0]))
         r = _rot_aligning(fps[ref], pwr, gnd, t, direction)
@@ -226,17 +258,13 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
         cx = mx + n[0] * (reach + CLEAR + abs(half_n)) if n[0] else vp["ax"] - ps[pwr]["dx"]
         cy = my + n[1] * (reach + CLEAR + abs(half_n)) if n[1] else vp["ay"] - ps[pwr]["dy"]
         search(ref, cx, cy, r, n, f"P3 去耦 {main}.{vp['num']}" + (f"/{gp['num']}" if gp else ""), align=True)
-        decap_pairs[ref] = {"vdd": vp["num"], "vss": gp["num"] if gp else None}
 
     def place_connectors() -> None:
         """P2 连接器：固定板框时靠最近的板边；自动板框时放在器件群对应一侧，最后板框按它收边。"""
         cb = (min(r[0] for r in board.rects.values()), min(r[1] for r in board.rects.values()),
               max(r[2] for r in board.rects.values()), max(r[3] for r in board.rects.values()))
         for ref in connectors:
-            if ref in place:  # 已用 atMm 指定位置：不再移动，但照常预留电源出线走廊
-                e = place[ref].get("edge")
-                if e:
-                    reserve_entry(ref, {"left": (-1, 0), "right": (1, 0), "bottom": (0, -1), "top": (0, 1)}[e])
+            if ref in place:
                 continue
             hint = hints.get(ref, {})
             mine = set(pins[ref].values())
@@ -254,7 +282,7 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
             edge = hint.get("edge") or next((k for k in ranked if k not in used and score[k] > 0), ranked[0])
             if not sig and not hint.get("edge"):
                 edge = next((k for k in ("left", "right", "top", "bottom") if k not in used), "left")
-            nv = {"left": (-1, 0), "right": (1, 0), "bottom": (0, -1), "top": (0, 1)}[edge]
+            nv = EDGE_NORMAL[edge]
             best = None
             for r in (0, 90, 180, 270):
                 ps = rotated_pads(fps[ref], r, direction)
@@ -281,25 +309,6 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
             search(ref, x, y, r, (-nv[1], nv[0]), f"P2 连接器靠{edge}板边")
             place[ref]["edge"] = edge
             reserve_entry(ref, nv)
-
-    def reserve_entry(ref: str, nv: tuple[int, int]) -> None:
-        """P8：连接器非地电源脚前方朝板内预留出线走廊。"""
-        o = place[ref]
-        ix, iy = -nv[0], -nv[1]
-        for q in rotated_pads(fps[ref], o["rotation"], direction):
-            net = pins.get(ref, {}).get(q["num"]) or q.get("net") or ""
-            if not net or is_ground(net) or not is_power(net):
-                continue
-            w = max(ENTRY_WIDTH, float((widths.get(net) or {}).get("widthMil") or 0))
-            cx, cy = o["x"] + q["dx"], o["y"] + q["dy"]
-            half_along = (q["pw"] if ix else q["ph"]) / 2
-            x0, y0 = cx + ix * half_along, cy + iy * half_along
-            x1, y1 = x0 + ix * ENTRY_LEN, y0 + iy * ENTRY_LEN
-            if ix:
-                rect = (min(x0, x1), cy - w / 2, max(x0, x1), cy + w / 2)
-            else:
-                rect = (cx - w / 2, min(y0, y1), cx + w / 2, max(y0, y1))
-            board.keep[f"{ref}.{q['num']}"] = (rect, net)
 
     def place_others(final: bool = False) -> list[str]:
         """P4 / P5 其余器件：沿信号网络由近到远；返回仍未放置的位号。
@@ -343,7 +352,7 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
                 if other == main:
                     n = outward({"ax": ax, "ay": ay})
                 elif "edge" in o:  # 挂在连接器上的器件放在连接器朝板内的一侧，不越过板边
-                    e = {"left": (-1, 0), "right": (1, 0), "bottom": (0, -1), "top": (0, 1)}[o["edge"]]
+                    e = EDGE_NORMAL[o["edge"]]
                     n = (-e[0], -e[1])
                 else:
                     n = (ax - mcx, ay - mcy)
@@ -431,7 +440,7 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
                           key=lambda v: (1 if feeds_main else -1) * math.hypot(ax + v[0] * 50 - mcx, ay + v[1] * 50 - mcy))
             order = [nearest] + side
             if "edge" in o:  # 连接器的滤波电容：不放在朝板边的一侧，先试朝板内的一侧
-                e = {"left": (-1, 0), "right": (1, 0), "bottom": (0, -1), "top": (0, 1)}[o["edge"]]
+                e = EDGE_NORMAL[o["edge"]]
                 order = [(-e[0], -e[1])] + [v for v in order if v not in (e, (-e[0], -e[1]))]
             cand = []
             for n in order:
@@ -541,8 +550,9 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
             rules.append({"id": "P3", "rule": f"{cap} 电源焊盘到 {main}.{pr['vdd']} ≤ 3 mm", "ok": d <= 3, "detail": round(d, 2)})
         for pl in plan["placements"]:
             if "edge" in pl:
-                b = rect[pl["ref"]]
-                d = min(b[0], b[1], w - b[2], h - b[3]) / MIL
+                left, bottom, right, top = rect[pl["ref"]]
+                distances = {"left": left, "right": w - right, "bottom": bottom, "top": h - top}
+                d = distances[pl["edge"]] / MIL
                 rules.append({"id": "P2", "rule": f"{pl['ref']} 靠{pl['edge']}板边 ≤ 3 mm", "ok": d <= 3, "detail": round(d, 2)})
     nets: dict[str, list] = {}
     for r, c in pads.items():

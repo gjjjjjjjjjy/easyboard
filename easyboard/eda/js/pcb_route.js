@@ -139,19 +139,6 @@ if (a.fallbackEngine) {
   }
 }
 
-// 走线统计：非地网络的直线段按方向分类（横 / 竖 / 斜），另计圆弧
-const stats = { segments: 0, orthoMil: 0, diagMil: 0, arcs: 0, vias: 0 };
-for (const l of await eda.pcb_PrimitiveLine.getAll()) {
-  if (!st(l, 'Net') || keep.has(st(l, 'Net'))) continue;
-  const dx = Math.abs(st(l, 'EndX') - st(l, 'StartX')), dy = Math.abs(st(l, 'EndY') - st(l, 'StartY'));
-  const len = Math.hypot(dx, dy);
-  stats.segments += 1;
-  if (dx < 0.5 || dy < 0.5) stats.orthoMil += len; else stats.diagMil += len;
-}
-stats.arcs = (await eda.pcb_PrimitiveArc.getAll()).filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
-stats.vias = (await eda.pcb_PrimitiveVia.getAll()).filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
-stats.orthoRatio = +(stats.orthoMil / Math.max(1, stats.orthoMil + stats.diagMil)).toFixed(3);
-
 // 泪滴验收闭环：DRC 里与某个泪滴有关的违规，删掉该泪滴（宁可不要泪滴，也不留违规），再做最终 DRC
 teardropLoop.created = tdIds.length;
 if (tdIds.length) {
@@ -174,13 +161,30 @@ if (tdIds.length) {
     return teardropLoop.removedByDrc;
   });
 }
-let drc;
-try { drc = await eda.pcb_Drc.check(true, false, true); } catch (err) { drc = { error: String((err && err.message) || err) }; }
-const saved = await eda.pcb_Document.save();
+const drc = await eda.pcb_Drc.check(true, false, true);
+if (!Array.isArray(drc)) throw new Error('PCB 布线后的 DRC 未返回检查结果');
+// 走线统计：非地网络的直线段按方向分类（横 / 竖 / 斜），另计圆弧
+const lines = await eda.pcb_PrimitiveLine.getAll();
+const vias = await eda.pcb_PrimitiveVia.getAll();
+if (!Array.isArray(lines)) throw new Error('PCB 布线后未返回走线列表');
+if (!Array.isArray(vias)) throw new Error('PCB 布线后未返回过孔列表');
+const stats = { segments: 0, orthoMil: 0, diagMil: 0, arcs: 0, vias: 0 };
+for (const l of lines) {
+  if (!st(l, 'Net') || keep.has(st(l, 'Net'))) continue;
+  const dx = Math.abs(st(l, 'EndX') - st(l, 'StartX')), dy = Math.abs(st(l, 'EndY') - st(l, 'StartY'));
+  const len = Math.hypot(dx, dy);
+  stats.segments += 1;
+  if (dx < 0.5 || dy < 0.5) stats.orthoMil += len; else stats.diagMil += len;
+}
+stats.arcs = (await eda.pcb_PrimitiveArc.getAll()).filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
+stats.vias = vias.filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
+stats.orthoRatio = +(stats.orthoMil / Math.max(1, stats.orthoMil + stats.diagMil)).toFixed(3);
+
 // 读回最终走线与过孔（核对直连是否被保留、生成布线预览图）
 const routed = {
-  lines: (await eda.pcb_PrimitiveLine.getAll()).filter((l) => st(l, 'Layer') === 1 || st(l, 'Layer') === 2).map((l) => ({
+  lines: lines.filter((l) => st(l, 'Layer') === 1 || st(l, 'Layer') === 2).map((l) => ({
     net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') })),
-  vias: (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') })),
+  vias: vias.map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') })),
 };
+const saved = await eda.pcb_Document.save();
 return { steps, status, stats, fills, drc, saved, routed, powerByPour, teardropLoop };

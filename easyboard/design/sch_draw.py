@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .sch_layout import (GAP, REGIONS, ZONE_PAD, ZONE_TITLE, _natural, infer_blocks, is_ground, is_power, label_len,
-                         rotate_geom)
+from .sch_layout import (ZONE_PAD, ZONE_TITLE, _natural, infer_blocks, is_ground, is_power, label_len, pack_zones,
+                         rotate_geom, zone_origin)
 from .spec import DesignSpec
 
 G = 10
@@ -392,41 +392,26 @@ def plan_drawing(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
             pg["flags"].append({**f, "x": f["x"] + ox, "y": f["y"] + oy})
         for r in d.rects:
             pg.setdefault("rects", []).append((r[0] + ox, r[1] + oy, r[2] + ox, r[3] + oy, f"{d.name}:{r[4]}"))
-        w_, h_ = b[2] - b[0] + 2 * ZONE_PAD, b[3] - b[1] + 2 * ZONE_PAD + ZONE_TITLE
+        zw, zh = zone_dimensions(b)
         zx5, zy5 = round(zx / 5) * 5, round(zy / 5) * 5
-        pg["zones"].append({"title": d.name, "x": zx5, "y": zy5, "width": round(w_ + 10), "height": round(h_ + 10),
-                            "titleAt": [zx5 + 8, zy5 + round(h_ + 10) - 10]})
+        pg["zones"].append({"title": d.name, "x": zx5, "y": zy5, "width": round(zw), "height": round(zh),
+                            "titleAt": [zx5 + 8, zy5 + round(zh) - 10]})
+
+    def zone_dimensions(bounds: tuple) -> tuple[float, float]:
+        return bounds[2] - bounds[0] + 2 * ZONE_PAD + 10, bounds[3] - bounds[1] + 2 * ZONE_PAD + ZONE_TITLE + 10
 
     if mode == "pages":
-        x0, y0, x1, y1 = REGIONS[0]
         for d, b in draws:
-            pg = new_page(d.name)
-            zw, zh = b[2] - b[0] + 2 * ZONE_PAD, b[3] - b[1] + 2 * ZONE_PAD + ZONE_TITLE
-            put(pg, d, b, x0 + max(0, (x1 - x0 - zw) / 2), y0 + max(0, (y1 - y0 - zh) / 2))
+            x, y = zone_origin(d.name, *zone_dimensions(b))
+            put(new_page(d.name), d, b, x, y)
     else:
-        pg = new_page("P1")
-        region, x, row_top, row_h = 0, REGIONS[0][0], REGIONS[0][3], 0.0
-        for d, b in sorted(draws, key=lambda t: -((t[1][2] - t[1][0]) * (t[1][3] - t[1][1]))):
-            zw, zh = b[2] - b[0] + 2 * ZONE_PAD + 10, b[3] - b[1] + 2 * ZONE_PAD + ZONE_TITLE + 10
-            while True:
-                x0, y0, x1, y1 = REGIONS[region]
-                if x + zw > x1:
-                    x, row_top, row_h = x0, row_top - row_h - GAP, 0
-                if row_top - zh >= y0 and x + zw <= x1:
-                    put(pg, d, b, x, row_top - zh)
-                    x += zw + GAP
-                    row_h = max(row_h, zh)
-                    break
-                if region + 1 < len(REGIONS):
-                    region += 1
-                    x, row_top, row_h = REGIONS[region][0], REGIONS[region][3], 0
-                elif not pg["parts"]:
-                    put(pg, d, b, REGIONS[0][0], REGIONS[0][3] - zh)
-                    pg.setdefault("overflow", []).append(d.name)
-                    break
-                else:
-                    pg = new_page(f"P{len(pages) + 1}")
-                    region, x, row_top, row_h = 0, REGIONS[0][0], REGIONS[0][3], 0
+        new_page("P1")
+        ordered = sorted(draws, key=lambda t: -((t[1][2] - t[1][0]) * (t[1][3] - t[1][1])))
+        sized = ((d.name, *zone_dimensions(b)) for d, b in ordered)
+        for (d, b), (index, x, y) in zip(ordered, pack_zones(sized)):
+            if index == len(pages):
+                new_page(f"P{index + 1}")
+            put(pages[index], d, b, x, y)
     for pg in pages:
         pg["metrics"] = readability(pg, spec, geom)
     return {"mode": mode, "pages": pages, "blocks": [(n, r) for n, r in blocks if r]}

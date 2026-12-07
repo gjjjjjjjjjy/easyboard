@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from easyboard.design.lint import lint
+from easyboard.design.pcb_place import MIL, check_pcb, pads_from_plan, plan_pcb
 from easyboard.design.route_plan import load_footprints, plan_offline
 from easyboard.design.spec import DesignSpec
 
@@ -49,6 +50,35 @@ class GoldenTest(unittest.TestCase):
         a = json.dumps(plan_offline(spec, fps, direction), sort_keys=True)
         b = json.dumps(plan_offline(spec, fps, direction), sort_keys=True)
         self.assertEqual(a, b)
+
+    def test_fixed_capacitor_still_claims_its_power_pin_and_checks_distance(self):
+        spec = DesignSpec.load(ROOT / "examples/stm32-ldo/spec.json")
+        spec.board_auto = False
+        spec.pcb_placement["C1"] = {"atMm": [3, 3], "near": "U1.24"}
+        fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-ldo.footprints.json")
+        size = (45 * MIL, 35 * MIL)
+        plan = plan_pcb(spec, fps, size, direction)
+        c1 = next(p for p in plan["placements"] if p["ref"] == "C1")
+        self.assertEqual((c1["x"], c1["y"]), (round(3 * MIL, 1),) * 2)
+        self.assertEqual(plan["decapPairs"]["C1"]["vdd"], "24")
+        self.assertEqual(plan["decapPairs"]["C2"]["vdd"], "9")
+        rules = check_pcb(pads_from_plan(fps, plan), size, spec, plan)["rules"]
+        c1_rule = next(r for r in rules if r["id"] == "P3" and r["rule"].startswith("C1 "))
+        self.assertFalse(c1_rule["ok"])
+        self.assertGreater(c1_rule["detail"], 3)
+
+    def test_connector_must_be_close_to_the_specified_edge(self):
+        spec = DesignSpec.load(ROOT / "examples/ch340-usb-serial/spec.json")
+        fps, direction = load_footprints(ROOT / "tests/fixtures/ch340-usb-serial.footprints.json")
+        plan = plan_pcb(spec, fps, tuple(x * MIL for x in spec.board_mm), direction)
+        size = tuple(plan["boardMil"])
+        pads = pads_from_plan(fps, plan)
+        connector = next(p for p in plan["placements"] if p["ref"] == "H1")
+        original = connector["edge"]
+        connector["edge"] = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[original]
+        rules = check_pcb(pads, size, spec, plan)["rules"]
+        h1_rule = next(r for r in rules if r["id"] == "P2" and r["rule"].startswith("H1 "))
+        self.assertFalse(h1_rule["ok"])
 
     def test_golden_quality(self):
         """存档本身满足设计要求：排布规则全部通过，靠在一起的器件直线直连，无长斜线。"""

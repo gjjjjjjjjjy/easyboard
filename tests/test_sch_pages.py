@@ -1,6 +1,7 @@
 """原位修改的多页对应规则（design/sch_pages.py）。"""
 import unittest
 
+from easyboard.design.sch_layout import pack_zones
 from easyboard.design.sch_pages import plan_page_actions, summarize
 
 
@@ -31,6 +32,23 @@ class PageActions(unittest.TestCase):
         self.assertEqual(a["perPage"]["a"]["delete"], [{"ref": "C1", "id": "a-C1", "reason": "repaged"}])
         self.assertEqual([x["ref"] for x in a["add"]], ["C1"])
         self.assertEqual((a["add"][0]["pageName"], a["add"][0]["action"]), ("MCU", "repaged"))
+
+    def test_zones_can_match_multiple_existing_pages(self):
+        scan = [scan_page("P2", "p2", "R1"), scan_page("P1", "p1", "U1")]
+        plan = [{"name": "P1", "parts": [part("U1")]}, {"name": "P2", "parts": [part("R1")]}]
+        actions = plan_page_actions(scan, plan, single=True)
+        self.assertEqual([(p["name"], p["uuid"]) for p in actions["pages"]], [("P1", "p1"), ("P2", "p2")])
+        self.assertEqual([actions["perPage"][uuid]["move"][0]["ref"] for uuid in ("p1", "p2")], ["U1", "R1"])
+        self.assertEqual(actions["add"], [])
+
+    def test_zone_packing_uses_lower_region_then_starts_next_page(self):
+        zones = [("MCU", 1100, 580), ("电源", 400, 160), ("调试", 450, 180)]
+        self.assertEqual(list(pack_zones(zones)), [(0, 30, 220), (0, 30, 40), (1, 30, 620)])
+
+    def test_oversized_zone_reports_which_block_needs_to_be_split(self):
+        for width, height in [(1489, 160), (450, 600)]:
+            with self.subTest(width=width, height=height), self.assertRaisesRegex(ValueError, "MCU.*请拆分功能块"):
+                list(pack_zones([("电源", 400, 160), ("MCU", width, height)]))
 
     def test_new_block_reuses_generated_page_or_creates(self):
         scan = [scan_page("P1", "p1", "U1"), scan_page("旧块", "p2", "R9"), scan_page("用户页", "p3", "X1")]

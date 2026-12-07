@@ -18,6 +18,15 @@ class SpecTest(unittest.TestCase):
         self.assertEqual(len(s.parts), 9)
         self.assertEqual(s.pins_by_ref()["U1"]["44"], "BOOT0")
 
+    def test_absolute_placement_requires_fixed_board_origin(self):
+        d = copy.deepcopy(SPEC)
+        d["board"] = {"auto": True}
+        d["pcb"] = {"placement": {"C1": {"atMm": [9.8, 13.25]}}}
+        with self.assertRaisesRegex(SpecError, r"C1 的 atMm.*board.widthMm / board.heightMm"):
+            DesignSpec.from_dict(d)
+        d["board"] = {"widthMm": 45, "heightMm": 35}
+        self.assertEqual(DesignSpec.from_dict(d).pcb_placement["C1"]["atMm"], [9.8, 13.25])
+
     def test_rejects_pin_in_two_nets(self):
         d = copy.deepcopy(SPEC)
         d["nets"]["GND"].append("U1.1")
