@@ -12,6 +12,7 @@ calc.DERATING，与 `easyboard calc derate` 共用一张表（比例是经验值
   保险丝     Hold Current、Voltage - Max（自恢复）          应力 = 两端网络 netProps.currentMa 的最大值与网络电压
   稳压器     Output Current + Output Voltage，且在电源树的稳压器里：Voltage - Supply（单值为最大输入，a~b 为范围）
   电感       Saturation Current (Isat)，且接在降压芯片上：由芯片开关频率、Vin、Vout、电流算纹波与峰值
+  电阻       Power(Watts) + Value（…Ω）：最坏静态功耗（上下拉按拉到另一极，总线终端按驱动芯片供电电压），见 _resistor_power
 
 应力查不到的（网络电压未知、没写 currentMa）计入「跳过」并说明原因，不猜。结果与 lint 同格式：
   error  应力超过额定值（一定要改）
@@ -24,7 +25,7 @@ import re
 
 from ..calc import CalcError, buck_ripple, derate
 from .power import power_tree, voltage_of
-from .sch_layout import is_ground
+from .sch_layout import is_ground, is_power
 from .spec import DesignSpec
 
 VIN_TOLERANCE = 1.05   # 稳压器输入按电源 +5 % 容差核对
@@ -62,6 +63,8 @@ def classify(ref: str, part: dict) -> str | None:
         return "regulator"
     if ref.upper().startswith("C") and (p.get("Voltage Rating") or p.get("Voltage Rated")) and str(p.get("Value", "")).rstrip().endswith("F"):
         return "cap-aluminum" if "电解" in desc else "cap-ceramic"
+    if p.get("Power(Watts)") and "Ω" in str(p.get("Value", "")):
+        return "resistor"
     return None
 
 
@@ -205,6 +208,8 @@ def check(spec: DesignSpec, parts: dict) -> dict:
                 res.judge("D08", ref, "输出电流", "ldo-current", imax, iout, "A", "CMP-09", f"（按 {g['out']} 的设计电流 currentMa）")
             else:
                 res.skip(ref, f"{g['out']} 没有写 netProps.currentMa")
+        elif kind == "resistor":
+            _resistor_power(ref, p, nets, spec, pins, params, rails, volt, res)
         elif kind == "inductor":
             reg = next((r2 for r2, g in regs.items() if g.get("inductor") == ref), None)
             if reg is None:
@@ -231,6 +236,90 @@ def check(spec: DesignSpec, parts: dict) -> dict:
                 res.judge("D10", ref, "温升电流", "inductor-irms", _first(p, "Rated Current"), b["il_rms_a"], "A", "CMP-05")
     checked = res.passed + sum(1 for i in res.items if i["code"] != "D00")
     return {"items": res.items, "checked": checked, "passed": res.passed, "skipped": res.skipped}
+
+
+def _resistor_power(ref: str, p: dict, nets: list, spec: DesignSpec, pins: dict, params, rails: dict, volt, res: _Result) -> None:
+    """D11 电阻最坏静态功耗。仿真只算直流工作点，信号线上的电阻（上下拉、总线终端）在那里看不到电平变化，这里按最坏电平核对：
+      两端都是电源 / 地      P = ΔV² / R；两端同电压（串在电源路径上）按网络 currentMa：P = I²R
+      一端电源 / 地、一端信号  信号被拉到另一极时最坏：上拉按电源电压，下拉按信号网络的最高电平
+      两端都是信号          同一颗芯片驱动两端（如 RS-485 的 A / B 之间的终端电阻）时按「一端高一端低」= 驱动芯片的供电电压；
+                            否则是串联电阻（两端同一信号），稳态功耗≈0，不核对
+    信号网络的最高电平 = netProps.voltageV，没写时取网络上带电源脚的芯片 / 连接器的最高供电电压；两脚跳线 JP* 按插上算（两端同一网络）。
+    与 LED 串联的电阻由仿真按正向压降核对，这里不重复。"""
+    if len(set(nets)) != 2:
+        return
+    ohm, pmax = _first(p, "Value"), _first(p, "Power(Watts)")
+    if not ohm:
+        res.skip(ref, "0 Ω 跳线的功耗取决于电流，未核对")
+        return
+    two_pin = {r for r, ps in pins.items() if len(ps) == 2}
+    on = lambda net: [r for r, ps in pins.items() if net in ps.values()]
+    fixed = lambda n: is_ground(n) or ((n in rails or is_power(n)) and volt(n) is not None)
+    # 与 LED 串联：只看电阻的信号端（LED 另一端常接地 / 电源，不能因此把所有接地的电阻都算进来）
+    if any(r2 != ref and r2 in two_pin and params(r2).get("Voltage - Forward(Vf)") for n in nets if not fixed(n) for r2 in on(n)):
+        return
+    group: dict[str, set] = {}
+    for r2, ps in pins.items():
+        if re.match(r"^JP\d", r2, re.I) and len(set(ps.values())) == 2:
+            a, b = ps.values()
+            merged = group.get(a, {a}) | group.get(b, {b})
+            for n in merged:
+                group[n] = merged
+    grp = lambda n: group.get(n, {n})
+    supply ={r2: max(volt(n) for n in ps.values() if fixed(n)) for r2, ps in pins.items()
+              if r2 not in two_pin and any(fixed(n) and not is_ground(n) for n in ps.values())}
+
+    def high(net):
+        v = (spec.net_props.get(net) or {}).get("voltageV")
+        if v:
+            return float(v)
+        vals = [supply[r2] for n in grp(net) for r2 in on(n) if r2 in supply]
+        return max(vals) if vals else None
+
+    a, b = nets
+    external = sorted({r2 for n in nets for m in grp(n) for r2 in on(m)
+                       if r2.upper().startswith(("J", "H", "P", "CN", "CON", "USB")) and not re.match(r"^JP\d", r2, re.I)})
+    note = ""
+    if fixed(a) and fixed(b):
+        dv = abs(volt(a) - volt(b))
+        if dv < 0.05 * max(abs(volt(a)), abs(volt(b))):
+            i = max(float((spec.net_props.get(n) or {}).get("currentMa") or 0) for n in nets) / 1000
+            if not i:
+                res.skip(ref, f"串在电源路径上（{a} → {b}），功耗按电流算：电源网络写 netProps.currentMa")
+                return
+            stress, note = i * i * ohm, f"（按设计电流 {i * 1000:g} mA，P = I²R）"
+        else:
+            stress = dv * dv / ohm
+    elif fixed(a) or fixed(b):
+        rail, sig = (a, b) if fixed(a) else (b, a)
+        # 分压点（信号端还有别的电阻接到另一个电位，如反馈分压）：电压由分压决定，仿真按直流工作点核对，这里不按芯片供电估
+        is_res = lambda r2: "Ω" in str(params(r2).get("Value", ""))
+        if any(r2 != ref and r2 in two_pin and is_res(r2) and any(fixed(n) and n != rail for n in pins[r2].values()) for r2 in on(sig)):
+            return
+        hs = high(sig)
+        if is_ground(rail):
+            if hs is None:
+                res.skip(ref, f"{sig} 的最高电平未知（网络上没有带电源脚的芯片 / 连接器，也没写 netProps.voltageV）")
+                return
+            v = hs
+        else:
+            v = max(abs(volt(rail)), abs((hs or 0) - volt(rail)))
+        stress, note = v * v / ohm, f"（{sig} 被拉到{'最高电平' if is_ground(rail) else '地'}时的最坏情况）"
+    else:
+        drivers = sorted(r2 for r2 in supply if set(pins[r2].values()) & grp(a) and set(pins[r2].values()) & grp(b))
+        if not drivers:
+            return
+        ha, hb = high(a), high(b)
+        if ha is None or hb is None:
+            res.skip(ref, f"{a} / {b} 的最高电平未知")
+            return
+        v = max(ha, hb)
+        stress = v * v / ohm
+        via = lambda n: n + (f"（经跳线接 {'、'.join(sorted(grp(n) - {n}))}）" if len(grp(n)) > 1 else "")
+        note = f"（{via(a)}、{via(b)} 由 {drivers[0]} 驱动成相反电平时两端电压最高约 {v:g} V（差分输出上限按供电电压））"
+    if external and not (fixed(a) and fixed(b)):
+        note += f"；网络接外部接口 {'、'.join(external)}，外部设备（如总线上的 5 V 收发器）可能加更高的电压，按实际核对"
+    res.judge("D11", ref, "功耗", "resistor-power", pmax * 1000 if pmax else None, stress * 1000, "mW", "CMP-10", note)
 
 
 def lint_items(spec: DesignSpec, parts: dict) -> list[dict]:

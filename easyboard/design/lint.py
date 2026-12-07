@@ -12,7 +12,7 @@ IC_MIN_PINS = 3
 
 
 def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
-    """parts：`resolve_parts` 结果（立创参数）。给了才做器件降额核对（D01–D10，见 design/derating.py），不给就只检查规格本身。"""
+    """parts：`resolve_parts` 结果（立创参数）。给了才做器件降额核对（D01–D11，见 design/derating.py），不给就只检查规格本身。"""
     out: list[dict] = []
     add = lambda level, code, msg: out.append({"level": level, "code": code, "message": msg})
     pins = spec.pins_by_ref()

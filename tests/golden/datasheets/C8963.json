@@ -15,9 +15,10 @@
   "8": "VCC"
  },
  "method": "text",
- "coverage": 0.875,
+ "coverage": 1.0,
  "reliable": true,
  "pins": {
+  "1": "RO",
   "2": "RE",
   "3": "DE",
   "4": "DI",
@@ -28,10 +29,8 @@
  },
  "symbol": {
   "checked": 8,
-  "same": 7,
+  "same": 8,
   "diff": [],
-  "missing": [
-   "1"
-  ]
+  "missing": []
  }
 }

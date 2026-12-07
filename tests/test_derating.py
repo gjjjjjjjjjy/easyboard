@@ -62,7 +62,70 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(kind("C1", "C1525"), "cap-ceramic")
         self.assertEqual(kind("C9", "C18791"), "cap-ceramic")     # 字段名是 Voltage Rated
         self.assertIsNone(kind("J1", "C165948"))                  # 连接器的 Voltage Rating 不是电容
-        self.assertIsNone(kind("R1", "C11702"))
+        self.assertEqual(kind("R1", "C11702"), "resistor")              # 功耗核对见 ResistorPowerTest
+
+
+class ResistorPowerTest(unittest.TestCase):
+    """D11：信号线上的电阻按最坏电平算功耗（直流仿真看不到电平变化）。"""
+    P = {"C900001": {"params": {"Value": "120Ω", "Power(Watts)": "62.5mW"}},
+         "C900002": {"params": {"Value": "120Ω", "Power(Watts)": "250mW"}},
+         "C900003": {"params": {"Value": "10kΩ", "Power(Watts)": "62.5mW"}},
+         "C900004": {"params": {"Value": "100Ω", "Power(Watts)": "62.5mW"}},
+         "C900005": {"params": {"Value": "22Ω", "Power(Watts)": "62.5mW"}},
+         "C900006": {"params": {"Value": "1Ω", "Power(Watts)": "62.5mW"}},
+         "C900007": {"params": {"Voltage - Forward(Vf)": "2V", "Forward Current": "20mA"}}}
+
+    def run_(self, parts, nets, props=None):
+        props = {"3V3": {"kind": "power", "voltageV": 3.3}, **(props or {})}
+        spec = DesignSpec.from_dict({"project": {"name": "t", "board": "Board1"},
+                                     "parts": [{"ref": r, "lcsc": c} for r, c in parts.items()], "nets": nets, "netProps": props})
+        r = check(spec, self.P)
+        return {i["ref"]: i for i in r["items"] if i["code"] == "D11"}, dict(r["skipped"])
+
+    BUS = {"3V3": ["U1.8"], "GND": ["U1.5", "J2.3"], "A": ["U1.6", "R1.1", "J2.1"], "B": ["U1.7", "JP1.2", "J2.2"],
+           "TERM": ["R1.2", "JP1.1"]}
+
+    def test_bus_termination_through_jumper(self):
+        items, _ = self.run_({"U1": "C900000", "J2": "C900000", "JP1": "C900000", "R1": "C900001"}, self.BUS)
+        self.assertEqual(items["R1"]["level"], "error")                 # 3.3² / 120 = 91 mW > 62.5 mW
+        self.assertIn("经跳线接 B", items["R1"]["message"])
+        self.assertIn("J2", items["R1"]["message"])                     # 接外部接口：提醒外部 5 V 收发器
+        items, skipped = self.run_({"U1": "C900000", "J2": "C900000", "JP1": "C900000", "R1": "C900002"}, self.BUS)
+        self.assertNotIn("R1", items)                                    # 1206 250 mW：36 %
+        self.assertNotIn("R1", skipped)
+
+    def test_pull_up_down_series_and_led(self):
+        nets = {"3V3": ["U1.8", "R2.1", "R7.1"], "GND": ["U1.5", "LED1.2", "R5.2", "R8.2"], "SDA": ["U1.3", "R2.2"],
+                "SIG": ["U1.1", "R5.1"], "D_MCU": ["U1.4", "R3.1"], "D_CONN": ["J1.1", "R3.2"], "DRV": ["U1.2", "R4.1"],
+                "LED_A": ["R4.2", "LED1.1"], "SCL": ["U1.6", "R7.2"], "BOOT": ["U1.7", "R8.1"]}
+        parts = {"U1": "C900000", "J1": "C900000", "LED1": "C900007", "R2": "C900004", "R5": "C900004", "R3": "C900005", "R4": "C900004",
+                 "R7": "C900003", "R8": "C900003"}
+        items, skipped = self.run_(parts, nets)
+        self.assertEqual(items["R2"]["level"], "error")    # 100 Ω 上拉：3.3² / 100 = 109 mW
+        self.assertEqual(items["R5"]["level"], "error")    # 100 Ω 下拉：LED 也接地，不能因此跳过
+        self.assertNotIn("R3", items)                      # 串联电阻：两端同一信号
+        self.assertNotIn("R3", skipped)
+        self.assertNotIn("R4", items)                      # LED 限流电阻由仿真核对
+        self.assertNotIn("R7", items)                      # 10 kΩ 上拉 1.1 mW
+        self.assertNotIn("R8", items)
+
+    def test_divider_tap_left_to_simulation(self):
+        # 24 V 降压芯片的反馈分压：FB 不会到 24 V，按芯片供电估会误报；分压点的电压交给直流仿真
+        nets = {"24V": ["U1.1"], "5V": ["R9.1"], "FB": ["U1.3", "R9.2", "R10.1"], "GND": ["U1.2", "R10.2"]}
+        props = {"24V": {"kind": "power", "voltageV": 24}, "5V": {"kind": "power", "voltageV": 5}}
+        items, skipped = self.run_({"U1": "C900000", "R9": "C900003", "R10": "C900003"}, nets, props)
+        self.assertNotIn("R9", items)
+        self.assertNotIn("R10", items)
+        self.assertNotIn("R10", skipped)
+
+    def test_series_in_power_path_uses_current(self):
+        nets = {"3V3": ["U1.8", "R6.1"], "3V3_F": ["R6.2", "U2.1"], "GND": ["U1.5", "U2.2"]}
+        props = {"3V3_F": {"kind": "power", "voltageV": 3.3}}
+        _, skipped = self.run_({"U1": "C900000", "U2": "C900000", "R6": "C900006"}, nets, props)
+        self.assertIn("currentMa", skipped["R6"])
+        props["3V3_F"]["currentMa"] = 200                  # 0.2² × 1 = 40 mW，64 % > 50 %
+        items, _ = self.run_({"U1": "C900000", "U2": "C900000", "R6": "C900006"}, nets, props)
+        self.assertEqual(items["R6"]["level"], "warn")
 
 
 class ExampleBoardsTest(unittest.TestCase):

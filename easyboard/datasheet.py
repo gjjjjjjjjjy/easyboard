@@ -176,22 +176,38 @@ def _from_text(pdf_path: Path, expect: int | None) -> dict:
             text = page.extract_text() or ""
             if not re.search(r"pin|引脚|管脚", text, re.I):
                 continue
-            got, last = {}, 0
-            for line in text.splitlines():
-                line = line.strip()
-                m = re.match(r"^Pin\s*(\d{1,3})?\s*[-–:]\s*([A-Z][A-Za-z0-9_#+/]{0,20})\s*[-–:]\s*(.*)$", line, re.I)
-                if m:
-                    no = int(m.group(1)) if m.group(1) else last + 1
-                    last = no
-                    if (not expect or no <= expect) and m.group(2).upper() not in STOP_NAMES:
-                        got.setdefault(str(no), {"name": m.group(2), "type": "", "function": m.group(3)[:200], "page": pn})
-                    continue
-                m = re.match(r"^(\d{1,3})\s+([A-Z][A-Z0-9_#+\-/]{0,20})\s*(.*)$", line)
-                if m and (not expect or int(m.group(1)) <= expect) and m.group(2).upper() not in STOP_NAMES:
-                    got.setdefault(m.group(1), {"name": m.group(2), "type": "", "function": m.group(3)[:200], "page": pn})
+            got = _pins_from_lines(text, expect, pn)
             if len(got) > len(best):
                 best = got
     return best
+
+
+def _pins_from_lines(text: str, expect: int | None, pn: int) -> dict:
+    """逐行认「Pin 1 - RO - 说明」与「1 RO 说明」。有的 PDF 字体把数字映射成控制字符（如「1」读成 \\x18），
+    这种编号读不出的行按上一行编号 + 1 记，只在紧接着的下一行编号正好再 + 1 时才采用，免得把乱码行认错。"""
+    got, last, pending = {}, 0, None
+    for line in text.splitlines():
+        line = line.strip()
+        m = re.match(r"^Pin\s*(\d{1,3}|[\x00-\x1f�]{1,3})?\s*[-–:]\s*([A-Z][A-Za-z0-9_#+/]{0,20})\s*[-–:]\s*(.*)$", line, re.I)
+        if m:
+            raw = m.group(1) or ""
+            no = int(raw) if raw.isdigit() else last + 1
+            row = {"name": m.group(2), "type": "", "function": m.group(3)[:200], "page": pn}
+            ok = (not expect or no <= expect) and m.group(2).upper() not in STOP_NAMES
+            if raw and not raw.isdigit():
+                pending = (no, row) if ok else None   # 编号乱码：等下一行确认
+            else:
+                if pending and raw and int(raw) == pending[0] + 1:
+                    got.setdefault(str(pending[0]), pending[1])
+                pending = None
+                if ok:
+                    got.setdefault(str(no), row)
+            last = no
+            continue
+        m = re.match(r"^(\d{1,3})\s+([A-Z][A-Z0-9_#+\-/]{0,20})\s*(.*)$", line)
+        if m and (not expect or int(m.group(1)) <= expect) and m.group(2).upper() not in STOP_NAMES:
+            got.setdefault(m.group(1), {"name": m.group(2), "type": "", "function": m.group(3)[:200], "page": pn})
+    return got
 
 
 def extract_pins(pdf_path: Path, package: str | None = None, expect: int | None = None, part: str | None = None,

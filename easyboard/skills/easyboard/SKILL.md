@@ -32,7 +32,7 @@ description: >
 | 常用电路 | `easyboard circuit list`；`circuit show 名称`（说明 + 必填 / 可选参数）；`circuit add spec.json 名称 参数=值 …` | 16 个模板（电源、降压、输入防护、USB-C、RS-485、光耦输入、继电器、传感器、指示灯、按键、复位、晶振、分压等），元件值由程序算并写入规格；输出里的「待办」必须处理。`add` 前规格文件要先存在（骨架见 spec-format.md）；连到别的器件的参数写「位号.引脚」，没有 MCU 时写连接器引脚（如 `scl=J2.4`）。模板是起点：生成后可按手册和需求改（换电容值、单一电源时去掉或运算二极管），改完再 `lint` |
 | 电源选型 | `easyboard circuit power vin=5 vin_min=4.4 vout=3.3 current_ma=300` | 在低压差稳压器与降压芯片中选，并给出每个候选的理由 |
 | 硬件计算 | `easyboard calc list`；`calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n`；`calc derate mosfet-vds rated=650 stress=480`；`calc ecap-life …`；`calc deadtime …`；`calc i2c-pullup vdd=3.3 cb=100p mode=fast`；`calc adc-source bits=12 ts=10u cadc=5p rain=1k` | 占空比、电感纹波与有效值、损耗、效率、降额、电解寿命、死区下限、I²C 上拉范围、ADC 最大源阻抗；数值一律由程序算，不心算（见「硬件知识」） |
-| 检查规格 | `easyboard lint spec.json [--parts parts.json]` | 错误必须改，建议尽量补；给 `--parts`（`easyboard parts --json C… > parts.json`）时同时核对器件降额 D01–D10：电容耐压、二极管、TVS（含钳位电压对同网络器件）、MOSFET、保险丝、稳压器输入与电流、降压电感饱和电流；查不到应力的列为「跳过」并写明原因 |
+| 检查规格 | `easyboard lint spec.json [--parts parts.json]` | 错误必须改，建议尽量补；给 `--parts`（`easyboard parts --json C… > parts.json`）时同时核对器件降额 D01–D11：电容耐压、二极管、TVS（含钳位电压对同网络器件）、MOSFET、保险丝、稳压器输入与电流、降压电感饱和电流、电阻最坏功耗（上下拉、总线终端）；查不到应力的列为「跳过」并写明原因 |
 | 仿真电源 | `easyboard sim spec.json` | 电压、稳压器余量 / 功耗、LED 电流等几行结果（`build` 也会自动跑） |
 | 跑闭环 | `easyboard build spec.json --decide agent` | 每步一行，最后是十几行摘要（含 `derating` 降额核对一步，不通过只标 ⚠，不阻塞） |
 | 看结果 | `easyboard summary [运行目录] [--board 名]` | 同上摘要；失败时列出关键细节 |
@@ -46,7 +46,7 @@ description: >
    默认：工程不存在新建工程、存在则新建板子（不动原有内容）；布线 `chamfer45`；信号线 8 mil。
    交给 Agent 用 `--decide agent`；用户自己定则用 `--target new-project|new-board|modify`、`--route-style`、`--signal-width`。
    未给 `--decide` 又缺设置时，`build` 以退出码 6 停止并给出问句。
-   **重跑不要再新建板子**：`--target new-board` 每次都新建一块（重名时自动加 `_2`、`_3`），第一次之后改用 `--target modify`，
+   **重跑不要再新建板子**：`--target new-board` 每次都新建一块（重名时自动加 `_2`、`_3`），第一次之后改用 `--target modify`（这块板是本次任务自己建的，不用再征求同意），
    并把规格的 `project.board` 改成第一次新建的板名（摘要第一行有）；已经留下的失败板子列给用户，同意后 `easyboard boards --delete`。
    运行记录默认写到当前目录的 `runs/`，需要放别处时加 `--runs 目录`。
 2. **选器件**：电阻、电容、分立器件先查 `common`（已核对、基础库优先；同一阻值 0603 基础库常比 0402 多）；其余给出候选料号，`parts` 核对（优先基础库，社区伪编号 C99… 不用）。
@@ -120,7 +120,7 @@ description: >
 
 ## 规则
 
-- 原位修改（`--target modify`）须用户同意；不删除、不清空用户工程中的其他内容；只关闭自己打开的编辑器会话。
+- 原位修改（`--target modify`）**用户原有的板子**须用户同意；本次任务第一次 `build` 新建的板子，之后重跑直接对它 `--target modify --relayout`，不必再问。不删除、不清空用户工程中的其他内容；只关闭自己打开的编辑器会话。
 - 原位修改支持多页原理图（按规格的 layout 重新规划，器件可跨页移动）。报 `pcb_new_parts` 时原理图已完成：把列出的位号告诉用户，征得同意后加 `--relayout` 重跑（会清掉程序生成的走线、过孔、覆铜后重排），或请用户在编辑器里摆好这些器件后再跑一次 modify。
 - `build` 报运行模式不是半离线时（全离线会用过旧的离线器件库，符号和封装出错）：运行 `easyboard doctor --fix` 切到半离线后重试。
 - 连不上编辑器、客户端打不开或没有窗口时：运行 `easyboard doctor --fix` 一次，再重试原命令；仍失败就把 doctor 的输出告诉用户并停止。客户端卡死需要重启时，先征得用户同意再运行 `easyboard doctor --restart`（会停止客户端）。

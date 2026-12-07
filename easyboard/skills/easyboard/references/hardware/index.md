@@ -6,7 +6,7 @@
 | 场景 | 读 | 程序 |
 | --- | --- | --- |
 | 选拓扑；占空比、电感纹波、损耗、效率；死区；栅极电阻；反激气隙与饱和 | [power-conversion.md](power-conversion.md)（PWR） | `calc buck`、`calc deadtime` |
-| 选 MOSFET / 铝电解 / 陶瓷电容 / 电感 / NTC / 采样方案；降额 | [components.md](components.md)（CMP） | `calc derate`、`calc ecap-life`；规格 + 立创参数的自动核对：`lint --parts`、`build` 的 derating 步骤 |
+| 选 MOSFET / 铝电解 / 陶瓷电容 / 电感 / NTC / 采样方案；电阻功耗；降额 | [components.md](components.md)（CMP） | `calc derate`、`calc ecap-life`；规格 + 立创参数的自动核对：`lint --parts`、`build` 的 derating 步骤 |
 | 功率回路、栅极驱动回路、电流采样走线、示波器测量 | [layout-and-measurement.md](layout-and-measurement.md)（LAY） | — |
 | 传导 EMI、X / Y 电容、电气间隙与爬电距离、绝缘、浪涌 | [emc-safety.md](emc-safety.md)（EMC、SAF） | — |
 | 样机到量产要做哪些验证、每项怎么判 | [validation.md](validation.md)（VAL） | — |

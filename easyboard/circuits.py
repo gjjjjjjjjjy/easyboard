@@ -571,10 +571,15 @@ def t_rs485(spec, ro: str, di: str, de: str, supply: str = "3V3", termination: s
     f.net(supply, f"{u}.8", f"{c}.1")
     f.net(gnd, f"{u}.5", f"{c}.2")
     if termination == "yes":
-        t = r0402(120.0)
-        rt = f.part("R", t["lcsc"], "120Ω", todo=t.get("todo"))
+        # 终端电阻功耗按差分输出上限（≈ 收发器供电电压）算：3.3 V 时 3.3² / 120 ≈ 91 mW，按 50 % 降额要 1206（250 mW）
+        from .design.power import voltage_of
+        vod = voltage_of(supply, spec.get("netProps") or {}) or 3.3
+        t = resistor_for_power(120.0, vod * vod / 120.0)
+        rt = f.part("R", t["lcsc"], f"120Ω {t['package']}", todo=t.get("todo"))
         f.net(a, f"{rt}.1")
         f.net(b, f"{rt}.2")
+        f.notes.append(f"终端电阻 {t['package']}：发送时两端电压最高约 {vod:g} V，功耗 {vod * vod / 120 * 1000:.0f} mW；"
+                       "总线上有 5 V 收发器时按 5 V 再核对（208 mW）[IOT-06、CMP-10]")
     f.notes.append("A / B 走线并行等长；总线两端才接 120 Ω 终端")
     return f
 
