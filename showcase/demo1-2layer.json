@@ -77,6 +77,5 @@
   "layoutReferenceRun": "../runs/20261207-032116-ch340-3v3-mini",
   "layoutNote": "USB-C 贴左边，排针沿上边，CH340C 居中，LDO 和滤波电容放在下方。J1 到 U1 留出约 3.5 mm 走线空间，USB-C 的两组 VBUS 焊盘从底层桥接。10 个器件的坐标由模型写入规格，EasyBoard 执行放置、布线与核对。",
   "sourceDir": "examples/ch340-3v3-mini"
- },
- "showRoutedFirst": true
+ }
 }
