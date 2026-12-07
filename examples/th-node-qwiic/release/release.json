@@ -1,0 +1,288 @@
+{
+ "items": [
+  {
+   "level": "info",
+   "code": "R22",
+   "message": "通孔器件不会被贴片，需自己焊接或另选插件服务：H1、H2、J1"
+  },
+  {
+   "level": "info",
+   "code": "R30",
+   "message": "BOM 16 种料：基础库 9、扩展库 7。扩展库每种另收一次换料费，与用量无关（金额以下单页为准）[DFM-02]"
+  },
+  {
+   "level": "info",
+   "code": "R30",
+   "message": "扩展库：C492404（H1）；C2691448（H2）；C165948（J1）；C160404（J2）；C8734（U1）；C2757850（U3）；C2984961（U4）"
+  }
+ ],
+ "stats": {
+  "gerber": {
+   "files": [
+    {
+     "name": "Gerber_TopLayer.GTL",
+     "role": "顶层铜",
+     "size": 87807
+    },
+    {
+     "name": "Gerber_BottomLayer.GBL",
+     "role": "底层铜",
+     "size": 45102
+    },
+    {
+     "name": "Gerber_TopSilkscreenLayer.GTO",
+     "role": "顶层丝印",
+     "size": 21687
+    },
+    {
+     "name": "Gerber_BottomSilkscreenLayer.GBO",
+     "role": "底层丝印",
+     "size": 631
+    },
+    {
+     "name": "Gerber_TopSolderMaskLayer.GTS",
+     "role": "顶层阻焊",
+     "size": 6137
+    },
+    {
+     "name": "Gerber_BottomSolderMaskLayer.GBS",
+     "role": "底层阻焊",
+     "size": 1322
+    },
+    {
+     "name": "Gerber_TopPasteMaskLayer.GTP",
+     "role": "顶层锡膏",
+     "size": 20895
+    },
+    {
+     "name": "Gerber_BoardOutlineLayer.GKO",
+     "role": "板框",
+     "size": 736
+    },
+    {
+     "name": "Drill_PTH_Through.DRL",
+     "role": "钻孔",
+     "size": 2417
+    },
+    {
+     "name": "Drill_NPTH_Through.DRL",
+     "role": "钻孔",
+     "size": 237
+    },
+    {
+     "name": "Drill_PTH_Through_Via.DRL",
+     "role": "钻孔",
+     "size": 2027
+    }
+   ],
+   "drillHoles": 217,
+   "outline": {
+    "minX": 0.0,
+    "minY": 0.0,
+    "maxX": 34.0106,
+    "maxY": 26.0096,
+    "width": 34.0106,
+    "height": 26.0096,
+    "closed": true
+   }
+  },
+  "bom": {
+   "rows": 16,
+   "parts": 30,
+   "refs": [
+    "C1",
+    "C10",
+    "C11",
+    "C12",
+    "C13",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "C8",
+    "C9",
+    "H1",
+    "H2",
+    "J1",
+    "J2",
+    "LED1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "U1",
+    "U2",
+    "U3",
+    "U4"
+   ]
+  },
+  "cpl": {
+   "rows": 30,
+   "tht": [
+    "H1",
+    "H2",
+    "J1"
+   ]
+  },
+  "ipc": {
+   "pins": 140,
+   "nets": 17,
+   "compared": true,
+   "problems": []
+  },
+  "viaInPad": {
+   "vias": 101,
+   "overlaps": 0,
+   "thermal": 0
+  }
+ },
+ "extended": {
+  "basic": [
+   {
+    "lcsc": "C1525",
+    "refs": [
+     "C1",
+     "C2",
+     "C3",
+     "C4",
+     "C6",
+     "C7",
+     "C11",
+     "C12",
+     "C13"
+    ],
+    "mpn": "CL05B104KO5NNNC"
+   },
+   {
+    "lcsc": "C52923",
+    "refs": [
+     "C5",
+     "C8",
+     "C9"
+    ],
+    "mpn": "CL05A105KA5NQNC"
+   },
+   {
+    "lcsc": "C15850",
+    "refs": [
+     "C10"
+    ],
+    "mpn": "CL21A106KAYNNNE"
+   },
+   {
+    "lcsc": "C2286",
+    "refs": [
+     "LED1"
+    ],
+    "mpn": "KT-0603R"
+   },
+   {
+    "lcsc": "C25744",
+    "refs": [
+     "R2"
+    ],
+    "mpn": "0402WGF1002TCE"
+   },
+   {
+    "lcsc": "C25900",
+    "refs": [
+     "R3",
+     "R4",
+     "R8",
+     "R9"
+    ],
+    "mpn": "0402WGF4701TCE"
+   },
+   {
+    "lcsc": "C25905",
+    "refs": [
+     "R5",
+     "R6"
+    ],
+    "mpn": "0402WGF5101TCE"
+   },
+   {
+    "lcsc": "C11702",
+    "refs": [
+     "R7"
+    ],
+    "mpn": "0402WGF1001TCE"
+   },
+   {
+    "lcsc": "C5446",
+    "refs": [
+     "U2"
+    ],
+    "mpn": "XC6206P332MR-G"
+   }
+  ],
+  "preferred": [],
+  "extended": [
+   {
+    "lcsc": "C492404",
+    "refs": [
+     "H1"
+    ],
+    "mpn": "PZ254V-11-05P"
+   },
+   {
+    "lcsc": "C2691448",
+    "refs": [
+     "H2"
+    ],
+    "mpn": "PZ254V-11-04P"
+   },
+   {
+    "lcsc": "C165948",
+    "refs": [
+     "J1"
+    ],
+    "mpn": "TYPE-C-31-M-12"
+   },
+   {
+    "lcsc": "C160404",
+    "refs": [
+     "J2"
+    ],
+    "mpn": "SM04B-SRSS-TB(LF)(SN)"
+   },
+   {
+    "lcsc": "C8734",
+    "refs": [
+     "U1"
+    ],
+    "mpn": "STM32F103C8T6"
+   },
+   {
+    "lcsc": "C2757850",
+    "refs": [
+     "U3"
+    ],
+    "mpn": "AHT20"
+   },
+   {
+    "lcsc": "C2984961",
+    "refs": [
+     "U4"
+    ],
+    "mpn": "24C02"
+   }
+  ],
+  "unknown": [],
+  "suggestions": []
+ },
+ "files": [
+  "Board1_4_gerber.zip",
+  "Board1_4_BOM.csv",
+  "Board1_4_BOM.utf8.csv",
+  "Board1_4_CPL.csv",
+  "Board1_4_CPL.utf8.csv",
+  "Board1_4.356a"
+ ]
+}

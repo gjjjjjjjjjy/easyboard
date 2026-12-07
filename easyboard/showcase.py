@@ -146,7 +146,7 @@ PHASES = [
 FLOW = [("许愿", "说出想要的板子：功能、供电、接口、尺寸"), ("规格", "Agent 选型、写设计规格；常用电路由模板计算元件值"),
         ("原理图", "按功能块分区绘制，回读网表逐脚核对"), ("核对", "读数据手册比对引脚、器件降额、ngspice 电源仿真"),
         ("PCB", "规则排布、电源先布、固定脚本直连、铺铜与缝合过孔，DRC 为 0"), ("下单", "导出 Gerber / BOM / 坐标并逐项核对"),
-        ("固件", "开发中：由回读网表生成引脚、时钟与外设初始化，本地编译出可烧录文件并给出烧录命令")]
+        ("软件与固件", "开发中：按回读网表生成引脚、时钟与外设配置，编写软件、本地编译并烧录到目标板")]
 
 CHECKS = [("规格检查", "悬空网络、缺电流、引脚名、接口线序与描述一致"), ("网表逐脚核对", "回读编辑器网表，与规格逐脚比对"),
           ("读数据手册", "下载立创手册本地解析引脚表，与符号比对"), ("电源仿真", "ngspice：电压、压差余量、功耗、LED 电流"),
@@ -658,9 +658,9 @@ def build_index(site: Path) -> Path:
                  f'<span class="board-tag">{_e(feat.get("model") or "")} 做的 · {_e(feat["title"])}</span></a>')
     models = sorted({e["model"] for e in entries if e.get("model")})
     hero = ('<div class="hero-grid"><div><p class="eyebrow">嘉立创 EDA × AI Agent</p>'
-            '<h1>说一句话，<br>得到<em>可核对</em>的 PCB 工程</h1>'
+            '<h1>EasyBoard<br><em>硬件全流程 Agent</em></h1>'
             '<p class="lead">EasyBoard 是一个 Agent Skill 加一套固定程序。模型理解需求、选型、写设计规格；程序画原理图、读数据手册、仿真、'
-            '排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。固件一环（引脚、时钟、外设初始化与本地编译）正在开发。'
+            '排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。硬件闭环已通过工程验证，软件编写、固件编译与烧录正在开发。'
             + (f"下面的板子由 {'、'.join(_e(m) for m in models)} 驱动完成。" if models else "") + '</p>'
             f'<div class="btns"><a class="btn primary" href="#showcase">看展示</a><a class="btn ghost" href="{REPO}">GitHub 源码</a></div></div>'
             f'{stage}</div>')
@@ -691,6 +691,6 @@ def build_index(site: Path) -> Path:
              + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
     body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
              + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")
-    (site / "index.html").write_text(_page("EasyBoard · 从需求到可核对的 PCB 工程", hero, body, 0,
+    (site / "index.html").write_text(_page("EasyBoard · 硬件全流程 Agent", hero, body, 0,
                                            "EasyBoard：硬件全流程 Agent，许愿式做硬件。"), encoding="utf-8")
     return site / "index.html"

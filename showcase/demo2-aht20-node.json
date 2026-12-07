@@ -1,27 +1,51 @@
 {
   "slug": "demo2-aht20-node",
-  "title": "Demo 2 · 两层板：STM32 温湿度采集节点",
+  "title": "Demo 2 · 两层板：STM32 双 I²C 温湿度采集节点",
   "wishLabel": "设计需求",
-  "wish": "做一块小型温湿度采集板，USB-C 供电，STM32 读取 AHT20，保留 SWD 和能接 Demo 1 的 3.3 V 串口。",
+  "wish": "设计一块 USB-C 供电的双层温湿度采集板。USB-C 仅供电，STM32 用一条 I²C 读取板载 AHT20 和保存设备编号、校准参数的 EEPROM。另一条独立 I²C 接 3.3 V Qwiic，按 50 mA 负载预算，支持分别访问同地址的内外传感器。保留 SWD 和兼容 Demo 1 的 3.3 V UART，并给出引脚分配表。",
   "model": "DeepSeek",
   "host": "DeepSeek Harness",
   "date": "2026-12-07",
   "order": 9,
-  "run": "runs/20261207-052431-aht20-node-modify",
-  "releaseRun": "../runs/20261207-052543-Board1-release",
+  "run": "../th-node-qwiic/runs/20261207-084937-th-node-qwiic",
+  "showRoutedFirst": true,
+  "stats": {
+    "duration": "18 分 11 秒"
+  },
   "design": {
     "rows": [
-      ["采集", "STM32F103C8T6 通过 I²C（PB6 / PB7）读 AHT20，地址 0x38。AHT20 放在右上板角，距左下方的稳压器约 22 mm。"],
-      ["供电", "USB-C 仅供电，CC1 / CC2 各接 5.1 kΩ 下拉。XC6206 把 5 V 稳压到 3.3 V。"],
-      ["SWD 与 UART", "两个 2.54 mm 排针并排放在下板边。SWD 为 3V3 / SWDIO / SWCLK / NRST / GND，UART 为 3V3 / GND / TXD / RXD（均从 1 脚起）。"],
-      ["连接 Demo 1", "两块板分别由 USB 供电时只接 GND，并交叉连接 TXD / RXD。"]
+      [
+        "板载 I²C1",
+        "STM32F103C8T6 的 PB6（42）为 SCL1，PB7（43）为 SDA1，连接 AHT20（0x38）和 24C02（0x50）。两线各用 4.7 kΩ 上拉至 3V3。"
+      ],
+      [
+        "独立 I²C2 与 Qwiic",
+        "PB10（21）为 SCL2，PB11（22）为 SDA2。J2 从 1 脚起为 GND / 3V3 / SDA2 / SCL2。I²C2 与板载 I²C1 物理分开，固件可分别访问同地址的传感器。"
+      ],
+      [
+        "3.3 V 电源预算",
+        "USB-C 只供电，XC6206 将 5 V 稳压至 3.3 V。Qwiic 按 50 mA 计算，总负载预算为 95.3 mA。ngspice 仿真中稳压器输出为 95.6 mA，功耗为 0.162 W。"
+      ],
+      [
+        "UART 连接 Demo 1",
+        "PA9（30）为 TXD，PA10（31）为 RXD。H2 从 1 脚起为 3V3 / GND / TXD / RXD。两板各自用 USB 供电时，共地并交叉连接 TXD 与 RXD，电源脚各自独立。"
+      ],
+      [
+        "SWD 与启动",
+        "PA13（34）为 SWDIO，PA14（37）为 SWCLK，NRST 为 7 脚。H1 为 3V3 / SWDIO / SWCLK / NRST / GND。BOOT0 固定为低电平，交付板使用 SWD 下载。"
+      ],
+      [
+        "板框与原理图",
+        "34 × 26 mm 双层板，30 个器件、16 种料。三页原理图依次为 MCU 与 AHT20、Qwiic 与 EEPROM、USB-C 与 SWD / UART。"
+      ]
     ],
-    "layoutReferenceRun": "../runs/20261207-050845-aht20-node-modify",
-    "layoutNote": "从竖版改成横版。USB-C 贴左边，SWD 和 UART 并排放到下板边，MCU 居中，传感器放右上角。规格指定 6 个器件坐标，其余 19 个由规则排布。",
-    "sourceDir": "examples/aht20-node"
+    "layoutReferenceRun": "../../th-node-qwiic/runs/20261207-083748-th-node-qwiic",
+    "layoutNote": "首次规则排布为 36.5 × 46 mm，该轮布线未通过。最终固定 34 × 26 mm 板框，在规格中指定 8 个器件的位置，其余交给规则排布。USB-C 在左、Qwiic 在右、电源和调试接口分区。",
+    "sourceDir": "examples/th-node-qwiic"
   },
   "notes": [
-    "原理图的 2 条悬空提示对应 AHT20 的 NC 引脚。AHT20 引脚表由人工核对。",
-    "展示版完成 EDA 闭环与发版核对。C7 为 100 nF，奥松参考电路采用 10 µF。传感器端去耦待复核，采集性能待实测。"
+    "交付板为 Board1_4。BOOT0 直接接地，当前设计通过 SWD 下载。源工程副本中保留了试排版。",
+    "板面隐藏了 14 个丝印位号，装配按坐标文件执行。AHT20 引脚由人工核对，1 项降额检查因网络电压未知跳过。",
+    "网表、仿真和 DRC 结果来自本次 EDA 运行。采集精度、外部传感器访问和实板通信待验证。"
   ]
 }

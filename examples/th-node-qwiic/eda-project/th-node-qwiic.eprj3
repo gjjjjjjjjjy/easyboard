@@ -1,0 +1,261 @@
+{
+  "name": "th-node-qwiic",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-07 08:37:52",
+  "updated_at": "2026-12-07 08:37:52",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "USB-C 供电的两层温湿度采集板：STM32F103C8T6 用 I2C1（PB6=SCL1、PB7=SDA1，地址 0x38 的 AHT20 + 地址 0x50 的 24C02 EEPROM 共存）读板载温湿度并保存设备编号与校准参数；另一条独立 I2C2（PB10=SCL2、PB11=SDA2）接 3.3V Qwiic 扩展口（SM04B-SRSS-TB，1=GND、2=3V3、3=SDA2、4=SCL2），外接传感器即使与 AHT20 地址相同也能分别访问；扩展口按 50 mA 负载核算，3V3 总预算 120 mA。XC6206P332MR 把 USB 5V 稳到 3.3V；SWD 5 针（3V3/SWDIO/SWCLK/NRST/GND）；3.3V UART 4 针（3V3/GND/TXD/RXD，PA9/PA10）与 Demo 1 的 CH340 串口板兼容，两块板各自 USB 供电时共地、TXD/RXD 交叉即可通信；状态灯 PB12；USB 只取电不跑数据，MCU 用内部 HSI，不装晶振；BOOT0 10kΩ 下拉、NRST 100nF + 10kΩ 上拉。",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "e539024f6d567c6e",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "516305afab2f9ffd": {
+        "uuid": "516305afab2f9ffd",
+        "title": "Board1",
+        "zIndex": 1
+      },
+      "6108bdb1efcf2143": {
+        "uuid": "6108bdb1efcf2143",
+        "title": "Board1_2",
+        "zIndex": 2
+      },
+      "734d67fad8336d36": {
+        "uuid": "734d67fad8336d36",
+        "title": "Board1_3",
+        "zIndex": 3
+      },
+      "474c8031582bdd16": {
+        "uuid": "474c8031582bdd16",
+        "title": "Board1_4",
+        "zIndex": 4
+      }
+    },
+    "schematics": {
+      "f0e17623ff606007": {
+        "uuid": "f0e17623ff606007",
+        "name": "Board1_2_SCH",
+        "board": "6108bdb1efcf2143",
+        "source": "",
+        "version": "1796650913673",
+        "updateTime": 1796650913673
+      },
+      "15174bf474f99622": {
+        "uuid": "15174bf474f99622",
+        "name": "Board1_3_SCH",
+        "board": "734d67fad8336d36",
+        "source": "",
+        "version": "1796651170453",
+        "updateTime": 1796651170453
+      },
+      "1ecddc4ac8595bd2": {
+        "uuid": "1ecddc4ac8595bd2",
+        "name": "Schematic1",
+        "board": "516305afab2f9ffd",
+        "source": "",
+        "version": "1796650694974",
+        "updateTime": 1796650694974
+      },
+      "ba97a6d6fda53a11": {
+        "uuid": "ba97a6d6fda53a11",
+        "name": "Board1_4_SCH",
+        "board": "474c8031582bdd16",
+        "source": "",
+        "version": "1796651400951",
+        "updateTime": 1796651400951
+      }
+    },
+    "sheets": {
+      "ac53ce5b0081992a": {
+        "uuid": "ac53ce5b0081992a",
+        "title": "P1",
+        "schematic_uuid": "f0e17623ff606007",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796650913516",
+        "updateTime": 1796650913516
+      },
+      "9706044f585eef1c": {
+        "uuid": "9706044f585eef1c",
+        "title": "P2",
+        "schematic_uuid": "f0e17623ff606007",
+        "zIndex": 2,
+        "source": "",
+        "version": "1796650913554",
+        "updateTime": 1796650913554
+      },
+      "dad38d6677bf4b27": {
+        "uuid": "dad38d6677bf4b27",
+        "title": "P3",
+        "schematic_uuid": "f0e17623ff606007",
+        "zIndex": 3,
+        "source": "",
+        "version": "1796650913673",
+        "updateTime": 1796650913673
+      },
+      "c307c91bfdace5f3": {
+        "uuid": "c307c91bfdace5f3",
+        "title": "P1",
+        "schematic_uuid": "15174bf474f99622",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796651170305",
+        "updateTime": 1796651170305
+      },
+      "d775eee27e1ccff2": {
+        "uuid": "d775eee27e1ccff2",
+        "title": "P2",
+        "schematic_uuid": "15174bf474f99622",
+        "zIndex": 2,
+        "source": "",
+        "version": "1796651170350",
+        "updateTime": 1796651170350
+      },
+      "02be6ce579f89e48": {
+        "uuid": "02be6ce579f89e48",
+        "title": "P3",
+        "schematic_uuid": "15174bf474f99622",
+        "zIndex": 3,
+        "source": "",
+        "version": "1796651170453",
+        "updateTime": 1796651170453
+      },
+      "2169ee10361db342": {
+        "uuid": "2169ee10361db342",
+        "title": "P1",
+        "schematic_uuid": "1ecddc4ac8595bd2",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796650694770",
+        "updateTime": 1796650694770
+      },
+      "d34fec80a3180e24": {
+        "uuid": "d34fec80a3180e24",
+        "title": "P2",
+        "schematic_uuid": "1ecddc4ac8595bd2",
+        "zIndex": 2,
+        "source": "",
+        "version": "1796650694822",
+        "updateTime": 1796650694822
+      },
+      "838d23860add9c4c": {
+        "uuid": "838d23860add9c4c",
+        "title": "P3",
+        "schematic_uuid": "1ecddc4ac8595bd2",
+        "zIndex": 3,
+        "source": "",
+        "version": "1796650694974",
+        "updateTime": 1796650694974
+      },
+      "0c22c4c1fdc2a74f": {
+        "uuid": "0c22c4c1fdc2a74f",
+        "title": "P1",
+        "schematic_uuid": "ba97a6d6fda53a11",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796651400819",
+        "updateTime": 1796651400819
+      },
+      "3a2fb21a01d96db7": {
+        "uuid": "3a2fb21a01d96db7",
+        "title": "P2",
+        "schematic_uuid": "ba97a6d6fda53a11",
+        "zIndex": 2,
+        "source": "",
+        "version": "1796651400863",
+        "updateTime": 1796651400863
+      },
+      "a0e1544039e2daaa": {
+        "uuid": "a0e1544039e2daaa",
+        "title": "P3",
+        "schematic_uuid": "ba97a6d6fda53a11",
+        "zIndex": 3,
+        "source": "",
+        "version": "1796651400951",
+        "updateTime": 1796651400951
+      }
+    },
+    "pcbs": {
+      "57245d3ef2340ccd": {
+        "uuid": "57245d3ef2340ccd",
+        "title": "Board1_2_PCB",
+        "board": "6108bdb1efcf2143",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796650934251",
+        "updateTime": 1796650934251
+      },
+      "fb174a37f23e03a6": {
+        "uuid": "fb174a37f23e03a6",
+        "title": "Board1_3_PCB",
+        "board": "734d67fad8336d36",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796651202628",
+        "updateTime": 1796651202628
+      },
+      "f74aa9c415f27d56": {
+        "uuid": "f74aa9c415f27d56",
+        "title": "PCB1",
+        "board": "516305afab2f9ffd",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796650718665",
+        "updateTime": 1796650718665
+      },
+      "2877445a801f80eb": {
+        "uuid": "2877445a801f80eb",
+        "title": "Board1_4_PCB",
+        "board": "474c8031582bdd16",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796651431857",
+        "updateTime": 1796651431857
+      }
+    },
+    "panels": {
+      "8539892c8b40dfcd": {
+        "uuid": "8539892c8b40dfcd",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "e539024f6d567c6e",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}
