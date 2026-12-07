@@ -5,9 +5,9 @@
   · 每个展示一页：docs/showcase/<slug>/index.html，图片与下单文件复制到同一目录；首页 docs/index.html 列出全部展示。
   · 内容全部取自运行目录（report.json、各步摘要、原理图 / PCB 图、release/ 下单文件），不手写结果；同一运行生成同样的页面。
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
-  · meta.json：{slug, title, wish, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
-                stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes}, order?（越大越靠前，首页首屏放最靠前的一块）,
-                notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
+  · meta.json：{slug, title, wish, dialog?（原话之后、结果之前的确认问答：[{role: user|agent, text}]）, releaseRun?（下单文件由另一次 release 运行导出时给出其运行目录）, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
+                stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（越大越靠前，首页首屏放最靠前的一块）,
+                design?: {rows, pins, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
 
@@ -68,28 +68,47 @@ def _e(s) -> str:
     return html.escape(str(s), quote=True)
 
 
-def load_run(run_dir: Path) -> dict:
+def load_run(run_dir: Path, release_run: Path | None = None) -> dict:
+    """release_run：下单文件由另一次 `easyboard release` 运行导出时，给出那次的运行目录（发版步骤与文件从那里取）。"""
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
-    steps = [{"name": s["name"], "label": STEP_LABELS.get(s["name"], s["name"]), "ok": bool(s.get("ok")),
-              "seconds": s.get("seconds") or 0, "summary": tidy(sanitize(s.get("summary") or "", run_dir))} for s in report.get("steps", [])]
+    mk = lambda s, rd, suffix="": {"name": s["name"], "label": STEP_LABELS.get(s["name"], s["name"]) + suffix, "ok": bool(s.get("ok")),
+                                   "seconds": s.get("seconds") or 0, "summary": tidy(sanitize(s.get("summary") or "", rd))}
+    steps = [mk(s, run_dir) for s in report.get("steps", [])]
+    rel_dir = run_dir
+    release_steps = []
+    if release_run is not None:
+        rr = json.loads((release_run / "report.json").read_text(encoding="utf-8"))
+        if rr.get("release"):
+            report = {**report, "release": rr["release"]}
+            rel_dir = release_run
+            release_steps = [mk(s, release_run, "（单独运行）") for s in rr.get("steps", []) if s["name"] == "release"]
     by = {s["name"]: s for s in steps}
     bom = []
     rel = report.get("release") or {}
     for f in (rel.get("files") or []):
-        p = run_dir / "release" / Path(f).name
-        if p.suffix == ".csv" and "bom" in p.name.lower() and p.exists():
+        p = rel_dir / "release" / Path(f).name
+        if p.suffix == ".csv" and "bom" in p.name.lower() and ".utf8." not in p.name and p.exists():
             from .release import decode_text, parse_bom
             bom = parse_bom(decode_text(p.read_bytes()))
-    return {"report": report, "steps": steps, "by": by, "bom": bom}
+    placed = []
+    try:
+        placed = json.loads((run_dir / "pcb_plan.json").read_text(encoding="utf-8")).get("placements") or []
+    except (OSError, ValueError):
+        pass
+    pinned = sum(1 for x in placed if str(x.get("rule", "")).startswith(("P0", "P1 提示坐标")))
+    return {"report": report, "steps": steps, "by": by, "bom": bom, "relDir": rel_dir, "releaseSteps": release_steps, "pinned": pinned, "placed": len(placed)}
 
 
 def _facts(run: dict) -> list[tuple[str, str, str]]:
     """（标题，数值，说明）。"""
     r, by = run["report"], run["by"]
-    out = []
+    steps = run["steps"]
+    count = sum(1 for step in steps if step["ok"])
+    seconds = sum(step["seconds"] for step in steps)
+    out = [("闭环步骤", f"{count}/{len(steps)} 通过", f"本次运行 · {seconds:.0f} 秒")]
     mm = r.get("boardMm")
     if mm:
-        out.append(("板框", f"{mm[0]:g} × {mm[1]:g} mm", "两层板，板框按器件占用自动收紧"))
+        out.append(("板框", f"{mm[0]:g} × {mm[1]:g} mm", "编辑器读回的 PCB 板框"))
     cats = (r.get("pcbDrc") or {}).get("byCategory")
     if cats is not None:
         n = sum(cats.values()) if isinstance(cats, dict) else 0
@@ -103,6 +122,8 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
     if "simulate" in by:
         m = re.search(r"（(\d+) 项）", by["simulate"]["summary"])
         out.append(("电源仿真", ("全部通过" if by["simulate"]["ok"] else "未通过") + (f"（{m.group(1)} 项）" if m else ""), "ngspice：电压、压差余量、功耗"))
+    if run.get("pinned"):
+        out.append(("器件位置", f"规格指定 {run['pinned']}/{run['placed']}", "坐标由模型写在规格里（atMm），程序核对重叠与间距；其余按规则排布"))
     if "plan_routing" in by:
         m = re.search(r"直连 (\d+)/(\d+)", by["plan_routing"]["summary"])
         if m:
@@ -110,8 +131,6 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
     rel = r.get("release")
     if rel:
         out.append(("发版核对", "通过" if rel.get("ok") else "有问题", "Gerber / BOM / 坐标 / IPC 网表导出并核对"))
-    ok = sum(1 for s in run["steps"] if s["ok"])
-    out.append(("闭环步骤", f"{ok}/{len(run['steps'])} 通过", f"总耗时 {sum(s['seconds'] for s in run['steps']):.0f} 秒"))
     return out
 
 
@@ -127,7 +146,8 @@ PHASES = [
 
 FLOW = [("许愿", "说出想要的板子：功能、供电、接口、尺寸"), ("规格", "Agent 选型、写设计规格；常用电路由模板计算元件值"),
         ("原理图", "按功能块分区绘制，回读网表逐脚核对"), ("核对", "读数据手册比对引脚、器件降额、ngspice 电源仿真"),
-        ("PCB", "规则排布、电源先布、固定脚本直连、铺铜与缝合过孔，DRC 为 0"), ("下单", "导出 Gerber / BOM / 坐标并逐项核对")]
+        ("PCB", "规则排布、电源先布、固定脚本直连、铺铜与缝合过孔，DRC 为 0"), ("下单", "导出 Gerber / BOM / 坐标并逐项核对"),
+        ("固件", "开发中：由回读网表生成引脚、时钟与外设初始化，本地编译出可烧录文件并给出烧录命令")]
 
 CHECKS = [("规格检查", "悬空网络、缺电流、引脚名、接口线序与描述一致"), ("网表逐脚核对", "回读编辑器网表，与规格逐脚比对"),
           ("读数据手册", "下载立创手册本地解析引脚表，与符号比对"), ("电源仿真", "ngspice：电压、压差余量、功耗、LED 电流"),
@@ -200,16 +220,18 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .sub{color:var(--muted);margin:0 0 24px;max-width:720px}
 
 /* 流程：铜线 + 过孔 */
-.flow{display:grid;grid-template-columns:repeat(6,1fr);gap:0;position:relative;margin-top:8px}
+.flow{display:grid;grid-template-columns:repeat(7,1fr);gap:0;position:relative;margin-top:8px}
 .flow:before{content:"";position:absolute;left:8%;right:8%;top:23px;height:4px;border-radius:2px;background:linear-gradient(90deg,#d2a64b,#e9c977,#d2a64b)}
 .node{position:relative;text-align:center;padding:0 8px}
 .node .via{width:50px;height:50px;margin:0 auto 12px;border-radius:50%;background:radial-gradient(circle,#0d4a2f 0 9px,#e9c977 10px 18px,#b98a2e 19px 24px,transparent 25px);
   display:flex;align-items:center;justify-content:center}
 .node b{display:block;font-size:17px}
 .node span{display:block;font-size:13.5px;color:var(--muted);line-height:1.55;margin-top:4px}
+.node.wip .via{background:radial-gradient(circle,#0d4a2f 0 9px,#e9c977 10px 18px,#b98a2e 19px 24px,transparent 25px);opacity:.45}
+.wipchip{font-style:normal;font-size:11px;font-weight:700;color:#7a5512;background:#f6ead0;border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:2px}
 
 /* 展示卡片 */
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:20px}
 .card{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;text-decoration:none;color:var(--ink);
   box-shadow:var(--shadow);transition:transform .2s ease,box-shadow .2s ease}
 .card:hover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(20,32,26,.08),0 18px 36px rgba(20,32,26,.12)}
@@ -223,6 +245,21 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .chip.cu{background:#f6ead0;color:#7a5512}
 .hero .chip{background:rgba(255,255,255,.12);color:#e9f2ec}
 .hero .chip.cu{background:rgba(210,166,75,.22);color:#f3d98b}
+
+/* 案例导航、接口与尺寸对照 */
+.case-nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-bottom:18px}
+.case-nav a{font-weight:700;text-underline-offset:4px}
+.pinout{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:12px 0 4px;padding:0;list-style:none}
+.pinout li{padding:8px 2px;text-align:center;background:var(--code);border:1px solid var(--line);border-radius:8px;font-size:13px}
+.pinout small{display:block;color:var(--muted)}
+.pinout li:last-child{border-color:var(--copper)}
+.layout-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.layout-compare figure{display:grid;grid-template-rows:1fr auto}
+.outline-stage{display:flex;align-items:end;justify-content:center;padding:8px;max-width:190px;margin:auto;width:100%}
+.layout-outline{display:block;background:var(--code);border:2px dashed var(--muted);border-radius:4px}
+.layout-outline.compact{background:var(--ok-soft);border:2px solid var(--ok)}
+.layout-compare figcaption b{display:block;color:var(--ink);font-size:16px}
+.case-detail{margin:16px 0 0;color:var(--muted);max-width:800px}
 
 /* 检查项 */
 .checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
@@ -287,6 +324,10 @@ pre .c{color:#7f9a8b}
 
 footer{margin-top:72px;background:#0b1510;color:#9fb3a8;padding:28px 0 44px;font-size:14px}
 footer a{color:#cfe0d6}
+footer .feedback{padding:0 0 18px;margin:0 0 18px;border-bottom:1px solid #294438}
+footer .feedback h2{color:#f1f5f2;font-size:20px}
+footer .feedback p{margin:0}
+footer .feedback a{font-weight:700;text-underline-offset:4px}
 footer .tags span{margin-right:14px;color:#cfe0d6}
 
 @media (max-width:900px){
@@ -344,6 +385,10 @@ def _page(title: str, hero: str, body: str, depth: int, desc: str = "") -> str:
 {body}
 </main>
 <footer><div class="wrap">
+  <section class="feedback" aria-labelledby="feedback-title">
+    <h2 id="feedback-title">欢迎大家提出意见</h2>
+    <p>欢迎分享想做的板卡、复现时遇到的问题和改进建议。<a href="{REPO}/issues">到 GitHub Issues 留言</a></p>
+  </section>
   <div class="tags">{''.join(f'<span>{_e(t)}</span>' for t in TAGS)}</div>
   <p>EasyBoard 是第三方社区项目，只使用嘉立创 EDA 专业版内置的官方 CLI，非嘉立创官方产品。页面由 <code>easyboard showcase</code> 从运行记录生成；板图为示意渲染，以下单文件为准。
   源码：<a href="{REPO}">{REPO}</a></p>
@@ -378,6 +423,36 @@ def _ext(name: str) -> str:
     return "ZIP" if n.endswith(".zip") else ("BOM" if "bom" in n else ("CPL" if "cpl" in n or "pick" in n else ("IPC" if n.endswith((".ipc", ".356a")) else "MD")))
 
 
+def _design_sections(design: dict, board_mm: list[float], meta_dir: Path) -> str:
+    rows = "".join(f'<div class="check"><b>{_e(label)}</b><span>{_e(detail)}</span></div>'
+                   for label, detail in design["rows"])
+    pins = "".join(f'<li><small>{_e(number)} 脚</small><b>{_e(signal)}</b></li>'
+                   for number, signal in design["pins"])
+    pinout = (f'<p class="case-detail">顶面朝上、USB-C 在左时，排针从左到右如下。方焊盘标记 1 脚。</p>'
+              f'<ol class="pinout" aria-label="排针从左到右的针脚">{pins}</ol>')
+    content = ('<section class="wrap" id="design"><nav class="case-nav" aria-label="案例内容">'
+               '<a href="#layout">尺寸对照</a><a href="#verification">验证记录</a><a href="#files">下单文件</a></nav>'
+               f'<h2>设计与接口</h2><div class="checks">{rows}</div>{pinout}</section>')
+
+    reference_path = meta_dir / design["layoutReferenceRun"] / "report.json"
+    reference_mm = json.loads(reference_path.read_text(encoding="utf-8"))["boardMm"]
+    max_dimension = max(*reference_mm, *board_mm)
+    areas = []
+    diagrams = []
+    for title, dimensions, css in (("规则排布", reference_mm, ""), ("紧凑版", board_mm, " compact")):
+        width, height = dimensions
+        area = width * height
+        areas.append(area)
+        diagrams.append(f'<figure><div class="outline-stage"><span class="layout-outline{css}" aria-hidden="true" '
+                        f'style="width:{width / max_dimension:.2%};aspect-ratio:{width:g}/{height:g}"></span></div>'
+                        f'<figcaption>{title}<b class="num">{width:g} × {height:g} mm</b>{area:g} mm²</figcaption></figure>')
+    reduction = (areas[0] - areas[1]) / areas[0]
+    return (content + f'<section class="wrap" id="layout"><h2>板框面积缩小 {reduction:.0%}</h2>'
+            '<p class="sub">同一设计的两次运行记录，板框按相同比例绘制。</p>'
+            f'<div class="layout-compare">{"".join(diagrams)}</div>'
+            f'<p class="case-detail">{_e(design["layoutNote"])}</p></section>')
+
+
 def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     from .pcb_svg import write_board_svgs
     run_dir, meta_path, site = Path(run_dir), Path(meta_path), Path(site)
@@ -385,7 +460,10 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     slug = meta["slug"]
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
         raise ValueError("slug 只能用小写字母、数字和中划线")
-    run = load_run(run_dir)
+    rel_run = meta.get("releaseRun")
+    if rel_run and not Path(rel_run).exists():          # 相对路径先按当前目录（仓库根），再按说明文件所在目录
+        rel_run = meta_path.parent / rel_run
+    run = load_run(run_dir, Path(rel_run) if rel_run else None)
     out = site / "showcase" / slug
     if out.exists():
         shutil.rmtree(out)
@@ -406,13 +484,13 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     files = []
     rel = run["report"].get("release") or {}
     for f in rel.get("files") or []:
-        p = run_dir / "release" / Path(f).name
-        if p.exists() and p.suffix.lower() in (".zip", ".csv", ".ipc", ".356a"):
+        p = run["relDir"] / "release" / Path(f).name
+        if p.exists() and p.suffix.lower() in (".zip", ".csv", ".ipc", ".356a") and ".utf8." not in p.name:
             shutil.copy2(p, out / p.name)
             files.append((p.name, p.stat().st_size))
     r = run["report"]
     facts = _facts(run)
-    good = lambda v: "0 个错误" in v or "通过" in v or bool(re.fullmatch(r"(\d+)/\1", v))
+    good = lambda v: bool(re.fullmatch(r"0 个错误|通过|全部通过(?:（\d+ 项）)?|(\d+)/\1(?: 通过)?", v))
 
     # 首屏：标题、对话、板子
     chips = "".join(f'<span class="chip{c}">{_e(t)}</span>' for t, c in [
@@ -428,18 +506,23 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     hero = (f'<div class="hero-grid"><div><div class="crumb"><a href="../../index.html#showcase">全部展示</a> / {_e(meta["title"])}</div>'
             f'<h1 class="entry">{_e(meta["title"])}</h1><div class="chips">{chips}</div>'
             f'<div class="chat"><div class="msg user"><small>{_e(meta.get("wishLabel") or "用户")}</small>{_e(meta["wish"])}</div>'
-            f'<div class="msg bot"><small>{_e(meta.get("model") or "Agent")} + EasyBoard</small>{_e(_reply(facts))}</div></div></div>'
+            + "".join(f'<div class="msg {"user" if d.get("role") == "user" else "bot"}"><small>{_e("用户" if d.get("role") == "user" else (meta.get("model") or "Agent"))}</small>'
+                      f'{_e(d["text"])}</div>' for d in meta.get("dialog") or [])
+            + f'<div class="msg bot"><small>EasyBoard 运行摘要</small>{_e(_reply(facts))}</div></div></div>'
             f'{viewer}</div>')
 
     kpis = "".join(f'<div class="kpi{" good" if good(v) else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div>'
                    f'<div class="d">{_e(d)}</div></div>' for k, v, d in facts[:8])
     body = f'<div class="wrap band"><div class="grid">{kpis}</div></div>'
 
+    design = meta.get("design")
+    if design is not None:
+        body += _design_sections(design, r["boardMm"], meta_path.parent)
     st = meta.get("stats") or {}
     arows = [("模型", (meta.get("model") or "") + (f"（{meta['effort']}）" if meta.get("effort") else "")), ("Agent 宿主", meta.get("host")),
              ("对话轮数", st.get("turns")), ("工具调用", f"{st['steps']} 步" if st.get("steps") else None), ("消耗 token", st.get("tokens")),
              ("缓存命中", st.get("cacheHit")), ("输出速度", f"{st['tokPerSec']} tok/s" if st.get("tokPerSec") else None),
-             ("用时", f"{st['minutes']} 分钟" if st.get("minutes") else None)]
+             ("用时", st.get("duration") or (f"{st['minutes']} 分钟" if st.get("minutes") else None))]
     atiles = "".join(f'<div class="kpi"><div class="k">{_e(k)}</div><div class="v num" style="font-size:20px">{_e(v)}</div></div>'
                      for k, v in arows if v not in (None, ""))
     notes = "".join(f"<li>{_e(n)}</li>" for n in meta.get("notes") or [])
@@ -460,7 +543,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
                  + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in shots) + "</div></section>")
     # 闭环步骤，按阶段分组（保持原顺序）
     groups: list[tuple[str, list]] = []
-    for s in run["steps"]:
+    for s in run["steps"] + run["releaseSteps"]:
         ph = next((p for p, names in PHASES if s["name"] in names), "其他")
         if groups and groups[-1][0] == ph:
             groups[-1][1].append(s)
@@ -473,8 +556,9 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
                        f'<div class="tm num">{s["seconds"]:.1f} s</div><div class="sm">{_e(s["summary"])}</div></div>' for s in ss)
         ph_html += f'<div class="phase"><header>{_e(ph)}<span>{ok}/{len(ss)} 通过 · {sum(s["seconds"] for s in ss):.1f} 秒</span></header>{rows}</div>'
     total = sum(s["seconds"] for s in run["steps"])
-    body += (f'<section class="wrap"><h2>闭环每一步</h2><p class="sub">{len(run["steps"])} 步，程序执行共 {total:.0f} 秒（不含模型思考）。'
-             f'每一步回读编辑器结果核对，失败即停并给出原因与位置。</p><div class="phases">{ph_html}</div></section>')
+    release_note = "下单文件由一次独立的发版运行导出，记录附在各阶段之后。" if run["releaseSteps"] else ""
+    body += (f'<section class="wrap" id="verification"><h2>闭环验证</h2><p class="sub">{len(run["steps"])} 步，程序执行共 {total:.0f} 秒。'
+             f'{release_note}</p><div class="phases">{ph_html}</div></section>')
     if run["bom"]:
         rows = "".join(f"<tr><td class='wrap'>{_e(', '.join(b.get('refs') or []))}</td><td>{_e(b.get('value') or b.get('comment', ''))}</td>"
                        f"<td>{_e(b.get('footprint', ''))}</td><td class='mono'>{_e(b.get('lcsc', ''))}</td><td class='num'>{_e(b.get('quantity', ''))}</td></tr>"
@@ -482,9 +566,13 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         body += ('<section class="wrap"><h2>物料清单</h2><p class="sub">立创编号逐个核对过型号、封装与基础库 / 扩展库。</p><div class="scroll"><table><thead><tr>'
                  f'<th>位号</th><th>值 / 型号</th><th>封装</th><th>立创编号</th><th>数量</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
     if files:
-        body += ('<section class="wrap"><h2>下单文件</h2><p class="sub">导出后核对过：层齐全、BOM 与规格一致、坐标在板框内、IPC 网表与规格一致。</p><div class="files">'
+        body += ('<section class="wrap" id="files"><h2>下单文件</h2><p class="sub">导出后核对过：层齐全、BOM 与规格一致、坐标在板框内、IPC 网表与规格一致。</p><div class="files">'
                  + "".join(f'<a class="file" href="{_e(n)}" download><i>{_ext(n)}</i><div>{_e(n)}<small>{sz / 1024:.0f} KB</small></div></a>' for n, sz in files)
                  + "</div></section>")
+    if design is not None:
+        source = _e(design["sourceDir"])
+        body += (f'<p class="wrap"><a href="{REPO}/blob/main/{source}/README.md">设计说明与复现命令</a> · '
+                 f'<a href="{REPO}/tree/main/{source}/eda-project">可编辑 EDA 工程</a></p>')
     body += ('<section class="wrap"><h2>自己试一下</h2><p class="sub">需要嘉立创 EDA 专业版桌面客户端（保持打开）与 Python 3.10+。</p><pre><code>'
              f'git clone {REPO}.git && cd easyboard\n'
              'python3 -m venv .venv && .venv/bin/pip install -e ".[preview]"\n'
@@ -517,38 +605,39 @@ def build_index(site: Path) -> Path:
                  f'<span class="board-tag">{_e(feat.get("model") or "")} 做的 · {_e(feat["title"])}</span></a>')
     models = sorted({e["model"] for e in entries if e.get("model")})
     hero = ('<div class="hero-grid"><div><p class="eyebrow">嘉立创 EDA × AI Agent</p>'
-            '<h1>说一句话，<br>得到一块<em>能下单</em>的板子</h1>'
+            '<h1>说一句话，<br>得到<em>可核对</em>的 PCB 工程</h1>'
             '<p class="lead">EasyBoard 是一个 Agent Skill 加一套固定程序。模型理解需求、选型、写设计规格；程序画原理图、读数据手册、仿真、'
-            '排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。'
+            '排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。固件一环（引脚、时钟、外设初始化与本地编译）正在开发。'
             + (f"下面的板子由 {'、'.join(_e(m) for m in models)} 驱动完成。" if models else "") + '</p>'
             f'<div class="btns"><a class="btn primary" href="#showcase">看展示</a><a class="btn ghost" href="{REPO}">GitHub 源码</a></div></div>'
             f'{stage}</div>')
     body = ""
     if feat:
         f = {k: v for k, v, _ in feat.get("facts") or []}
-        band = [("需求", "一句话", "说出功能、供电、接口与尺寸"), ("闭环步骤", f"{feat.get('steps', '')} 步", "每步回读核对，失败即停"),
-                ("PCB DRC", f.get("PCB DRC", "—"), "嘉立创两层板工艺规则"), ("板框", f.get("板框", "—"), "两层板，按器件占用自动收紧")]
+        band = [("需求", "一句话", "说出功能、供电、接口与尺寸"), ("闭环步骤", f.get("闭环步骤", "—"), "设计运行的实际记录"),
+                ("PCB DRC", f.get("PCB DRC", "—"), "嘉立创两层板工艺规则"), ("板框", f.get("板框", "—"), "编辑器读回的 PCB 板框")]
         body += ('<div class="wrap band"><div class="grid">' + "".join(
             f'<div class="kpi{" good" if "0 个错误" in v else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div><div class="d">{_e(d)}</div></div>'
             for k, v, d in band) + "</div></div>")
-    body += ('<section class="wrap" id="flow"><h2>从一句话到下单文件</h2><p class="sub">模型做判断，程序做执行与核对。同样的规格得到同样的板子，换模型也一样。</p>'
-             '<div class="flow">' + "".join(f'<div class="node"><div class="via"></div><div><b>{_e(t)}</b><span>{_e(d)}</span></div></div>' for t, d in FLOW)
+    body += ('<section class="wrap" id="flow"><h2>从一句话到下单文件，再到固件</h2><p class="sub">模型做判断，程序做执行与核对。同样的规格得到同样的板子，换模型也一样。</p>'
+             '<div class="flow">' + "".join(f'<div class="node{" wip" if d.startswith("开发中") else ""}"><div class="via"></div><div><b>{_e(t)}'
+             + ('<em class="wipchip">开发中</em>' if d.startswith("开发中") else "") + f'</b><span>{_e(d.removeprefix("开发中："))}</span></div></div>' for t, d in FLOW)
              + "</div></section>")
     cards = ""
     for e in entries:
         fact = {k: v for k, v, _ in e.get("facts") or []}
         meta_line = " · ".join(x for x in [f"{e['boardMm'][0]:g} × {e['boardMm'][1]:g} mm" if e.get("boardMm") else None,
-                                           f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, e.get("date")] if x)
+                                           f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, fact.get("闭环步骤"), e.get("date")] if x)
         img = f'<div class="pic"><img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])}" loading="lazy"></div>' if e.get("thumb") else ""
         mchip = f'<span class="chip cu">{_e(e["model"])}</span>' if e.get("model") else ""
         cards += (f'<a class="card" href="showcase/{e["slug"]}/index.html">{img}<div class="body">'
                   f'<div>{mchip}<span class="chip">两层板</span></div>'
                   f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
                   f'<div class="w">“{_e(e["wish"])}”</div></div></a>')
-    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">每块板都写明用的哪个模型、对话了多少轮；结果全部取自运行记录。</p>'
+    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">查看每块板的设计需求、模型、运行记录和下单文件。</p>'
              + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
     body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
              + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")
-    (site / "index.html").write_text(_page("EasyBoard · 说一句话，得到一块能下单的板子", hero, body, 0,
+    (site / "index.html").write_text(_page("EasyBoard · 从需求到可核对的 PCB 工程", hero, body, 0,
                                            "EasyBoard：硬件全流程 Agent，许愿式做硬件。"), encoding="utf-8")
     return site / "index.html"

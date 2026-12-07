@@ -1,0 +1,11 @@
+Designator	Device	Footprint	Mid X	Mid Y	Ref X	Ref Y	Pad X	Pad Y	Pins	Layer	Rotation	SMD	Comment	Value	Type	Supplier	Datasheet
+"C1"	"CL05A105KA5NQNC"	"C0402"	"11.6mm"	"2.2mm"	"11.6mm"	"2.2mm"	"12.02mm"	"2.2mm"	"2"	"T"	"180"	"Yes"	"1uF"	"1uF"	""	"LCSC"	"https://item.szlcsc.com/datasheet/CL05A105KA5NQNC/53938.html"
+"C2"	"CL05A105KA5NQNC"	"C0402"	"19.2mm"	"3.701mm"	"19.2mm"	"3.701mm"	"18.78mm"	"3.701mm"	"2"	"T"	"0"	"Yes"	"1uF"	"1uF"	""	"LCSC"	"https://item.szlcsc.com/datasheet/CL05A105KA5NQNC/53938.html"
+"C3"	"CL05B104KO5NNNC"	"C0402"	"13.8mm"	"3.401mm"	"13.8mm"	"3.401mm"	"13.8mm"	"3.821mm"	"2"	"T"	"270"	"Yes"	"100nF"	"100nF"	""	"LCSC"	"https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html"
+"C4"	"CL05B104KO5NNNC"	"C0402"	"10.099mm"	"12.349mm"	"10.099mm"	"12.349mm"	"9.679mm"	"12.349mm"	"2"	"T"	"0"	"Yes"	"100nF"	"100nF"	""	"LCSC"	"https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html"
+"H1"	"PZ254V-11-07P"	"HDR-TH_7P-P2.54-V-M"	"11.999mm"	"15.4mm"	"11.999mm"	"15.4mm"	"19.619mm"	"15.4mm"	"7"	"T"	"180"	"No"	"PZ254V-11-07P"	""	""	"LCSC"	"https://item.szlcsc.com/datasheet/PZ254V-11-07P/502962.html"
+"J1"	"TYPE-C-31-M-12"	"USB-C_SMD-TYPE-C-31-M-12_1"	"3.881mm"	"5.499mm"	"3.881mm"	"5.499mm"	"5.587mm"	"1.174mm"	"16"	"T"	"270"	"No"	"TYPE-C-31-M-12"	""	""	"LCSC"	"https://item.szlcsc.com/datasheet/TYPE-C-31-M-12/177331.html"
+"R1"	"0402WGF5101TCE"	"R0402"	"8.6mm"	"6.749mm"	"8.6mm"	"6.749mm"	"8.168mm"	"6.749mm"	"2"	"T"	"0"	"Yes"	"5.1kΩ"	"5.1kΩ"	"厚膜电阻"	"LCSC"	"https://item.szlcsc.com/datasheet/0402WGF5101TCE/26648.html"
+"R2"	"0402WGF5101TCE"	"R0402"	"8.6mm"	"3.899mm"	"8.6mm"	"3.899mm"	"8.168mm"	"3.899mm"	"2"	"T"	"0"	"Yes"	"5.1kΩ"	"5.1kΩ"	"厚膜电阻"	"LCSC"	"https://item.szlcsc.com/datasheet/0402WGF5101TCE/26648.html"
+"U1"	"CH340C"	"SOP-16_L10.0-W3.9-P1.27-LS6.0-BL"	"15.999mm"	"8.001mm"	"15.999mm"	"8.001mm"	"11.554mm"	"5.129mm"	"16"	"T"	"0"	"Yes"	"CH340C"	""	""	"LCSC"	"https://item.szlcsc.com/datasheet/CH340C/85852.html"
+"U2"	"XC6206P332MR-G_C5446"	"SOT-23-3_L2.9-W1.6-P1.90-LS2.8-BR"	"16.401mm"	"2.751mm"	"16.401mm"	"2.751mm"	"17.636mm"	"1.801mm"	"3"	"T"	"0"	"Yes"	"XC6206P332MR-G"	""	""	"LCSC"	"https://item.szlcsc.com/datasheet/XC6206P332MR-G/5896.html"

@@ -1,22 +1,81 @@
 {
  "slug": "demo1-2layer",
- "title": "Demo 1 · 两层板：USB-C 转 3.3V 串口",
- "wishLabel": "需求（取自设计规格）",
- "wish": "USB Type-C 转 3.3V 电平 TTL 串口：CH340C 的 VCC 与 V3 都接 3V3（V3 加 100nF），TXD/RXD/DTR/RTS 全为 3.3V 电平；电脑 USB 的 5V 经 XC6206P332MR（200mA、SOT-23、低压差）稳到 3.3V，输入 1µF+10µF、输出 1µF+10µF；CC1/CC2 各 5.1kΩ 下拉（设备端请求 5V）；排针 7 脚：1 5V、2 3V3、3 GND、4 TXD、5 RXD、6 DTR、7 RTS，DTR、RTS 供 ESP32/STM32 自动下载；USB 全速 12Mbps、走线短，不做阻抗控制；外壳接地。",
+ "title": "Demo 1 · 两层板：USB-C 转 3.3V 串口（迷你版）",
+ "wish": "设计做一个3.3V电平的CH340，我需要连接电脑usb，板子尽量小",
  "model": "DeepSeek-V4.1-Flash",
- "effort": "High",
  "date": "2026-12-07",
- "stats": {
-  "turns": 11,
-  "steps": 211,
-  "tokens": "43.3M",
-  "cacheHit": "99.6%",
-  "tokPerSec": 206
- },
  "notes": [
-  "对话统计为这次 DeepSeek 会话的累计值，含排查与重跑。",
-  "紧凑版：板框由原版 21.5 × 39.0 mm 改为 26.5 × 28.5 mm，最长边短 10.5 mm（功能块拆细后重新排布）。"
+  "原理图保留 1 条未用引脚悬空提示。顶层排针焊盘间保留 1 块孤立地铜，运行报告记录了它的位置。",
+  "USB ESD 保护需按使用环境增补。H1 排针、J1 的通孔固定脚按手焊处理。目标板掉电时，应考虑通过 3.3 V 串口信号线的反向灌电。"
  ],
  "order": 10,
- "run": "runs/20261207-023725-ch340-usb3v3-modify"
+ "run": "runs/20261207-035221-ch340-3v3-mini-modify",
+ "releaseRun": "runs/20261207-035347-Board1-release",
+ "dialog": [
+  {
+   "role": "agent",
+   "text": "开工前确认两个会改变板子尺寸和接口的点（其余按默认：USB-C、chamfer45、8 mil 信号线）：要不要再输出 3.3 V 电源给目标板？串口这头用什么排针？"
+  },
+  {
+   "role": "user",
+   "text": "要，加一颗 XC6206 LDO；2.54 mm 6P：5V / GND / TX / RX / DTR / RTS。"
+  }
+ ],
+ "stats": {
+  "duration": "38 分 35 秒"
+ },
+ "host": "DeepSeek Harness",
+ "design": {
+  "rows": [
+   [
+    "3.3 V 串口",
+    "CH340C 的 VCC（16 脚）与 V3（4 脚）接 3V3，各有 100 nF 去耦。TXD、RXD、DTR、RTS 使用 3.3 V 逻辑，CH340C 内置振荡器。"
+   ],
+   [
+    "3.3 V 电源",
+    "USB 5 V 经 XC6206P332MR-G（C5446，SOT-23-3）稳压。输入和输出各 1 µF，3V3 对外设计预算 120 mA。"
+   ],
+   [
+    "供电与连接器",
+    "USB-C 16P（C165948），CC1、CC2 各接 5.1 kΩ 下拉。2.54 mm 1×7 排针另引出 USB 5 V 和 3V3。"
+   ],
+   [
+    "两层 PCB",
+    "板厚 1.6 mm，8 mil 信号线、15 mil 电源线。双层 GND 覆铜和 13 个缝合过孔，全部 32 个过孔均通过避焊盘核对。"
+   ]
+  ],
+  "pins": [
+   [
+    7,
+    "RTS"
+   ],
+   [
+    6,
+    "DTR"
+   ],
+   [
+    5,
+    "RXD"
+   ],
+   [
+    4,
+    "TXD"
+   ],
+   [
+    3,
+    "GND"
+   ],
+   [
+    2,
+    "3V3"
+   ],
+   [
+    1,
+    "5V"
+   ]
+  ],
+  "layoutReferenceRun": "../runs/20261207-032116-ch340-3v3-mini",
+  "layoutNote": "USB-C 贴左边，排针沿上边，CH340C 居中，LDO 和滤波电容放在下方。J1 到 U1 留出约 3.5 mm 走线空间，USB-C 的两组 VBUS 焊盘从底层桥接。10 个器件的坐标由模型写入规格，EasyBoard 执行放置、布线与核对。",
+  "sourceDir": "examples/ch340-3v3-mini"
+ }
 }
