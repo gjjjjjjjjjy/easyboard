@@ -5,7 +5,7 @@
 | 宿主        | 用户级                      | 项目级            |
 | claude-code | ~/.claude/skills            | .claude/skills    |
 | codex       | ~/.agents/skills            | .agents/skills    |
-| opencode    | ~/.config/opencode/skills   | .opencode/skills  |
+| opencode    | ~/.config/opencode/skills（Linux 尊重 XDG_CONFIG_HOME） | .opencode/skills  |
 
 OpenCode 同时读取 .claude/skills 与 .agents/skills，因此 --host all 只装 claude-code 与 codex 两处，
 避免 OpenCode 中出现重复。已存在且内容一致：up-to-date；内容不同：默认跳过，--force 时先把旧目录
@@ -14,7 +14,9 @@ OpenCode 同时读取 .claude/skills 与 .agents/skills，因此 --host all 只�
 from __future__ import annotations
 
 import filecmp
+import os
 import re
+import sys
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +36,8 @@ def host_dir(host: str, scope: str = "user", project_dir: Path | None = None) ->
     user_rel, proj_rel = HOST_DIRS[host]
     if scope == "project":
         return (project_dir or Path.cwd()) / proj_rel
+    if host == "opencode" and sys.platform.startswith("linux") and os.environ.get("XDG_CONFIG_HOME"):
+        return Path(os.environ["XDG_CONFIG_HOME"]).expanduser() / "opencode" / "skills"
     return Path.home() / user_rel
 
 

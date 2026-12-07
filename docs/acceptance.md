@@ -3,7 +3,7 @@
 每项目标都给出验收标准、验证方法和当前结果。结果均来自嘉立创 EDA 专业版 4.1.126（macOS，半离线模式）中的实际运行，
 运行输出存放在 [docs/evidence/](evidence/)。状态：✅ 已达成，🔶 部分达成，⏳ 未开始。
 
-更新：2026-12-06
+更新：2026-12-07
 
 ## 一、立项目标
 
@@ -23,7 +23,7 @@
 | 9 | 可复现（换模型结果相同） | 同样的规格与封装焊盘得到同样的排布与布线计划；离线计划与编辑器内运行一致 | `easyboard plan …`；`python3 -m unittest discover -s tests`（golden 测试） | 三块板存档比对通过；离线与编辑器运行连接、形状、过孔、铺铜一致，坐标差 ≤ 0.2 mil | ✅ |
 | 10 | 纯文本 / 视觉双通道 | 无图像能力的模型有字符示意图与文字布线结果；有图像能力的模型有原理图 PNG、排布与布线图 | 运行目录中的 `*_preview.md`、`routing.md`、`*.png` | 三块板均生成 | ✅ |
 | 10b | 低 token 使用 | 每步一条命令、只打印几行；失败时摘要直接给出关键细节 | `easyboard summary`、`build` 输出 | 一次完整运行输出约 1 KB；Skill 主文件 4.9 KB | ✅ |
-| 10c | macOS / Windows | 同一套代码；路径、编码、客户端与 ngspice 查找兼容两个平台 | `easyboard doctor`、`selftest` | macOS 实测通过；Windows 代码路径已实现（注册表查找、UTF-8 控制台、ngspice_con），待 Windows 机器实测 | 🔶 |
+| 10c | macOS / Windows / Linux | 同一套代码；路径、编码、客户端与 ngspice 查找兼容三个平台 | `easyboard doctor`、`selftest` | macOS 实测通过；Linux 单元测试与 selftest 通过，客户端查找（PATH / 桌面入口 / 常见目录）、XDG 文档目录（`~/文档`）与 doctor 连接核对通过（EDA 4.1.123）；半离线示例板闭环 22/23 步通过（网表 31/31、PCB DRC 0 错误），末步 project_tree 读本地工程清单，跨机转发时不适用；Windows 代码路径已实现（注册表查找、UTF-8 控制台、ngspice_con），待 Windows 机器实测 | 🔶 |
 | 11 | Agent Skill 安装 | 一条命令装入 Claude Code、Codex、OpenCode；格式校验通过 | `easyboard skills validate`；`easyboard skills install --host all` | 三个 Skill 校验通过 | ✅ |
 | 11b | 更多宿主与独立运行器 | WorkBuddy：按其 Skill 格式适配，一条命令安装并能跑通示例板；DeepSeek 运行器：不依赖 Agent 宿主，直接调用 DeepSeek API（OpenAI 兼容接口），以 easyboard 命令为工具完成「许愿 → 规格 → 闭环 → 自动调试」 | `easyboard skills install --host workbuddy`；`easyboard agent --model deepseek-chat "需求"` | — | ⏳ |
 | 12 | 原位修改 | 不新建工程，在已有板子上更新原理图与 PCB；不删除工程中其他内容 | `build --target modify [--relayout]`、`reroute --spec` | 三块板多次原位修改通过；遇到器件引用丢失可自动修复 | ✅ |

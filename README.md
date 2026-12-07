@@ -22,7 +22,7 @@
 | 原位修改 | 在已有板子上更新原理图与 PCB，不新建工程、不删其他内容 | `build --target modify`、`reroute` |
 | 省 token | 每步一条命令、几行输出；失败时摘要直接给出原因与位置 | `easyboard summary` |
 | 自动排查 | 客户端打不开、没有窗口、连不上时逐项检查并自动修复 | `easyboard doctor --fix` |
-| 多宿主 | 一条命令装入 Claude Code、Codex、OpenCode；macOS 与 Windows | `easyboard skills install` |
+| 多宿主 | 一条命令装入 Claude Code、Codex、OpenCode；macOS、Windows 与 Linux | `easyboard skills install` |
 | 程序（开发中） | 由网表生成引脚配置、时钟与驱动并本地编译，编译错误进入自动调试 | — |
 
 ## 它怎么工作
@@ -44,11 +44,12 @@
 
 ## 环境
 
-支持 macOS 与 Windows（两个平台上开发；macOS 上完整实测）。
+支持 macOS、Windows 与 Linux（macOS 上完整实测；Linux 已做客户端查找、XDG 文档目录、doctor 连接核对与半离线示例板闭环（EDA 4.1.123，22/23 步通过，末步读本地工程清单需在本机跑））。
 
 - 嘉立创 EDA 专业版桌面客户端 4.1.70 以上（已在 4.1.126 验证），保持打开
 - Python 3.10 以上（依赖随安装自动装好）
-- 可选：ngspice（电源网络仿真）。macOS：`brew install ngspice`；Windows：从 [ngspice 官网](https://ngspice.sourceforge.io/download.html) 下载，
+- 可选：ngspice（电源网络仿真）。macOS：`brew install ngspice`；Linux：`sudo pacman -S ngspice` / `sudo apt install ngspice` /
+  `sudo dnf install ngspice`；Windows：从 [ngspice 官网](https://ngspice.sourceforge.io/download.html) 下载，
   解压后把 `bin\ngspice_con.exe` 所在目录加入 PATH，或设置 `EASYBOARD_NGSPICE`
 
 ```sh
@@ -65,8 +66,8 @@ python3 -m venv .venv                        # Windows：py -m venv .venv
 
 | 变量 | 作用 |
 | --- | --- |
-| `EASYBOARD_CLI` | 客户端可执行文件（macOS：`/Applications/嘉立创EDA(专业版).app/Contents/MacOS/LCEDA-Pro`；Windows：`C:\Program Files\lceda-pro\lceda-pro.exe` 等） |
-| `EASYBOARD_PROJECT_ROOT` | 工程目录（默认读「文档/LCEDA-Pro/config.json」的 `APP_PROJECT_DIR`） |
+| `EASYBOARD_CLI` | 客户端可执行文件（macOS：`/Applications/嘉立创EDA(专业版).app/Contents/MacOS/LCEDA-Pro`；Windows：`C:\Program Files\lceda-pro\lceda-pro.exe`；Linux：`/usr/bin/lceda-pro`、`/opt/apps/lceda-pro/lceda-pro` 等，自动查找先看 PATH 与桌面入口） |
+| `EASYBOARD_PROJECT_ROOT` | 工程目录（默认读「文档/LCEDA-Pro/config.json」的 `APP_PROJECT_DIR`；Linux 的「文档」按 XDG user-dirs 解析，中文系统常为 `~/文档`） |
 | `EASYBOARD_NGSPICE` | ngspice 可执行文件（Windows 用 `ngspice_con.exe`） |
 
 ### 在其他 Agent（Codex、OpenCode 等）里用不了时
@@ -76,7 +77,7 @@ python3 -m venv .venv                        # Windows：py -m venv .venv
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | 客户端弹「文件权限不足 … LCEDA-Pro/logs … EPERM」 | macOS 隐私保护：运行 Agent 的应用没有「文稿」权限，它启动的编辑器 CLI 写不了日志 | 系统设置 → 隐私与安全性 → 文件与文件夹（或完全磁盘访问权限），给该应用打开「文稿」，重启该应用 |
-| `ENV_BLOCKED … 沙箱` | Agent 在沙箱中执行命令（如 Codex 默认），不能写「文稿」、不能连接编辑器 | 让命令在沙箱外运行；或在 Codex 的 config.toml `[sandbox_workspace_write]` 加 `writable_roots = ["~/Documents/LCEDA-Pro"]` 与 `network_access = true` |
+| `ENV_BLOCKED … 沙箱` | Agent 在沙箱中执行命令（如 Codex 默认），不能写客户端数据目录、不能连接编辑器 | 让命令在沙箱外运行；或在 Codex 的 config.toml `[sandbox_workspace_write]` 加 `writable_roots = ["~/Documents/LCEDA-Pro"]`（Linux 中文系统为 `~/文档/LCEDA-Pro`）与 `network_access = true` |
 | 原理图符号、封装很多不对；命令行总是半离线，进不了在线模式 | 运行模式：命令行只用半离线或全离线（在线模式工程在云端，命令行不能切入）。全离线用本地离线器件库，可能过旧或不全；客户端启动时若没连上网络，会从半离线回落到全离线 | `easyboard doctor` 会指出是哪种；`--fix` 切到半离线（器件库在线查询，立即生效）。启动前确认网络可用 |
 | 找不到 `easyboard` 命令 | 没有安装 | 在仓库里 `pip install -e .`，或在仓库目录用 `python3 -m easyboard` |
 | Agent 看不到 Skill | 没有装到该宿主 | `easyboard skills install --host codex`（或 `opencode`、`all`） |

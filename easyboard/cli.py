@@ -84,9 +84,9 @@ def cmd_sim(a) -> int:
     """电源网络仿真（ngspice 直流工作点）：模型由规格与立创器件参数生成，结果写入运行目录 sim/。"""
     import json as _json
     from datetime import datetime
-    from .sim import brief, find_ngspice, simulate
+    from .sim import brief, find_ngspice, ngspice_hint, simulate
     if not find_ngspice():
-        print("没有找到 ngspice：macOS 运行 brew install ngspice；Windows 安装 ngspice 后设置环境变量 EASYBOARD_NGSPICE 指向 ngspice_con.exe")
+        print(ngspice_hint())
         return 2
     spec = DesignSpec.load(a.spec)
     if a.parts:

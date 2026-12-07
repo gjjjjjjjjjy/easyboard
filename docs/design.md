@@ -3,7 +3,7 @@
 本文记录 EasyBoard 的设计决定、规则与已验证的结果，随开发持续更新。使用方法见 [README](../README.md)。
 EasyBoard 是第三方社区项目，基于嘉立创 EDA 专业版的官方内置 CLI，非嘉立创官方产品。
 
-最后更新：2026-12-06。支持 macOS 与 Windows；实测环境：嘉立创 EDA 专业版 4.1.126（macOS，半离线模式）、ngspice 47。
+最后更新：2026-12-07。支持 macOS、Windows 与 Linux；实测环境：嘉立创 EDA 专业版 4.1.126（macOS，半离线模式）、ngspice 47；Linux 做过客户端查找、XDG 文档目录、doctor 连接核对与半离线示例板闭环（EDA 4.1.123，22/23 步通过；末步 project_tree 读本地工程清单，跨机转发时不适用，本机跑应通过）。
 
 ## 1. 定位
 
@@ -17,7 +17,7 @@ EasyBoard 是第三方社区项目，基于嘉立创 EDA 专业版的官方内�
 | 电源侧优先 | 电源树、电流预算、主干先布与瓶颈核对、按需铺铜、ngspice 电源网络仿真 | 已完成 |
 | 纯文本 / 视觉双通道 | 字符示意图与文字布线结果 + 原理图 / PCB 图片 | 已完成 |
 | 低 token | 每步一条命令、几行输出，失败时摘要直接给出细节 | 已完成 |
-| 零插件安装 | 只用编辑器内置 CLI；一个 Skill 即可在 Claude Code / Codex / OpenCode 中使用；macOS 与 Windows | 已完成 |
+| 零插件安装 | 只用编辑器内置 CLI；一个 Skill 即可在 Claude Code / Codex / OpenCode 中使用；macOS、Windows 与 Linux | 已完成 |
 | 手册理解 | 本地解析 PDF（不上传云端）提取引脚表并核对 | 独立脚本已验证，待并入 |
 | 软硬件闭环 | 由回读网表生成引脚配置、时钟与驱动并本地编译 | 待开发 |
 | 多模型评测 | 同一需求交给多家模型写规格，比较规格检查、离线计划与闭环成功率 | 待开发 |
@@ -279,9 +279,15 @@ ngspice 后把结果推回编辑器。该事件监听只在扩展内可用，独
 
 ## 8.6 平台
 
-macOS 与 Windows 共用同一套代码：路径用 `pathlib`；所有文件与子进程读写指定 UTF-8；Windows 控制台改为 UTF-8 输出；
-客户端按 Program Files、`%LOCALAPPDATA%\Programs` 与注册表卸载项查找（与官方 easyeda-cli skill 一致），「文档」目录从注册表
-User Shell Folders 读取（兼容 OneDrive 重定向）；ngspice 在 Windows 上用控制台版 `ngspice_con.exe`。均可用环境变量覆盖（见 README）。
+macOS、Windows 与 Linux 共用同一套代码：路径用 `pathlib`；所有文件与子进程读写指定 UTF-8；Windows 控制台改为 UTF-8 输出。
+客户端查找：macOS 按 App 包可执行文件名识别；Windows 按 Program Files、`%LOCALAPPDATA%\Programs` 与注册表卸载项（与官方
+easyeda-cli skill 一致）；Linux 先看 PATH 与桌面入口（`.desktop` 的 `Exec=`，官方 install.sh 与发行版打包都会登记），再看
+`/usr/bin`、`/opt`、`/opt/apps`、`/usr/lib`、`~/.local/opt` 等常见安装目录，只接受可执行文件（手动解压忘记 `chmod +x` 的跳过）。
+「文档」目录：Windows 从注册表 User Shell Folders 读取（兼容 OneDrive 重定向）；Linux 读 XDG user-dirs
+（`~/.config/user-dirs.dirs`，中文系统常为 `~/文档`），`config.json` 与工程目录据此定位；手册缓存与 OpenCode 目录在 Linux
+上尊重 `XDG_CACHE_HOME` / `XDG_CONFIG_HOME`。进程检测在 Linux 上扫 `/proc`（不依赖 pgrep，只认 argv[0]，不误报 easyboard
+自己）；`doctor --fix` 启动客户端时脱离终端并丢弃输出，没有图形会话（`DISPLAY` / `WAYLAND_DISPLAY` 未设置）时明确指出。
+ngspice 在 Windows 上用控制台版 `ngspice_con.exe`，Linux 用发行版包。均可用环境变量覆盖（见 README）。
 
 ## 9. 核对
 

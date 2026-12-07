@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -77,46 +79,162 @@ def _windows_candidates() -> list[str]:
     return out
 
 
-def _documents_dir() -> Path:
-    """「文档」目录。Windows 上可能被重定向（如 OneDrive），从注册表 User Shell Folders 读取。"""
+def _is_executable(path: str) -> bool:
+    p = Path(path).expanduser()
+    return p.is_file() and (os.name == "nt" or os.access(p, os.X_OK))
+
+
+def _linux_desktop_candidates(dirs: list[Path] | None = None) -> list[str]:
+    """Linux 桌面入口（.desktop 的 Exec=）里登记的客户端路径。官方压缩包的 install.sh 与各发行版
+    打包（AUR、.deb 等）都会装桌面入口，安装目录各不相同，从这里读比猜目录可靠。
+    Flatpak 的 Exec 是 `flatpak run …`，不是可直接调用的 CLI 可执行文件，跳过。"""
+    if dirs is None:
+        data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+        dirs = [data_home / "applications", Path.home() / ".local" / "share" / "applications",
+                Path("/usr/local/share/applications"), Path("/usr/share/applications"),
+                Path("/var/lib/flatpak/exports/share/applications"),
+                data_home / "flatpak" / "exports" / "share" / "applications"]
+    out = []
+    for base in dirs:
+        if not base.is_dir():
+            continue
+        for entry in sorted(base.glob("*.desktop")):
+            try:
+                lines = entry.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                if not line.startswith("Exec="):
+                    continue
+                try:
+                    argv = shlex.split(line[5:].strip())
+                except ValueError:
+                    continue
+                argv = [a for a in argv if not a.startswith("%")]  # 去掉 %f/%U 等桌面入口占位符
+                while argv and ("=" in argv[0] and not argv[0].startswith("/")):
+                    argv.pop(0)  # 环境变量赋值前缀
+                if argv and Path(argv[0]).name == "env":
+                    argv.pop(0)
+                    while argv and "=" in argv[0] and not argv[0].startswith("/"):
+                        argv.pop(0)
+                if not argv:
+                    continue
+                exe = str(Path(argv[0]).expanduser())
+                if "/" not in exe:
+                    exe = shutil.which(exe) or exe
+                name = Path(exe).name.lower()
+                if name in CLI_NAMES or "lceda" in name or "easyeda" in name:
+                    if exe not in out:
+                        out.append(exe)
+                break
+    return out
+
+
+def _linux_candidates() -> list[str]:
+    """Linux 常见安装位置：发行版包（/usr/bin、/usr/lib）、官方压缩包 install.sh（/opt、/opt/apps）、
+    用户目录手动解压（~/.local/opt、~/opt）。PATH 与桌面入口在 locate_executable 里先查。"""
+    out = _linux_desktop_candidates()
+    home = Path.home()
+    for name in CLI_NAMES:
+        out += [f"/usr/bin/{name}", f"/usr/local/bin/{name}", str(home / ".local" / "bin" / name)]
+        for root in (Path("/opt"), Path("/opt/apps"), Path("/usr/lib"), Path("/usr/local/lib"),
+                     home / ".local" / "opt", home / "opt", home / ".local" / "share", home):
+            out.append(str(root / name / name))
+    return out
+
+
+def _parse_user_dirs(text: str, home: Path) -> Path | None:
+    """解析 Linux ~/.config/user-dirs.dirs 里的 XDG_DOCUMENTS_DIR（中文系统常是 $HOME/文档）。"""
+    m = re.search(r'^XDG_DOCUMENTS_DIR\s*=\s*"?([^"\n]+)"?\s*$', text, re.M)
+    if not m:
+        return None
+    value = m[1].strip().replace("$HOME", str(home))
+    return Path(value).expanduser() if value else None
+
+
+def _documents_dirs() -> list[Path]:
+    """「文档」目录的候选（按优先顺序，去重）。Windows 从注册表 User Shell Folders 读取
+    （兼容 OneDrive 重定向）；Linux 读 XDG user-dirs（中文系统常为 ~/文档），再退到
+    ~/Documents 与 ~/文档；macOS 为 ~/Documents。"""
+    out: list[Path] = []
     if os.name == "nt":
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
-                return Path(os.path.expandvars(winreg.QueryValueEx(k, "Personal")[0]))
+                out.append(Path(os.path.expandvars(winreg.QueryValueEx(k, "Personal")[0])))
         except (ImportError, OSError):
             pass
-    return Path.home() / "Documents"
+    elif sys.platform.startswith("linux"):
+        if os.environ.get("XDG_DOCUMENTS_DIR"):
+            out.append(Path(os.environ["XDG_DOCUMENTS_DIR"]).expanduser())
+        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        try:
+            xdg = _parse_user_dirs((config_home / "user-dirs.dirs").read_text(encoding="utf-8", errors="replace"), Path.home())
+        except OSError:
+            xdg = None
+        if xdg:
+            out.append(xdg)
+        out += [Path.home() / "Documents", Path.home() / "文档"]
+    if not out:
+        out.append(Path.home() / "Documents")
+    seen, uniq = set(), []
+    for d in out:
+        if str(d) not in seen:
+            seen.add(str(d)); uniq.append(d)
+    return uniq
+
+
+def _documents_dir() -> Path:
+    dirs = _documents_dirs()
+    return next((d for d in dirs if d.exists()), dirs[0])
+
+
+def _config_files() -> list[Path]:
+    """客户端 config.json 的候选位置：「文档/LCEDA-Pro」（国际版 EasyEDA-Pro）下，
+    Linux 另加 ~/.config 下的同名目录作兜底。只返回路径，不保证存在。"""
+    out = [d / name / "config.json" for d in _documents_dirs() for name in ("LCEDA-Pro", "EasyEDA-Pro")]
+    if sys.platform.startswith("linux"):
+        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        out += [config_home / name / "config.json" for name in ("LCEDA-Pro", "EasyEDA-Pro", "lceda-pro", "easyeda-pro")]
+    return out
 
 
 def locate_executable(explicit: str | None = None) -> str:
-    """查找顺序：参数 → 环境变量 EASYBOARD_CLI → PATH → 系统默认安装位置。"""
+    """查找顺序：参数 → 环境变量 EASYBOARD_CLI → PATH → 系统默认安装位置
+    （macOS App 包 / Windows Program Files 与注册表 / Linux 桌面入口与常见安装目录）。
+    只接受存在且可执行的文件：官方压缩包手动解压后常忘记 chmod +x，跳过它继续找。"""
     candidates = [c for c in (explicit, os.environ.get("EASYBOARD_CLI")) if c]
     candidates += [p for p in (shutil.which(n) for n in CLI_NAMES) if p]
     if sys.platform == "darwin":
         candidates += _mac_candidates()
     elif os.name == "nt":
         candidates += _windows_candidates()
+    elif sys.platform.startswith("linux"):
+        candidates += _linux_candidates()
     for c in candidates:
-        if Path(c).exists():
-            return c
-    raise EdaError("CLI_NOT_FOUND", "未找到嘉立创 EDA 专业版客户端（需 v4.1.70 以上），可用 --cli 或 EASYBOARD_CLI 指定可执行文件")
+        if _is_executable(c):
+            return str(Path(c).expanduser())
+    hint = ("Linux 上确认已安装专业版客户端且 `command -v lceda-pro` 有输出（发行版包、AUR lceda-pro-bin，"
+            "或官方压缩包按其 install.sh 安装）；手动解压的先 chmod +x。" if sys.platform.startswith("linux") else "")
+    raise EdaError("CLI_NOT_FOUND", "未找到嘉立创 EDA 专业版客户端（需 v4.1.70 以上），可用 --cli 或 EASYBOARD_CLI 指定可执行文件。" + hint)
 
 
 SANDBOX_ENV = ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED")
 
 
 def preflight() -> list[str]:
-    """启动编辑器 CLI 之前的环境检查。编辑器 CLI 启动时会先往「文稿/LCEDA-Pro/logs」写日志，
+    """启动编辑器 CLI 之前的环境检查。编辑器 CLI 启动时会先往客户端数据目录
+    （「文档/LCEDA-Pro/logs」，Linux 中文系统为「~/文档/LCEDA-Pro/logs」）写日志，
     写不进去时客户端会弹「文件权限不足」对话框，所以先在本进程里试写，不行就给出原因，不去启动它。返回问题列表（空表示正常）。"""
     problems = []
     sandbox = [k for k in SANDBOX_ENV if os.environ.get(k)]
     if sandbox:
-        problems.append(f"当前命令运行在 Agent 沙箱中（{', '.join(sandbox)}）：沙箱禁止写「文稿」目录、禁止连接编辑器。"
+        root = _documents_dir() / "LCEDA-Pro"
+        problems.append(f"当前命令运行在 Agent 沙箱中（{', '.join(sandbox)}）：沙箱禁止写客户端数据目录、禁止连接编辑器。"
                         "请让该命令在沙箱外运行（Codex：批准提升权限或使用 --sandbox danger-full-access，"
-                        "或在 config.toml 的 [sandbox_workspace_write] 加 writable_roots = [\"~/Documents/LCEDA-Pro\"] 与 network_access = true）")
-    for name in ("LCEDA-Pro", "EasyEDA-Pro"):
-        d = _documents_dir() / name
+                        f"或在 config.toml 的 [sandbox_workspace_write] 加 writable_roots = [\"{root}\"] 与 network_access = true）")
+    for cfg in _config_files():
+        d = cfg.parent
         if not d.exists():
             continue
         probe = d / ".easyboard-write-test"
@@ -124,9 +242,13 @@ def preflight() -> list[str]:
             probe.write_text("ok", encoding="utf-8")
             probe.unlink()
         except PermissionError as e:
-            hint = ("macOS 隐私保护阻止了访问「文稿」：系统设置 → 隐私与安全性 → 文件与文件夹（或完全磁盘访问权限），"
-                    "给运行 Agent 的应用（终端、VS Code、Codex、OpenCode 等）打开「文稿」权限后重启该应用"
-                    if sys.platform == "darwin" else "当前用户或安全软件（受控文件夹访问）不允许写该目录，请在安全设置中放行运行 Agent 的程序")
+            if sys.platform == "darwin":
+                hint = ("macOS 隐私保护阻止了访问「文稿」：系统设置 → 隐私与安全性 → 文件与文件夹（或完全磁盘访问权限），"
+                        "给运行 Agent 的应用（终端、VS Code、Codex、OpenCode 等）打开「文稿」权限后重启该应用")
+            elif sys.platform.startswith("linux"):
+                hint = "检查该目录的属主与权限（ls -ld），或确认运行 Agent 的用户与启动客户端的用户一致"
+            else:
+                hint = "当前用户或安全软件（受控文件夹访问）不允许写该目录，请在安全设置中放行运行 Agent 的程序"
             problems.append(f"无法写入 {d}（{e.strerror or e}）：{hint}")
         except OSError:
             pass
@@ -136,17 +258,17 @@ def preflight() -> list[str]:
 
 def default_project_root() -> Path | None:
     """半离线 / 离线模式下客户端允许写入的第一个工程目录（config.json 的 APP_PROJECT_DIR）。
-    可用环境变量 EASYBOARD_PROJECT_ROOT 指定。config.json 在「文档/LCEDA-Pro」（国际版 EasyEDA-Pro）下，macOS 与 Windows 相同。"""
+    可用环境变量 EASYBOARD_PROJECT_ROOT 指定。config.json 在「文档/LCEDA-Pro」（国际版 EasyEDA-Pro）下，
+    三个平台相同，Linux 的「文档」按 XDG user-dirs 解析（中文系统常为 ~/文档）。"""
     if os.environ.get("EASYBOARD_PROJECT_ROOT"):
-        return Path(os.environ["EASYBOARD_PROJECT_ROOT"])
-    for name in ("LCEDA-Pro", "EasyEDA-Pro"):
-        cfg = _documents_dir() / name / "config.json"
+        return Path(os.environ["EASYBOARD_PROJECT_ROOT"]).expanduser()
+    for cfg in _config_files():
         try:
             dirs = json.loads(cfg.read_text(encoding="utf-8")).get("APP_PROJECT_DIR") or []
         except (OSError, ValueError):
             continue
         if dirs:
-            return Path(dirs[0])
+            return Path(dirs[0]).expanduser()
     return None
 
 
@@ -165,10 +287,21 @@ class EdaCli:
             cls._checked = True
         return cls(locate_executable(explicit))
 
+    def _spawn(self, args: list[str], timeout_s: float):
+        try:
+            return subprocess.run([self.executable, *args], capture_output=True, text=True,
+                                  timeout=timeout_s, encoding="utf-8", errors="replace")
+        except PermissionError as e:
+            raise EdaError("CLI_NOT_EXECUTABLE", f"{self.executable} 不可执行（{e.strerror or e}）"
+                           + ("，手动解压安装的先 chmod +x" if sys.platform.startswith("linux") else "")) from e
+        except OSError as e:
+            hint = ("；Linux 上常见原因是缺运行库或没有图形会话（DISPLAY / WAYLAND_DISPLAY 未设置），"
+                    "先在终端直接运行该文件看报错" if sys.platform.startswith("linux") else "")
+            raise EdaError("CLI_LAUNCH_FAILED", f"无法启动 {self.executable}（{e.strerror or e}）{hint}") from e
+
     def run(self, args: list[str], timeout_s: float = 120) -> object:
         """执行一条 CLI 命令，返回响应的 value；ok 为 false 时抛出 EdaError。"""
-        proc = subprocess.run([self.executable, *args], capture_output=True, text=True,
-                              timeout=timeout_s, encoding="utf-8", errors="replace")
+        proc = self._spawn(args, timeout_s)
         line = next((ln for ln in proc.stdout.splitlines() if ln.strip().startswith("{")), None)
         if line is None:
             raise EdaError("NO_JSON", (proc.stdout + proc.stderr).strip()[:500] or f"exit {proc.returncode}")
@@ -179,8 +312,9 @@ class EdaCli:
         return resp.get("value")
 
     def version(self) -> str:
-        proc = subprocess.run([self.executable, "--help"], capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
-        return proc.stdout.splitlines()[0].strip() if proc.stdout else ""
+        proc = self._spawn(["--help"], 60)
+        lines = [ln.strip() for ln in (proc.stdout + "\n" + proc.stderr).splitlines() if ln.strip()]
+        return next((ln for ln in lines if re.search(r"\d+\.\d+\.\d+", ln)), lines[0] if lines else "")
 
     def doctor(self) -> dict:
         return self.run(["doctor"])

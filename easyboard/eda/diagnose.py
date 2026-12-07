@@ -2,9 +2,9 @@
 
 按顺序检查，每项给出 ✓ / ✗ 与处理方法；--fix 自动做安全的修复，--restart 才会停止并重启客户端：
   1 客户端：能否找到可执行文件、版本是否 ≥ 4.1.70
-  2 环境：是否在 Agent 沙箱中、能否写「文稿/LCEDA-Pro」（不能自动修复，给出设置方法）
+  2 环境：是否在 Agent 沙箱中、能否写客户端数据目录「文档/LCEDA-Pro」（不能自动修复，给出设置方法）
   3 进程与连接：客户端是否在运行、CLI 能否连上（--fix：没运行就启动并等待连上；--restart：卡住时先正常停止再启动）
-  4 窗口：在运行却没有可见窗口时（窗口都关了，但后台服务还在），点 Dock 图标常常没反应（--fix：新开一个窗口并确认）
+  4 窗口：在运行却没有可见窗口时（窗口都关了，但后台服务还在），点图标常常没反应（--fix：新开一个窗口并确认）
   5 工程目录与运行模式：工程目录可写；运行模式应为半离线（全离线用本地离线库，符号和封装可能出错；--fix 切到半离线）
 只做对用户无损的操作：不关闭、不中止任何会话；停止客户端只在明确给出 --restart 时进行，且先检查没有用户打开的窗口。
 """
@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from .cli import EdaCli, EdaError, default_project_root, locate_executable, preflight
+from .cli import CLI_NAMES, EdaCli, EdaError, _config_files, default_project_root, locate_executable, preflight
 
 MIN_VERSION = (4, 1, 70)
 
@@ -27,12 +27,35 @@ def _version_tuple(text: str) -> tuple:
     return tuple(int(x) for x in m.groups()) if m else ()
 
 
+def _running_linux(exe: str, proc_root: Path = Path("/proc")) -> bool:
+    """扫 /proc 看客户端进程（不依赖 pgrep，精简发行版可能没装 procps）。
+    只认 argv[0] 是客户端可执行文件本身的进程，排除本进程，避免 easyboard 自己
+    的命令行里带 --cli 路径时误报「在运行」。"""
+    names = {n.lower() for n in CLI_NAMES} | {Path(exe).name.lower()}
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return False
+    for entry in entries:
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            argv = [a for a in (entry / "cmdline").read_bytes().split(b"\0") if a]
+        except OSError:
+            continue
+        if argv and Path(argv[0].decode("utf-8", "replace")).name.lower() in names:
+            return True
+    return False
+
+
 def _running(exe: str) -> bool:
     try:
         if os.name == "nt":
             out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {Path(exe).name}"], capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", timeout=20).stdout
             return Path(exe).name.lower() in out.lower()
+        if sys.platform.startswith("linux"):
+            return _running_linux(exe)
         out = subprocess.run(["pgrep", "-f", exe], capture_output=True, text=True, timeout=20).stdout
         return bool(out.strip())
     except (OSError, subprocess.SubprocessError):
@@ -46,8 +69,9 @@ def _launch(exe: str) -> None:
     elif os.name == "nt":
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         subprocess.Popen([exe], creationflags=flags, close_fds=True)
-    else:
-        subprocess.Popen([exe], start_new_session=True)
+    else:  # Linux：脱离终端启动，输出丢弃，避免客户端日志刷满 Agent 的输出
+        subprocess.Popen([exe], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _connected(cli: EdaCli) -> bool:
@@ -95,7 +119,7 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
         for p in problems:
             put(False, f"环境：{p}")
         return lines, False
-    put(True, "环境：不在沙箱中，「文稿/LCEDA-Pro」可写")
+    put(True, "环境：不在沙箱中，客户端数据目录可写")
 
     # 3 进程与连接
     running = _running(exe)
@@ -106,7 +130,10 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
         if fix:
             _launch(exe)
             connected = _wait(lambda: _connected(cli), 90)
-            put(connected, "连接：客户端没有运行，已启动" + ("并连上" if connected else "，但 90 秒内没有连上，请看客户端是否弹出提示（登录、更新、权限）"))
+            no_display = sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+            put(connected, "连接：客户端没有运行，已启动" + ("并连上" if connected else
+                "，但 90 秒内没有连上" + ("（当前没有图形会话 DISPLAY / WAYLAND_DISPLAY，客户端起不来；请在桌面会话里运行）"
+                if no_display else "，请看客户端是否弹出提示（登录、更新、权限）")))
         else:
             put(False, "连接：客户端没有运行。运行 easyboard doctor --fix 自动启动")
     else:
@@ -117,7 +144,7 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
         elif restart:
             users = [s for s in _sessions(cli) if s.get("origin") == "user" and s.get("status") == "alive"]
             if users:
-                put(False, f"连接：客户端无响应，但有 {len(users)} 个用户打开的窗口，未重启；请保存后手动退出客户端（Cmd+Q / 关闭全部窗口）再运行 --fix")
+                put(False, f"连接：客户端无响应，但有 {len(users)} 个用户打开的窗口，未重启；请保存后手动退出客户端（关闭全部窗口）再运行 --fix")
             else:
                 try:
                     cli.run(["stop"], timeout_s=60)
@@ -144,7 +171,7 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
         got = _wait(lambda: bool(visible()), 20)
         put(got, "窗口：客户端在后台运行但没有窗口，已新开一个窗口" + ("" if got else "，但没有出现，请手动退出客户端后重新打开"))
     else:
-        put(False, "窗口：客户端在后台运行但没有可见窗口（点 Dock 图标可能没反应）。运行 easyboard doctor --fix 或 easyboard window 新开窗口")
+        put(False, "窗口：客户端在后台运行但没有可见窗口（点图标可能没反应）。运行 easyboard doctor --fix 或 easyboard window 新开窗口")
 
     # 5 工程目录与运行模式
     root = default_project_root()
@@ -160,9 +187,7 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
 def configured_mode() -> tuple[str | None, int | None]:
     """config.json 里设置的运行模式（type）与启动联网超时（connectTimeout，毫秒）。"""
     import json as _json
-    from .cli import _documents_dir
-    for name in ("LCEDA-Pro", "EasyEDA-Pro"):
-        cfg = _documents_dir() / name / "config.json"
+    for cfg in _config_files():
         try:
             d = _json.loads(cfg.read_text(encoding="utf-8"))
             return str(d.get("type") or "").upper() or None, d.get("connectTimeout")

@@ -1,7 +1,7 @@
 """读数据手册（Agent 自带）：按立创编号下载手册 PDF，在本地解析出引脚表（编号、名称、类型、功能），
 与编辑器符号、规格的 pinNames 比对。只在本地解析，不上传任何云端服务。
 
-手册地址取自立创商品页的 pdfUrl；下载后缓存在用户缓存目录（macOS / Linux：~/.cache/easyboard/datasheets，
+手册地址取自立创商品页的 pdfUrl；下载后缓存在用户缓存目录（macOS / Linux：~/.cache/easyboard/datasheets，Linux 尊重 XDG_CACHE_HOME；
 Windows：%LOCALAPPDATA%\\easyboard\\datasheets），解析结果另存为 <编号>.pins.json。
 
 引脚表识别（启发式，结果附「与符号一致率」供判断可信度）：
@@ -26,7 +26,12 @@ MAX_PAGES = 80
 
 
 def cache_dir() -> Path:
-    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) if os.name == "nt" else Path.home() / ".cache"
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    elif sys.platform.startswith("linux") and os.environ.get("XDG_CACHE_HOME"):
+        base = Path(os.environ["XDG_CACHE_HOME"]).expanduser()
+    else:
+        base = Path.home() / ".cache"
     d = base / "easyboard" / "datasheets"
     d.mkdir(parents=True, exist_ok=True)
     return d

@@ -9,6 +9,7 @@ description = "EasyBoard：硬件全流程 Agent——在嘉立创 EDA 专业版
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
+classifiers = ["Operating System :: MacOS", "Operating System :: Microsoft :: Windows", "Operating System :: POSIX :: Linux"]
 dependencies = ["pdfplumber>=0.11"]   # 读数据手册（本地解析，不上传）是 Agent 自带功能
 
 [project.optional-dependencies]

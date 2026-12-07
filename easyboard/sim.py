@@ -12,7 +12,7 @@
   来源连接器：按电源网络电压的电压源，串 0.1 Ω（线缆与接触电阻）
   LED 支路的驱动引脚（经电阻接到 LED 的芯片引脚）按「点亮」建模：LED 阳极接电源时引脚输出低，否则输出高，内阻 25 Ω
 主地为 0 节点。只做直流工作点（电源侧核对）；信号与时序不在此范围。
-ngspice 查找顺序：环境变量 EASYBOARD_NGSPICE → ngspice_con（Windows 控制台版）→ ngspice → Windows 默认安装目录。
+ngspice 查找顺序：环境变量 EASYBOARD_NGSPICE → PATH（Windows 优先 ngspice_con 控制台版）→ Windows 默认安装目录。
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from .design.pcb_place import CONNECTOR_PREFIX
@@ -34,18 +35,29 @@ DRIVE_R = 25.0
 SOURCE_R = 0.1
 
 
+def ngspice_hint() -> str:
+    if sys.platform.startswith("linux"):
+        return ("没有找到 ngspice：用发行版包管理器安装（Arch/CachyOS：sudo pacman -S ngspice；"
+                "Debian/Ubuntu：sudo apt install ngspice；Fedora：sudo dnf install ngspice），"
+                "或设置环境变量 EASYBOARD_NGSPICE 指向 ngspice 可执行文件")
+    if sys.platform == "darwin":
+        return "没有找到 ngspice：macOS 运行 brew install ngspice，或设置环境变量 EASYBOARD_NGSPICE"
+    return "没有找到 ngspice：Windows 安装 ngspice 后设置环境变量 EASYBOARD_NGSPICE 指向 ngspice_con.exe"
+
+
 def find_ngspice() -> str | None:
     env = os.environ.get("EASYBOARD_NGSPICE")
-    if env and Path(env).exists():
-        return env
-    for name in ("ngspice_con", "ngspice"):
+    if env and Path(env).expanduser().is_file():
+        return str(Path(env).expanduser())
+    for name in (("ngspice_con", "ngspice") if os.name == "nt" else ("ngspice", "ngspice_con")):
         p = shutil.which(name)
         if p:
             return p
-    for p in (r"C:\Spice64\bin\ngspice_con.exe", r"C:\Program Files\Spice64\bin\ngspice_con.exe",
-              r"C:\Program Files\ngspice\bin\ngspice_con.exe"):
-        if Path(p).exists():
-            return p
+    if os.name == "nt":
+        for p in (r"C:\Spice64\bin\ngspice_con.exe", r"C:\Program Files\Spice64\bin\ngspice_con.exe",
+                  r"C:\Program Files\ngspice\bin\ngspice_con.exe"):
+            if Path(p).exists():
+                return p
     return None
 
 
@@ -175,7 +187,7 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
 def run_ngspice(cir: Path, exe: str | None = None, timeout: int = 60) -> dict:
     exe = exe or find_ngspice()
     if not exe:
-        return {"ok": False, "error": "没有找到 ngspice：macOS 用 brew install ngspice；Windows 安装 ngspice 后设置 EASYBOARD_NGSPICE 指向 ngspice_con.exe"}
+        return {"ok": False, "error": ngspice_hint()}
     r = subprocess.run([exe, "-b", str(cir)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     vals = {}
     for line in (r.stdout or "").splitlines():
