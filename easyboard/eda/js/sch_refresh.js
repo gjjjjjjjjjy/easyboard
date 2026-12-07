@@ -1,49 +1,81 @@
-// 原位修改原理图：删除本页之前生成的导线、电源 / 地符号、分区框与文字；按新位置更新已有器件（保留器件对象与唯一 ID，
-// PCB 关联不变）；规格中有而页面上没有的器件新增；页面上有而规格中没有的器件保留不动，只报告。
-// 器件引用已丢失的对象（编辑器报 MISSDEVICE）删除后按库重新放置（action: readded），PCB 需重新导入。
-// args: { projectId, schematicName, pageName, pageUuid, parts: [{ ref, x, y, rotation, libraryUuid, name }] }
+// 原位修改原理图（多页）：按 design/sch_pages.py 算好的动作执行，本脚本不做决定。
+// 1 图页：改名（rename）或新建（create）；不删除任何图页。改名接口不生效时沿用图页实际名（nameOf 返回对应关系）。
+// 2 逐个已有图页（画布接口）：clear 时删除旧的导线、矩形、文字、电源 / 地符号；删除 delete 中的器件（换页、引用丢失、重复）；
+//   move 中的器件就地移动（保留器件对象与唯一 ID，PCB 关联不变；实测数据接口 update 会清空器件引用，所以用画布接口）；保存后关闭标签
+//   （留着的画布副本之后被保存会覆盖数据接口写入的内容，实测会丢失整页导线与符号）。
+// 3 数据接口：add 中的器件放到规划图页（added 新增 / repaged 换页 / readded 重放）。
+// args: { projectId, schematicUuid, schematicName, pages: [{ name, uuid, action, from? }],
+//         perPage: { [uuid]: { name, clear, move: [{ ref, id, x, y, rotation }], delete: [{ ref, id, reason }] } },
+//         add: [{ ref, pageName, x, y, rotation, libraryUuid, name, action }] }
 const a = __CLI__.args;
 const st = (o, k) => (typeof o['getState_' + k] === 'function' ? o['getState_' + k]() : undefined);
-const tab = await eda.dmt_EditorControl.openDocument(a.pageUuid);
-if (tab) { try { await eda.dmt_EditorControl.activateDocument(tab); } catch (e) { /* 激活失败时仍按 UUID 等待 */ } } // 懒加载标签页须激活后才加载
-await eda.dmt_EditorControl.waitForDocumentReady(tab || a.pageUuid, 60000);
+const listPages = async () => ((await eda.dmt_Schematic.getAllSchematicsInfo()).find((s) => s.uuid === a.schematicUuid) || {}).page || [];
+const pageLog = [];
+const uuidOf = {};
+const nameOf = {};   // 规划图页名 → 图页实际名（本版本编辑器在 CLI 会话中改名接口返回 false，改名失败时沿用实际名）
+const tryRename = async (uuid, name) => {
+  let ok = false;
+  try { ok = !!(await eda.dmt_Schematic.modifySchematicPageName(uuid, name)); } catch (e) { ok = false; }
+  await eda.dmt_Project.waitForReady(a.projectId, 60000);
+  const info = await eda.dmt_Schematic.getSchematicPageInfo(uuid);
+  return { ok: ok && !!info && info.name === name, actual: (info && info.name) || name };
+};
+for (const p of a.pages) {
+  if (p.action === 'create') {
+    const before = new Set((await listPages()).map((x) => x.uuid));
+    await eda.dmt_Schematic.createSchematicPage(a.schematicUuid);
+    await eda.dmt_Project.waitForReady(a.projectId, 60000);
+    const fresh = (await listPages()).find((x) => !before.has(x.uuid));
+    if (!fresh) { pageLog.push({ name: p.name, action: 'create', ok: false }); continue; }
+    const rn = await tryRename(fresh.uuid, p.name);
+    uuidOf[p.name] = fresh.uuid; nameOf[p.name] = rn.actual;
+    pageLog.push({ name: p.name, action: 'create', ok: true, renamed: rn.ok, actual: rn.actual, uuid: fresh.uuid });
+  } else {
+    let actual = p.from || p.name;
+    if (p.action === 'rename') {
+      const rn = await tryRename(p.uuid, p.name);
+      actual = rn.actual;
+      pageLog.push({ name: p.name, action: 'rename', from: p.from, ok: true, renamed: rn.ok, actual, uuid: p.uuid });
+    }
+    uuidOf[p.name] = p.uuid; nameOf[p.name] = actual;
+  }
+}
+await eda.dmt_Project.waitForReady(a.projectId, 60000);
 const removed = {};
-const del = async (cls, name, ids) => { if (ids.length) await cls.delete(ids); removed[name] = ids.length; };
-await del(eda.sch_PrimitiveWire, 'wires', await eda.sch_PrimitiveWire.getAllPrimitiveId());
-await del(eda.sch_PrimitiveRectangle, 'rectangles', await eda.sch_PrimitiveRectangle.getAllPrimitiveId());
-await del(eda.sch_PrimitiveText, 'texts', await eda.sch_PrimitiveText.getAllPrimitiveId());
-const comps = await eda.sch_PrimitiveComponent.getAll();
-await del(eda.sch_PrimitiveComponent, 'netflags', comps.filter((c) => st(c, 'ComponentType') === 'netflag').map((c) => st(c, 'PrimitiveId')));
-const parts = {};
-const broken = [];  // 器件引用丢失（器件 / 封装 UUID 为空）的对象：删除后按库重新放置，否则 DRC 报 MISSDEVICE / MISSFOOTPRINT
-for (const c of comps) {
-  if (st(c, 'ComponentType') !== 'part') continue;
-  const ref = st(c, 'Component') || {};
-  if (!ref.uuid) broken.push({ d: st(c, 'Designator'), id: st(c, 'PrimitiveId') });
-  else parts[st(c, 'Designator')] = st(c, 'PrimitiveId');
-}
-if (broken.length) await del(eda.sch_PrimitiveComponent, 'brokenParts', broken.filter((b) => a.parts.some((p) => p.ref === b.d)).map((b) => b.id));
-const id = { projectId: a.projectId, schematicName: a.schematicName, pageName: a.pageName };
 const placed = [];
-// 第一阶段（画布接口）：移动已有器件，保存，关闭本图页标签
-for (const p of a.parts.filter((q) => parts[q.ref])) {
-  // 用画布接口移动：实测数据接口 update 在部分图页上会清空器件引用（编辑器随后报 MISSDEVICE / MISSFOOTPRINT）
-  let ok = false; let err = null;
-  try { ok = !!(await eda.sch_PrimitiveComponent.modify(parts[p.ref], { x: p.x, y: p.y, rotation: p.rotation || 0 })); } catch (e) { err = String((e && e.message) || e); }
-  placed.push(ok ? { ref: p.ref, primitiveId: parts[p.ref], action: 'moved' } : { ref: p.ref, error: err || 'modify failed', action: 'move' });
+const lost = [];
+let allClosed = true;
+for (const [uuid, act] of Object.entries(a.perPage)) {
+  const tab = await eda.dmt_EditorControl.openDocument(uuid);
+  if (tab) { try { await eda.dmt_EditorControl.activateDocument(tab); } catch (e) { /* 激活失败时仍按 UUID 等待 */ } }
+  await eda.dmt_EditorControl.waitForDocumentReady(tab || uuid, 60000);
+  const r = (removed[act.name] = {});
+  const del = async (cls, name, ids) => { if (ids.length) await cls.delete(ids); r[name] = ids.length; };
+  if (act.clear) {
+    await del(eda.sch_PrimitiveWire, 'wires', await eda.sch_PrimitiveWire.getAllPrimitiveId());
+    await del(eda.sch_PrimitiveRectangle, 'rectangles', await eda.sch_PrimitiveRectangle.getAllPrimitiveId());
+    await del(eda.sch_PrimitiveText, 'texts', await eda.sch_PrimitiveText.getAllPrimitiveId());
+    const comps = await eda.sch_PrimitiveComponent.getAll();
+    await del(eda.sch_PrimitiveComponent, 'netflags', comps.filter((c) => st(c, 'ComponentType') === 'netflag').map((c) => st(c, 'PrimitiveId')));
+  }
+  await del(eda.sch_PrimitiveComponent, 'parts', act.delete.map((d) => d.id));
+  for (const m of act.move) {
+    let ok = false; let err = null;
+    try { ok = !!(await eda.sch_PrimitiveComponent.modify(m.id, { x: m.x, y: m.y, rotation: m.rotation || 0 })); } catch (e) { err = String((e && e.message) || e); }
+    placed.push(ok ? { ref: m.ref, primitiveId: m.id, pageName: act.name, action: 'moved' } : { ref: m.ref, error: err || 'modify failed', action: 'move' });
+  }
+  await eda.sch_Document.save();
+  // 回读核对（画布接口，须在关闭前）：移动过的器件都还有器件引用
+  for (const c of await eda.sch_PrimitiveComponent.getAll()) {
+    if (st(c, 'ComponentType') === 'part' && !(st(c, 'Component') || {}).uuid) lost.push(st(c, 'Designator'));
+  }
+  if (tab) { try { allClosed = !!(await eda.dmt_EditorControl.closeDocument(tab)) && allClosed; } catch (e) { allClosed = false; } }
 }
-const extra = Object.keys(parts).filter((d) => !a.parts.some((p) => p.ref === d));
-const saved = await eda.sch_Document.save();
-// 回读核对（画布接口，须在关闭前）：移动过的器件都还有器件引用
-const lost = (await eda.sch_PrimitiveComponent.getAll()).filter((c) => st(c, 'ComponentType') === 'part' && !(st(c, 'Component') || {}).uuid).map((c) => st(c, 'Designator'));
-// 关闭标签，避免之后打开着的旧画布副本被保存而覆盖数据接口写入的内容（实测会丢失整页导线与符号）
-let closed = false;
-if (tab) { try { closed = !!(await eda.dmt_EditorControl.closeDocument(tab)); } catch (e) { closed = false; } }
-// 第二阶段（数据接口）：新增或重放器件
-for (const p of a.parts.filter((q) => !parts[q.ref])) {
-  const r = await eda.sch_SourcePrimitiveComponent.add({ ...id, libraryUuid: p.libraryUuid, name: p.name, x: p.x, y: p.y, designator: p.ref, rotation: p.rotation || 0 });
-  const again = broken.some((b) => b.d === p.ref);
-  placed.push(r.ok ? { ref: p.ref, primitiveId: r.value.primitiveId, action: again ? 'readded' : 'added' } : { ref: p.ref, error: r.error, action: 'add' });
+for (const p of a.add) {
+  const r = await eda.sch_SourcePrimitiveComponent.add({ projectId: a.projectId, schematicName: a.schematicName, pageName: nameOf[p.pageName] || p.pageName,
+    libraryUuid: p.libraryUuid, name: p.name, x: p.x, y: p.y, designator: p.ref, rotation: p.rotation || 0 });
+  placed.push(r.ok ? { ref: p.ref, primitiveId: r.value.primitiveId, pageName: nameOf[p.pageName] || p.pageName, action: p.action } : { ref: p.ref, error: r.error, action: p.action });
 }
 const persisted = await eda.sch_SourceDocument.waitForPersistReady({ projectId: a.projectId, timeoutMs: 60000 });
-return { removed, placed, keptNotInSpec: extra, saved, closed, persisted, lostDevice: lost };
+const pages = (await listPages()).map((x) => ({ name: x.name, uuid: x.uuid }));
+return { pageLog, pages, uuidOf, nameOf, removed, placed, lostDevice: lost, closed: allClosed, persisted };

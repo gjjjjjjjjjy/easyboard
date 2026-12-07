@@ -3,6 +3,7 @@
 // args: { pourNet（主地，不参与布线）, createGround, pours: [{net, layer, rect:[x0,y0,x1,y1], priority, role}],
 //         vias: [{x,y,fromX,fromY}], holeMil, diameterMil, trackMil,
 //         tracks: [{net, layer, width, points: [[x,y],...]}]：固定脚本规划的直连走线（design/direct_route.py），先于自动布线创建，
+//         signalVias: [{net, x, y}]：R9 底层桥接过孔；teardrops: [{net, layer, poly: [[x,y],...]}]：泪滴填充，
 //         自动布线保留已有走线，只布剩余连接，
 //         clearSignal: 布线前删除非地网络的走线 / 圆弧 / 过孔（重新布线时用），
 //         engine: { kind: 'ultra', config } | { kind: 'regular', cornerStyle, ignoreNets },
@@ -13,6 +14,8 @@ const sleep = (ms) => new Promise((r) => eda.sys_Timer.setTimeoutTimer('easyboar
 const step = async (name, fn) => { const t0 = Date.now(); try { const v = await fn(); steps.push({ name, ok: true, ms: Date.now() - t0, value: v }); return v; } catch (e) { steps.push({ name, ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) }); } };
 const st = (o, k) => (typeof o['getState_' + k] === 'function' ? o['getState_' + k]() : undefined);
 const keep = new Set(a.pourNet ? [a.pourNet] : []);
+const tdIds = [];                      // 本次创建的泪滴填充 ID（验收闭环用）
+const teardropLoop = { created: 0, removedByDrc: 0 };
 const pourIds = [];
 
 if (a.clearSignal) {
@@ -22,6 +25,9 @@ if (a.clearSignal) {
       const ids = (await cls.getAll()).filter((p) => st(p, 'Net') && !keep.has(st(p, 'Net'))).map((p) => st(p, 'PrimitiveId'));
       if (ids.length) { await cls.delete(ids); n += ids.length; }
     }
+    // 上次生成的泪滴（顶 / 底层、带信号网络的实心填充）一并删除，否则重布后重复
+    const fills = ((await eda.pcb_PrimitiveFill.getAll()) || []).filter((p) => st(p, 'Net') && !keep.has(st(p, 'Net')) && [1, 2].includes(st(p, 'Layer')));
+    if (fills.length) { await eda.pcb_PrimitiveFill.delete(fills.map((p) => st(p, 'PrimitiveId'))); n += fills.length; }
     return n;
   });
 }
@@ -56,6 +62,28 @@ if ((a.tracks || []).length) {
         const [x0, y0] = t.points[i]; const [x1, y1] = t.points[i + 1];
         if (await eda.pcb_PrimitiveLine.create(t.net, t.layer || 1, x0, y0, x1, y1, t.width)) n += 1;
       }
+    }
+    return n;
+  });
+}
+if ((a.signalVias || []).length) {   // R9 连接器同网络引脚的底层桥接过孔（位置由固定脚本给出）
+  await step('signalVias', async () => {
+    let n = 0;
+    for (const v of a.signalVias) if (await eda.pcb_PrimitiveVia.create(v.net, v.x, v.y, a.holeMil, a.diameterMil)) n += 1;
+    return n;
+  });
+}
+if ((a.teardrops || []).length) {    // 泪滴：同网络实心铜填充（编辑器没有泪滴接口），焊盘入口与先细后粗的过渡处
+  await step('teardrops', async () => {
+    let n = 0;
+    for (const t of a.teardrops) {
+      const flat = [];
+      t.poly.forEach(([x, y], i) => { if (i === 1) flat.push('L'); flat.push(x, y); });
+      flat.push(t.poly[0][0], t.poly[0][1]);
+      try {
+        const f = await eda.pcb_PrimitiveFill.create(t.layer || 1, eda.pcb_MathPolygon.createPolygon(flat), t.net, 0, 0, false);
+        if (f) { n += 1; tdIds.push(st(f, 'PrimitiveId')); }
+      } catch (e) { /* 单个泪滴失败不影响布线 */ }
     }
     return n;
   });
@@ -124,6 +152,28 @@ stats.arcs = (await eda.pcb_PrimitiveArc.getAll()).filter((x) => st(x, 'Net') &&
 stats.vias = (await eda.pcb_PrimitiveVia.getAll()).filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
 stats.orthoRatio = +(stats.orthoMil / Math.max(1, stats.orthoMil + stats.diagMil)).toFixed(3);
 
+// 泪滴验收闭环：DRC 里与某个泪滴有关的违规，删掉该泪滴（宁可不要泪滴，也不留违规），再做最终 DRC
+teardropLoop.created = tdIds.length;
+if (tdIds.length) {
+  await step('teardropDrcLoop', async () => {
+    // 反复：查 DRC → 删与泪滴有关的违规泪滴 → 重铺铜，直到没有与泪滴有关的违规（最多 3 轮）
+    let alive = tdIds.filter(Boolean);
+    for (let round = 0; round < 3 && alive.length; round++) {
+      const r = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
+      const bad = new Set();
+      for (const v of (r && r.violations) || []) {
+        const text = JSON.stringify(v);
+        for (const id of alive) if (text.includes(id)) bad.add(id);
+      }
+      if (!bad.size) break;
+      await eda.pcb_PrimitiveFill.delete([...bad]);
+      await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
+      teardropLoop.removedByDrc += bad.size;
+      alive = alive.filter((id) => !bad.has(id));
+    }
+    return teardropLoop.removedByDrc;
+  });
+}
 let drc;
 try { drc = await eda.pcb_Drc.check(true, false, true); } catch (err) { drc = { error: String((err && err.message) || err) }; }
 const saved = await eda.pcb_Document.save();
@@ -133,4 +183,4 @@ const routed = {
     net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') })),
   vias: (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') })),
 };
-return { steps, status, stats, fills, drc, saved, routed, powerByPour };
+return { steps, status, stats, fills, drc, saved, routed, powerByPour, teardropLoop };

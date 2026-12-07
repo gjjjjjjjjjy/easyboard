@@ -2,7 +2,7 @@
 
 不预置器件模型，全部从立创参数换算（取不到的参数在报告里写明假设）：
   电阻：Value（如 5.1kΩ）、Power(Watts)            → R；核对功耗 ≤ 额定的 50 %
-  电容：Value、Voltage Rating                        → C（直流开路）；核对额定电压 ≥ 工作电压 × 1.5
+  电容：Value                                        → C（直流开路）；耐压不在这里核对，见 design/derating.py（D01，不依赖 ngspice）
   发光二极管：Voltage - Forward(Vf) 范围、Forward Current → 二极管模型，取 Vf 中值在额定电流处拟合 IS（N = 2）；
              引脚 1 为阳极、2 为阴极（与立创 LED 符号一致）；核对点亮电流在 1 mA ~ 额定电流之间
   线性稳压器：Output Voltage、Voltage Dropout、Output Current → Vout = min(Vin − 压差, 额定输出)，输入电流 = 输出电流；
@@ -198,7 +198,7 @@ def run_ngspice(cir: Path, exe: str | None = None, timeout: int = 60) -> dict:
 
 
 def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
-    """核对：电源电压、稳压器余量 / 电流 / 功耗、LED 电流、电阻功耗、电容耐压、芯片供电范围。"""
+    """核对：电源电压、稳压器余量 / 电流 / 功耗、LED 电流、电阻功耗、芯片供电范围（电容耐压等器件降额见 design/derating.py）。"""
     out = []
     add = lambda ok, item, msg: out.append({"ok": ok, "item": item, "message": msg})
     m, nodes = model["meta"], model["nodes"]
@@ -232,11 +232,6 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
             continue
         pw = i * i * r_["r"]
         add(pw <= 0.5 * r_["pmax"], f"{r_['ref']} 功耗", f"{pw * 1000:.2f} mW（额定 {r_['pmax'] * 1000:g} mW，按 50 % 降额）")
-    for c in m.get("caps", []):
-        vs = [abs(v(n) or 0) for n in c["nets"] if not is_ground(n)]
-        if not vs or not c["vmax"] or max(vs) < 1e-3:  # 0 V：该网络未建模（如芯片内部稳压输出），不核对
-            continue
-        add(c["vmax"] >= 1.5 * max(vs), f"{c['ref']} 耐压", f"工作 {max(vs):.2f} V，额定 {c['vmax']:g} V（建议 ≥ 1.5 倍）")
     for ic in m.get("ics", []):
         rng = parse_values(ic.get("vrange"))
         got = v(ic["net"])

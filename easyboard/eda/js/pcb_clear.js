@@ -1,4 +1,5 @@
-// 原位重新排布前清理 PCB：删除走线、圆弧、过孔、覆铜和板框（这些都由程序生成），器件保留（对象与位号不变）。
+// 原位重新排布前清理 PCB：删除走线、圆弧、过孔、覆铜、泪滴（顶 / 底层带网络的实心填充）和板框（这些都由程序生成），器件保留（对象与位号不变）。
+// 泪滴不删会随每次重排累加，且带着上次网表的本地网络名（如 $1N1142），同一网络也报间距（2026-12-07 实测）。
 // args: { pcbUuid }
 const st = (o, k) => (typeof o['getState_' + k] === 'function' ? o['getState_' + k]() : undefined);
 const tab = await eda.dmt_EditorControl.openDocument(__CLI__.args.pcbUuid);
@@ -17,5 +18,6 @@ await del('pours', eda.pcb_PrimitivePour);
 await del('lines', eda.pcb_PrimitiveLine);
 await del('arcs', eda.pcb_PrimitiveArc);
 await del('vias', eda.pcb_PrimitiveVia);
+await del('teardrops', eda.pcb_PrimitiveFill, (p) => [1, 2].includes(st(p, 'Layer')) && !!st(p, 'Net'));
 await del('boardOutline', eda.pcb_PrimitivePolyline, (p) => st(p, 'Layer') === 11);
 return { removed, components: (await eda.pcb_PrimitiveComponent.getAll()).length };

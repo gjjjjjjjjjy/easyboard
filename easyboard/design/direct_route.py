@@ -14,18 +14,35 @@
      离板边 ≥ EDGE；不通过换下一种形状，全部不通过的连接留给布线引擎。
   R5 主地网络不布线（整板铺铜 + 过孔，见 ground.py）。线宽按网络线宽；短连接（≤ NECK_LEN）进入比线宽窄的焊盘时，
      整段收窄到焊盘宽度，但不低于信号线下限。
-  R6 只直连短连接：直线 ≤ MAX_STRAIGHT，夹角 ≤ MAX_ANGLED。先布全部直线，再布夹角，各自按长度从短到长；
+  R6 只直连短连接：直线 ≤ MAX_STRAIGHT，夹角 ≤ MAX_ANGLED（电源主干与电源入口不受夹角上限，见 R7）。先布全部直线，再布夹角，各自按长度从短到长；
      每个网络的连接取最小生成树，横竖对齐的焊盘对权重 × ALIGN_BONUS，使生成树优先选能走直线的连接。
-直连之后，剩余连接交给编辑器布线引擎（保留已有走线），按所选风格完成。
+  R7 电源入口：电源网络上一端是连接器引脚的连接（如 USB-C 的两组 VBUS 到输入电容 / 排针）与电源主干一样最先布，
+     夹角形状也按 MAX_STRAIGHT 尝试，能否直连由 R4 的间距检查决定，不因长度让给引擎。
+     原因（2026-12-07 实测，ch340-usb3v3）：VBUS 两条入口因超过 8 mm 交给引擎，引擎为了经底层连通两组 VBUS，
+     在 VBUS 焊盘里落过孔，离相邻 GND 焊盘 5.7 mil（规则 6 mil）；它还看不到封装里的定位孔，走线压进槽孔。
+     连接器附近空间紧、障碍多，正是引擎最容易硬塞出错的地方，所以入口由本脚本按规则布。
+     连接器一端先沿焊盘长边朝板内（背离连接器焊盘中心）出线，越过焊盘端头后再按 R2 / R3 连向对端；出线长度按
+     STUB_STEPS 依次尝试。直接从焊盘中心横竖出发会擦到相邻焊盘（USB-C 的 VBUS 与 GND 焊盘只隔约 8 mil）。
+  R8 形状与出线都连不上的电源主干 / 电源入口，用网格寻路（design/maze.py，A*，只走横竖与拐角处的短 45°）在同一套障碍物上找路，
+     复核通过才用；仍找不到才交给引擎，并在 left 里写明被什么挡住。终点可以是对方那一组已连通的同网络焊盘或走线（就近接入）；
+     出线先细后粗：起止焊盘附近（NECK_ZONE）按焊盘短边收窄（不低于信号线下限），离开引脚区恢复网络线宽。
+  R9 连接器上同网络、被其他引脚隔开的电源脚（USB-C 的两组 VBUS）：顶层被中间引脚的出线（CC、D±）隔断，不可能不交叉地连通，
+     所以各沿出线方向出一小段、在出线走廊里打过孔（离焊盘端头、地过孔、CC 线都留间距），底层一条直线（或倒角 L）连起来。
+     过孔由本脚本定位，不让引擎在焊盘里落孔（2026-12-07，ch340-usb3v3）。
+  R4 的障碍物包括封装里的槽孔 / 定位孔（design/slots.py 从封装源码读出并换算到板坐标），铜到槽孔 ≥ SLOT_CLEAR。
+顺序：先电源、后信号——电源网络的全部连接布完再布信号（用户要求，2026-12-07）。
+直连之后，剩余连接交给编辑器布线引擎（保留已有走线），按所选风格完成；脚本已把全部焊盘连通的网络不交给引擎（completeNets）。
 同样的焊盘坐标得到同样的走线，与调用它的模型无关。
 """
 from __future__ import annotations
 
 import math
+import re
+
+from .slots import SLOT_CLEAR, slot_box
 
 MM = 1 / 0.0254
-CLEAR = 8.0                 # 走线与其他网络铜皮的间距
-EDGE = 0.3 * MM             # 离板边
+from .clearance import EDGE_CLEAR as EDGE, SIGNAL_FLOOR as _FLOOR, TRACK_CLEAR as CLEAR   # 间距统一取自 clearance.py
 TOL = 0.5                   # 视为对齐的坐标差
 MAX_STRAIGHT = 20 * MM
 MAX_ANGLED = 8 * MM
@@ -35,7 +52,11 @@ DIAG_LIMIT = 1.0 * MM       # 斜段超过 1 mm 视为「长斜线」，不用
 ALIGN_BONUS = 0.7
 TRUNK_SAME_REF_MAX = 40.0    # 稳压器同网络两脚相连的线宽上限（约 1 A）
 SAME_REF_MAX = 3 * MM       # 同一器件两引脚之间只直连 3 mm 以内的（芯片角上的相邻电源脚）
-SIGNAL_FLOOR = 8.0
+SIGNAL_FLOOR = _FLOOR
+MAX_ENTRY = MAX_STRAIGHT        # 电源主干与电源入口的夹角形状长度上限（R7）
+NECK_MIN_DROP = 2.0          # 先细后粗：至少收窄这么多（mil）才分段
+STUB_STEPS = (0.0, 20.0, 40.0, 80.0, 120.0)   # 连接器出线越过焊盘端头之后再延伸的长度（mil），依次尝试
+CONNECTOR = re.compile(r"^(J|H|P|CN|CON|USB)\d", re.I)
 VIA_DIA = 0.6 * MM
 TRACK_GROUND = 0.3 * MM
 
@@ -141,8 +162,9 @@ def _length(pts: list) -> float:
 class Obstacles:
     def __init__(self, pads: dict, board_mil: tuple[float, float], ground_vias: list[dict], ground_net: str | None,
                  via_dia: float = VIA_DIA, ground_track: float = TRACK_GROUND, existing: list[dict] | None = None,
-                 existing_vias: list[dict] | None = None):
+                 existing_vias: list[dict] | None = None, slots: list[dict] | None = None):
         self.w, self.h = board_mil
+        self.slots = list(slots or [])
         self.pads = sorted((pad_box(p), p["net"]) for c in pads.values() for p in c["pads"])  # 排序：结果与读取顺序无关
         self.vias = [((v["x"], v["y"]), via_dia / 2, ground_net) for v in ground_vias]
         self.vias += [((v["x"], v["y"]), (v.get("d") or via_dia) / 2, v["net"]) for v in existing_vias or []]
@@ -167,6 +189,12 @@ class Obstacles:
             for c, d, hw2, n in self.tracks:
                 if n != net and seg_seg(a, b, c, d) < CLEAR + hw + hw2:
                     return f"靠近 {n} 走线"
+            for sh in self.slots:   # 槽孔 / 定位孔不属于任何网络，同网络也要避开
+                if sh["kind"] == "circle":
+                    if _pt_seg(sh["c"], a, b) < sh["r"] + SLOT_CLEAR + hw:
+                        return f"靠近 {sh.get('ref', '')} 槽孔"
+                elif seg_rect(a, b, slot_box(sh)) < SLOT_CLEAR + hw:
+                    return f"靠近 {sh.get('ref', '')} 槽孔"
         return None
 
     def add(self, net: str, pts: list, width: float) -> None:
@@ -174,7 +202,30 @@ class Obstacles:
             self.tracks.append((pts[i], pts[i + 1], width / 2, net))
 
 
-def _edges(pads: dict, net: str) -> list[dict]:
+def _escape(pads: dict, ref: str, p: dict) -> tuple | None:
+    """连接器焊盘的出线方向：沿焊盘长边、背离该连接器全部焊盘的中心（朝板内）。非连接器返回 None。
+    返回 (单位方向, 焊盘中心到端头的距离)。"""
+    if not CONNECTOR.match(ref):
+        return None
+    b = pad_box(p)
+    bw, bh = b[2] - b[0], b[3] - b[1]
+    qs = pads[ref]["pads"]
+    cx, cy = sum(q["x"] for q in qs) / len(qs), sum(q["y"] for q in qs) / len(qs)
+    if bw >= bh:
+        return ((1.0 if p["x"] >= cx else -1.0, 0.0), bw / 2)
+    return ((0.0, 1.0 if p["y"] >= cy else -1.0), bh / 2)
+
+
+def _with_stub(start: tuple, esc: tuple | None, width: float, extra: float) -> tuple | None:
+    """出线端点：焊盘中心沿出线方向越过端头，再留出间距与 extra。"""
+    if not esc:
+        return None
+    (ux, uy), half = esc
+    d = half + CLEAR + width / 2 + extra
+    return (round(start[0] + ux * d, 3), round(start[1] + uy * d, 3))
+
+
+def _edges(pads: dict, net: str, bridge: bool = False) -> list[dict]:
     """该网络的最小生成树（Kruskal），横竖对齐的焊盘对权重打折。结果与焊盘读取顺序无关。"""
     pts = sorted(((ref, p) for ref, c in pads.items() for p in c["pads"] if p["net"] == net),
                  key=lambda q: (q[0], q[1]["num"]))
@@ -183,6 +234,10 @@ def _edges(pads: dict, net: str) -> list[dict]:
         for j in range(i + 1, len(pts)):
             (ra, pa), (rb, pb) = pts[i], pts[j]
             d = math.hypot(pb["x"] - pa["x"], pb["y"] - pa["y"])
+            # 本脚本不布的边不进生成树：多焊盘器件（≥ 8）上相距超过 SAME_REF_MAX 的两脚（如 USB-C 的两组 VBUS）。
+            # 否则生成树靠这条边把网络连起来，它被过滤后网络缺一条连接，只能由引擎在焊盘旁硬补（2026-12-07，ch340-usb3v3）
+            if ra == rb and d > SAME_REF_MAX and len(pads[ra]["pads"]) >= 8 and not (bridge and CONNECTOR.match(ra)):
+                continue                                                  # bridge：连接器同网络电源脚留给 R9 底层桥接
             ba, bb = pad_box(pa), pad_box(pb)  # 对齐：中心线穿过对方焊盘铜皮
             aligned = (bb[0] <= pa["x"] <= bb[2] or ba[0] <= pb["x"] <= ba[2] or bb[1] <= pa["y"] <= bb[3] or ba[1] <= pb["y"] <= ba[3])
             cands.append((round(d * (ALIGN_BONUS if aligned else 1), 3), i, j, d))
@@ -202,44 +257,131 @@ def _edges(pads: dict, net: str) -> list[dict]:
         (ra, pa), (rb, pb) = pts[i], pts[j]
         out.append({"net": net, "from": f"{ra}.{pa['num']}", "to": f"{rb}.{pb['num']}", "a": (pa["x"], pa["y"]),
                     "b": (pb["x"], pb["y"]), "length": d, "padMin": min(min(pa["w"], pa["h"]), min(pb["w"], pb["h"])),
-                    "boxA": pad_box(pa), "boxB": pad_box(pb),
+                    "boxA": pad_box(pa), "boxB": pad_box(pb), "escA": _escape(pads, ra, pa), "escB": _escape(pads, rb, pb),
                     "sameRef": ra == rb})
     return out
+
+
+def _carries(width: float, prop: dict) -> bool:
+    """收窄后的线宽仍能承载网络电流（currentMa；没写电流时不限制）。"""
+    from .power import width_capacity_ma
+    cur = float(prop.get("currentMa") or 0)
+    return not cur or width_capacity_ma(width) >= cur
+
+
+def _bridge(e: dict, w: float, obs: "Obstacles", bot: "Obstacles", floor: float, props_of=lambda e: {}):
+    """R9：连接器上同网络、被其他引脚隔开的两个电源脚，各沿出线方向出一段、在出线走廊里打过孔，底层一条线把两个过孔连起来。
+    过孔位置 = 焊盘端头 + 间距 + 过孔半径（+ STUB_STEPS 依次加长）；顶层出线、过孔（顶 / 底两层）与底层走线都要过间距检查。
+    返回（[(顶层出线, 线宽) ×2]，底层点列，[过孔 ×2]）或 None。"""
+    if not (e["escA"] and e["escB"]):
+        return None
+    wt = w if w <= e["padMin"] else max(floor, e["padMin"])       # 出线先细后粗：焊盘比线窄时按焊盘宽出线
+    if wt < w and not _carries(wt, props_of(e)):
+        wt = w                                                      # 收窄后承载不了网络电流：不收窄
+    for extra in STUB_STEPS:
+        va = _with_stub(e["a"], e["escA"], VIA_DIA, extra)
+        vb = _with_stub(e["b"], e["escB"], VIA_DIA, extra)
+        stubs = [([e["a"], va], wt), ([e["b"], vb], wt)]
+        if any(obs.clear(e["net"], q, wq) is not None for q, wq in stubs):
+            continue
+        if any(obs.clear(e["net"], [v, v], VIA_DIA) is not None or bot.clear(e["net"], [v, v], VIA_DIA) is not None for v in (va, vb)):
+            continue
+        for name, pts in shapes(va, vb):
+            if _diag(pts) <= DIAG_LIMIT and bot.clear(e["net"], pts, w) is None:
+                return stubs, pts, [va, vb]
+    return None
+
+
+def _stub_candidates(e: dict, w: float, obs: "Obstacles") -> list:
+    """连接器出线 + R2 / R3 形状。哪一端是连接器就从哪一端出线（两端都是时各试一次），出线长度依次加长，取第一个可行长度里最好的。"""
+    for extra in STUB_STEPS:
+        found = []
+        for side in ("a", "b"):
+            esc = e["escA"] if side == "a" else e["escB"]
+            start, end = (e["a"], e["b"]) if side == "a" else (e["b"], e["a"])
+            stub = _with_stub(start, esc, w, extra)
+            if not stub:
+                continue
+            for k, (name, pts) in enumerate(shapes(stub, end)):
+                full = [start] + pts
+                if side == "b":
+                    full = full[::-1]
+                if _diag(full) <= DIAG_LIMIT and obs.clear(e["net"], full, w) is None:
+                    found.append((_bends(full), round(_length(full), 1), k, "出线 + " + name, full))
+        if found:
+            return found
+    return []
 
 
 def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dict], ground_net: str | None,
                 ground_vias: list[dict] | None = None, via_dia: float = VIA_DIA, ground_track: float = TRACK_GROUND,
                 existing: list[dict] | None = None, signal_floor: float = SIGNAL_FLOOR,
-                existing_vias: list[dict] | None = None, trunk: set | None = None) -> dict:
+                existing_vias: list[dict] | None = None, trunk: set | None = None, slots: list[dict] | None = None) -> dict:
     """pads：位号 → {pads: [{num, x, y, w, h, rot, net}]}（绝对坐标）；props：以 PCB 网络名为键的属性
     （netclass.pcb_net_props 的结果，含 widthMil）。
     返回 {tracks, left, stats}。tracks 每条含 net、layer、width、points、shape、from、to。"""
-    obs = Obstacles(pads, board_mil, ground_vias or [], ground_net, via_dia, ground_track, existing, existing_vias)
+    obs = Obstacles(pads, board_mil, ground_vias or [], ground_net, via_dia, ground_track, existing, existing_vias, slots)
     nets = sorted(n for n in props if n != ground_net)  # 其他地域（如 AGND）按信号布线，见 ground.py
     # 同一器件两引脚：3 mm 以内都可直连（芯片角上相邻的电源脚）；小器件（< 8 焊盘，如 SOT-223 的 VOUT 脚与散热片）
     # 能一条直线连上时也直连；多引脚芯片的引脚之间不从芯片本体下穿过
     small = {r for r, c in pads.items() if len(c["pads"]) < 8}
-    edges = [e for n in nets for e in _edges(pads, n)
-             if not e["sameRef"] or e["length"] <= SAME_REF_MAX or e["from"].split(".")[0] in small]
+    power_nets = {n for n in nets if props.get(n, {}).get("kind") == "power"}
+    edges = [e for n in nets for e in _edges(pads, n, bridge=n in power_nets)
+             if not e["sameRef"] or e["length"] <= SAME_REF_MAX or e["from"].split(".")[0] in small
+             or (e["net"] in power_nets and CONNECTOR.match(e["from"]))]
+    for e in edges:   # R9：连接器上同网络、被其他引脚隔开的电源脚（如 USB-C 的两组 VBUS）
+        e["bridge"] = e["sameRef"] and e["length"] > SAME_REF_MAX and bool(CONNECTOR.match(e["from"])) and e["net"] in power_nets
+    tht = {r: {"pads": [p for p in c["pads"] if p.get("tht")]} for r, c in pads.items()}
+    bot = Obstacles(tht, board_mil, [], ground_net, slots=slots)      # 底层：只有通孔焊盘、过孔、槽孔与底层走线
+    bot.vias = list(obs.vias)
+    bridge_vias: list[dict] = []
     # R0 电源侧优先：电源主干（来源 → 输入电容 → 稳压器 → 输出电容）的连接最先布，其次其余电源连接，最后信号
     trunk = {tuple(t) for t in (trunk or [])}
     for e in edges:
         a_, b_ = tuple(e["from"].split(".", 1)), tuple(e["to"].split(".", 1))
         e["trunk"] = a_ in trunk and b_ in trunk
-        e["rank"] = 0 if e["trunk"] else (1 if props.get(e["net"], {}).get("kind") == "power" else 2)
+        power = props.get(e["net"], {}).get("kind") == "power"
+        e["entry"] = power and bool(CONNECTOR.match(a_[0]) or CONNECTOR.match(b_[0])) and not e["sameRef"]
+        e["rank"] = 0 if (e["trunk"] or e["entry"] or e.get("bridge")) else (1 if power else 2)
     tracks, left = [], []
 
     def width_of(e: dict) -> float:
         w = float(props[e["net"]].get("widthMil") or signal_floor)
-        if e.get("trunk") and e["sameRef"]:  # 稳压器同网络的两脚（如 AMS1117 的 VOUT 脚与散热片）：按焊盘宽度连，不让它成为瓶颈
+        if e.get("trunk") and e["sameRef"] and not e.get("bridge"):  # 稳压器同网络的两脚（如 AMS1117 的 VOUT 脚与散热片）：按焊盘宽度连，不让它成为瓶颈
             return round(max(w, min(e["padMin"], TRUNK_SAME_REF_MAX)), 2)
         if e["length"] <= NECK_LEN and e["padMin"] < w:
             w = max(e["padMin"], min(w, signal_floor))
         return round(w, 2)
 
     done = set()
-    for phase in ("直线", "夹角"):
-        for e in sorted(edges, key=lambda e: (e["rank"], round(e["length"], 3), e["net"], e["from"], e["to"])):
+    conn_shape: dict[tuple, str] = {}
+    parent: dict[str, str] = {}
+    pad_of = {f"{r}.{p['num']}": p for r, c in pads.items() for p in c["pads"]}
+
+    def find(k: str) -> str:
+        parent.setdefault(k, k)
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    def union(a: str, b: str) -> None:
+        parent[find(a)] = find(b)
+
+    def group_targets(net: str, pid: str) -> list[dict]:
+        """pid 所在的已连通组：组内同网络焊盘与已布走线都可以作为寻路终点（R8）。"""
+        root = find(pid)
+        out = [{"box": pad_box(p)} for q, p in sorted(pad_of.items()) if p["net"] == net and find(q) == root]
+        for t in tracks:   # 只取顶层走线：与底层桥接线交叉并不连通
+            if t["net"] == net and t.get("layer", 1) == 1 and find(t["from"]) == root:
+                pts_ = t["points"]
+                out += [{"seg": (tuple(pts_[i]), tuple(pts_[i + 1]), t["width"] / 2)} for i in range(len(pts_) - 1)]
+        return out
+
+    # 先电源、后信号（用户要求）：电源网络的全部连接（直线、拐角、出线、绕行、桥接）布完，再布信号；每组内先直线、再夹角
+    groups = ([e for e in edges if e["rank"] <= 1], [e for e in edges if e["rank"] > 1])
+    for group, phase in ((g, ph) for g in groups for ph in ("直线", "夹角")):
+        for e in sorted(group, key=lambda e: (e["rank"], round(e["length"], 3), e["net"], e["from"], e["to"])):
             key = (e["from"], e["to"])
             if key in done:
                 continue
@@ -249,34 +391,88 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 cands = [c for c in cands if c[0] == "直线"]
                 if not cands or e["length"] > MAX_STRAIGHT:
                     continue
-            elif e["length"] > MAX_ANGLED or (e["sameRef"] and e["length"] > SAME_REF_MAX):
+            elif e["bridge"]:
+                got = _bridge(e, w, obs, bot, signal_floor, lambda x: props.get(x["net"], {}))
+                if got:
+                    stubs, bottom, vias = got
+                    for q, wq in stubs:
+                        obs.add(e["net"], q, wq)
+                        tracks.append({"net": e["net"], "layer": 1, "width": round(wq, 2), "shape": "底层桥接（出线）", "from": e["from"],
+                                       "to": e["to"], "lengthMil": round(_length(q), 1), "points": [list(pt) for pt in q],
+                                       "trunk": e["trunk"], "entry": True})
+                    bot.add(e["net"], bottom, w)
+                    tracks.append({"net": e["net"], "layer": 2, "width": round(w, 2), "shape": "底层桥接", "from": e["from"], "to": e["to"],
+                                   "lengthMil": round(_length(bottom), 1), "points": [list(pt) for pt in bottom], "trunk": e["trunk"], "entry": True})
+                    for v in vias:
+                        obs.vias.append((v, VIA_DIA / 2, e["net"]))
+                        bot.vias.append((v, VIA_DIA / 2, e["net"]))
+                        bridge_vias.append({"net": e["net"], "x": v[0], "y": v[1]})
+                    done.add(key)
+                    union(e["from"], e["to"])
+                    conn_shape[key] = "底层桥接"
+                continue
+            elif (e["length"] > (MAX_ENTRY if (e["trunk"] or e["entry"]) else MAX_ANGLED)
+                  or (e["sameRef"] and e["length"] > SAME_REF_MAX)):
                 continue
             ok = []
             for k, (name, pts) in enumerate(cands):
                 if _diag(pts) <= DIAG_LIMIT and obs.clear(e["net"], pts, w) is None:
                     ok.append((_bends(pts), round(_length(pts), 1), k, name, pts))
+            if not ok and phase == "夹角" and e["entry"]:   # R7：连接器一端先出线，再按形状连接
+                ok = _stub_candidates(e, w, obs)
+            if not ok and phase == "夹角" and (e["entry"] or e["trunk"]):   # R8：网格寻路（design/maze.py）
+                from .maze import route as maze_route
+                neck = max(signal_floor, min(w, e["padMin"]))      # 出线先细后粗：引脚附近按焊盘短边收窄
+                neck = neck if w - neck >= NECK_MIN_DROP else None   # 收窄不到 2 mil 不分段
+                neck = neck if neck and _carries(neck, props.get(e["net"], {})) else None   # 收窄后仍要承载网络电流
+                pieces = None
+                for src, dst, box_src, box_dst in ((e["a"], e["to"], e["boxA"], e["boxB"]), (e["b"], e["from"], e["boxB"], e["boxA"])):
+                    pieces = maze_route(obs, e["net"], src, None, box_dst, w, targets=group_targets(e["net"], dst),
+                                        neck=neck, neck_boxes=[box_src, box_dst])
+                    if pieces:
+                        break
+                if pieces:
+                    for q, wq in pieces:
+                        obs.add(e["net"], q, wq)
+                        tracks.append({"net": e["net"], "layer": 1, "width": round(wq, 2), "shape": "绕行" + ("（出线收窄）" if wq < w else ""),
+                                       "from": e["from"], "to": e["to"], "lengthMil": round(_length(q), 1),
+                                       "points": [list(pt) for pt in q], "trunk": e["trunk"], "entry": e["entry"]})
+                    done.add(key)
+                    union(e["from"], e["to"])
+                    conn_shape[key] = "绕行"
+                    continue
             if not ok:
                 continue
             *_, ln, _, name, pts = min(ok)
             obs.add(e["net"], pts, w)
             done.add(key)
+            union(e["from"], e["to"])
+            conn_shape[key] = name
             tracks.append({"net": e["net"], "layer": 1, "width": w, "shape": name, "from": e["from"], "to": e["to"],
-                           "lengthMil": ln, "points": [list(p) for p in pts], "trunk": e["trunk"]})
+                           "lengthMil": ln, "points": [list(p) for p in pts], "trunk": e["trunk"], "entry": e["entry"]})
     for e in edges:
         if (e["from"], e["to"]) not in done:
             first = shapes(e["a"], e["b"], e["boxA"], e["boxB"], width_of(e))[0]
-            reason = ("超出直连长度" if e["length"] > (MAX_STRAIGHT if first[0] == "直线" else MAX_ANGLED)
+            limit = MAX_STRAIGHT if first[0] == "直线" else (MAX_ENTRY if (e["trunk"] or e["entry"]) else MAX_ANGLED)
+            reason = ("超出直连长度" if e["length"] > limit
                       else obs.clear(e["net"], first[1], width_of(e)) or "各形状均有冲突或斜段过长")
             left.append({"net": e["net"], "from": e["from"], "to": e["to"], "lengthMm": round(e["length"] / MM, 2), "reason": reason,
-                         "trunk": e["trunk"]})
+                         "trunk": e["trunk"], "entry": e["entry"]})
+    # 脚本已把全部焊盘连通的网络：引擎跳过（route_plan 写入 skipNets），否则引擎可能按自己的连通判断再补一段线
+    complete = []
+    for n in nets:
+        pids = [q for q, p in pad_of.items() if p["net"] == n]
+        if len(pids) >= 2 and len({find(q) for q in pids}) == 1:
+            complete.append(n)
     by_shape: dict[str, int] = {}
-    for t in tracks:
-        by_shape[t["shape"]] = by_shape.get(t["shape"], 0) + 1
-    return {"tracks": tracks, "left": left,
-            "stats": {"connections": len(edges), "direct": len(tracks), "straight": by_shape.get("直线", 0),
-                      "angled": len(tracks) - by_shape.get("直线", 0), "byShape": by_shape, "toEngine": len(left)},
+    for sh in conn_shape.values():
+        by_shape[sh] = by_shape.get(sh, 0) + 1
+    return {"tracks": tracks, "left": left, "vias": bridge_vias, "completeNets": complete,
+            "stats": {"connections": len(edges), "direct": len(done), "straight": by_shape.get("直线", 0),
+                      "angled": len(done) - by_shape.get("直线", 0), "byShape": by_shape, "toEngine": len(left)},
             "rules": {"clearMil": CLEAR, "edgeMil": round(EDGE, 1), "maxStraightMm": MAX_STRAIGHT / MM, "diagLimitMm": DIAG_LIMIT / MM,
-                      "maxAngledMm": MAX_ANGLED / MM, "neckMm": NECK_LEN / MM}}
+                      "maxAngledMm": MAX_ANGLED / MM, "maxEntryMm": MAX_ENTRY / MM, "slotClearMil": SLOT_CLEAR,
+                      "slots": len(slots or []), "neckMm": NECK_LEN / MM}}
 
 
 def shift(plan: dict, dx: float, dy: float) -> dict:
@@ -319,3 +515,35 @@ def verify_kept(tracks: list[dict], lines: list[dict], tol: float = 0.6) -> dict
 def _pt_line(p, a, ux, uy) -> float:
     """点到过 a、方向 (ux, uy) 的直线的距离。"""
     return abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)
+
+
+GND_LINK_MAX = 2.0 * MM       # R10：贴片地焊盘到通孔地焊盘的中心距上限
+GND_LINK_W = 20.0             # R10：直连线宽上限（mil）
+
+
+def plan_ground_links(pads: dict, board_mil: tuple[float, float], ground: str, slots: list[dict] | None = None) -> tuple[list[dict], set[str]]:
+    """R10 地焊盘就近直连：贴片地焊盘离某个通孔地焊盘（连通上下两层，如 USB-C 的外壳脚）不超过 GND_LINK_MAX、
+    直线 / 45° / 倒角 L 能连且不碰其他网络时，直接用短线连上，这个贴片焊盘不再打地过孔（用户要求，2026-12-07：
+    「gnd 和 gnd 的焊盘可以直接连接就不需要再加过孔」）。返回（走线，已直连的贴片焊盘 ID）。"""
+    obs = Obstacles(pads, board_mil, [], ground, slots=slots)
+    tht = sorted(((r, p) for r, c in pads.items() for p in c["pads"] if p["net"] == ground and p.get("tht")), key=lambda t: (t[0], t[1]["num"]))
+    links, linked = [], set()
+    for ref, c in sorted(pads.items()):
+        for p in sorted(c["pads"], key=lambda q: q["num"]):
+            if p["net"] != ground or p.get("tht"):
+                continue
+            pid = f"{ref}.{p['num']}"
+            cands = sorted((math.dist((p["x"], p["y"]), (q["x"], q["y"])), r2, q["num"], q) for r2, q in tht)
+            for d, r2, _, q in cands:
+                if d > GND_LINK_MAX or pid in linked:
+                    break
+                w = max(SIGNAL_FLOOR, min(GND_LINK_W, p["w"], p["h"], q["w"], q["h"]))
+                for name, pts in shapes((p["x"], p["y"]), (q["x"], q["y"]), pad_box(p), pad_box(q), w):
+                    if _diag(pts) <= DIAG_LIMIT and obs.clear(ground, pts, w) is None:
+                        obs.add(ground, pts, w)
+                        linked.add(pid)
+                        links.append({"net": ground, "layer": 1, "width": round(w, 2), "shape": "地焊盘直连", "from": pid,
+                                      "to": f"{r2}.{q['num']}", "lengthMil": round(_length(pts), 1), "points": [list(t) for t in pts],
+                                      "trunk": False, "entry": False})
+                        break
+    return links, linked

@@ -1,0 +1,108 @@
+"""会话管理：只复用用户窗口；登记过、所属进程已不在的命令行会话（失败或被终止的运行留下的僵尸）自动关闭；
+进程还活着的报 PROJECT_BUSY；来源不明的不擅自关闭。"""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from easyboard.eda import cli as ecli
+
+PROJ = "/tmp/projects/demo/demo.eprj3"
+
+
+class FakeCli(ecli.EdaCli):
+    def __init__(self, sessions):
+        super().__init__("/bin/false")
+        self.list, self.closed = sessions, []
+
+    def sessions(self):
+        return self.list
+
+    def run(self, args, timeout_s=120):
+        if args[:2] == ["session", "close"]:
+            self.closed.append(args[3])
+            return {}
+        if args[:1] == ["open"]:
+            return {"sessionId": "new-1"}
+        raise AssertionError(args)
+
+
+def sess(sid, origin="cli", path=PROJ, status="alive", headless=True):
+    return {"sessionId": sid, "origin": origin, "path": path, "status": status, "headless": headless}
+
+
+class SessionTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(ecli, "_sessions_dir", lambda: Path(self.tmp.name))
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def register(self, sid, pid):
+        (Path(self.tmp.name) / f"{sid}.json").write_text(json.dumps({"pid": pid, "path": PROJ}), encoding="utf-8")
+
+    def test_reuses_user_window_only(self):
+        cli = FakeCli([sess("u1", origin="user", headless=False), sess("x", path="/tmp/other.eprj3")])
+        self.assertEqual(cli.claim(PROJ), "u1")
+        self.assertEqual(cli.closed, [])
+
+    def test_closes_zombie_left_by_dead_process(self):
+        self.register("z1", 999999)                              # 进程已不在
+        cli = FakeCli([sess("z1"), sess("old", status="closed")])
+        self.assertIsNone(cli.claim(PROJ))
+        self.assertEqual(cli.closed, ["z1"])
+        self.assertFalse((Path(self.tmp.name) / "z1.json").exists())
+
+    def test_live_run_is_busy_not_stolen(self):
+        self.register("r1", os.getpid())                         # 所属进程还活着
+        cli = FakeCli([sess("r1")])
+        with self.assertRaises(ecli.EdaError) as e:
+            cli.claim(PROJ)
+        self.assertEqual(e.exception.code, "PROJECT_BUSY")
+        self.assertEqual(cli.closed, [])
+
+    def test_unknown_cli_session_not_closed(self):
+        cli = FakeCli([sess("q1")])
+        with self.assertRaises(ecli.EdaError) as e:
+            cli.claim(PROJ)
+        self.assertIn("来源不明", str(e.exception))
+        self.assertEqual(cli.closed, [])
+        stale = cli.stale_sessions()
+        self.assertEqual([(x["sessionId"], x["registered"]) for x in stale], [("q1", False)])
+
+    def test_session_registers_and_forgets(self):
+        cli = FakeCli([])
+        with cli.session(path=PROJ) as s:
+            self.assertEqual(s.id, "new-1")
+            self.assertEqual(json.loads((Path(self.tmp.name) / "new-1.json").read_text())["pid"], os.getpid())
+        self.assertEqual(cli.closed, ["new-1"])
+        self.assertFalse((Path(self.tmp.name) / "new-1.json").exists())
+
+    def test_reused_window_is_never_closed(self):
+        cli = FakeCli([])
+        with cli.session(path=PROJ, keep_open=True, reuse_id="u1"):
+            pass
+        with cli.session(path=PROJ, reuse_id="u1"):              # 即使 keep_open 为假，复用的窗口也不关
+            pass
+        self.assertEqual(cli.closed, [])
+
+    def test_kept_visible_window_is_reused_not_closed(self):
+        (Path(self.tmp.name) / "v1.json").write_text(json.dumps({"pid": 999999, "path": PROJ, "kept": True}), encoding="utf-8")
+        cli = FakeCli([sess("v1", headless=False)])
+        self.assertEqual(cli.claim(PROJ), "v1")
+        self.assertEqual(cli.closed, [])
+        self.assertEqual(cli.stale_sessions(), [])
+
+    def test_pid_alive(self):
+        self.assertTrue(ecli._pid_alive(os.getpid()))
+        self.assertFalse(ecli._pid_alive(None))
+        self.assertFalse(ecli._pid_alive(999999))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,7 @@
 {
   "project": {
-    "name": "ch340-3v3",
-    "board": "ch340-usb-3v3",
+    "name": "ch340-usb3v3",
+    "board": "Board1",
     "description": "USB Type-C 转 3.3V 电平 TTL 串口：CH340C 的 VCC 与 V3 都接 3V3（V3 加 100nF），TXD/RXD/DTR/RTS 全为 3.3V 电平；电脑 USB 的 5V 经 XC6206P332MR（200mA、SOT-23、低压差）稳到 3.3V，输入 1µF+10µF、输出 1µF+10µF；CC1/CC2 各 5.1kΩ 下拉（设备端请求 5V）；排针 7 脚：1 5V、2 3V3、3 GND、4 TXD、5 RXD、6 DTR、7 RTS，DTR、RTS 供 ESP32/STM32 自动下载；USB 全速 12Mbps、走线短，不做阻抗控制；外壳接地。"
   },
   "board": {
@@ -13,15 +13,20 @@
   },
   "blocks": [
     {
-      "name": "USB-C 接口",
+      "name": "USB-C 连接器",
       "refs": [
-        "J1",
+        "J1"
+      ]
+    },
+    {
+      "name": "CC 下拉",
+      "refs": [
         "R1",
         "R2"
       ]
     },
     {
-      "name": "5V 转 3.3V 稳压",
+      "name": "3.3V 稳压",
       "refs": [
         "U2",
         "C1",
@@ -219,6 +224,16 @@
       "voltageV": 3.3,
       "currentMa": 100,
       "typicalMa": 15
+    }
+  },
+  "pcb": {
+    "placement": {
+      "J1": {
+        "edge": "left"
+      },
+      "H1": {
+        "edge": "top"
+      }
     }
   }
 }

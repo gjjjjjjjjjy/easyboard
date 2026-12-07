@@ -139,8 +139,41 @@
  },
  "routing": {
   "direct": {
+   "completeNets": [
+    "$1N13",
+    "$1N23",
+    "LED"
+   ],
    "left": [
     {
+     "entry": false,
+     "from": "C1.1",
+     "lengthMm": 4.46,
+     "net": "3V3",
+     "reason": "靠近 GND 焊盘",
+     "to": "U1.1",
+     "trunk": false
+    },
+    {
+     "entry": false,
+     "from": "C3.1",
+     "lengthMm": 10.48,
+     "net": "3V3",
+     "reason": "靠近 LED 焊盘",
+     "to": "U1.1",
+     "trunk": false
+    },
+    {
+     "entry": false,
+     "from": "C3.1",
+     "lengthMm": 7.82,
+     "net": "3V3",
+     "reason": "靠近 GND 焊盘",
+     "to": "U1.24",
+     "trunk": false
+    },
+    {
+     "entry": false,
      "from": "H1.3",
      "lengthMm": 7.92,
      "net": "SWCLK",
@@ -149,6 +182,7 @@
      "trunk": false
     },
     {
+     "entry": false,
      "from": "H1.2",
      "lengthMm": 6.51,
      "net": "SWDIO",
@@ -162,8 +196,11 @@
     "diagLimitMm": 1.0,
     "edgeMil": 11.8,
     "maxAngledMm": 8.0,
+    "maxEntryMm": 20.0,
     "maxStraightMm": 20.0,
-    "neckMm": 5.0
+    "neckMm": 5.0,
+    "slotClearMil": 12.0,
+    "slots": 0
    },
    "stats": {
     "angled": 3,
@@ -171,13 +208,14 @@
      "倒角 L": 3,
      "直线": 7
     },
-    "connections": 12,
+    "connections": 15,
     "direct": 10,
     "straight": 7,
-    "toEngine": 2
+    "toEngine": 5
    },
    "tracks": [
     {
+     "entry": false,
      "from": "C2.1",
      "layer": 1,
      "lengthMil": 77.9,
@@ -198,6 +236,7 @@
      "width": 10.6
     },
     {
+     "entry": false,
      "from": "C1.1",
      "layer": 1,
      "lengthMil": 77.9,
@@ -218,6 +257,7 @@
      "width": 10.6
     },
     {
+     "entry": false,
      "from": "C3.1",
      "layer": 1,
      "lengthMil": 77.9,
@@ -238,6 +278,7 @@
      "width": 10.6
     },
     {
+     "entry": false,
      "from": "C4.1",
      "layer": 1,
      "lengthMil": 77.9,
@@ -258,66 +299,36 @@
      "width": 10.6
     },
     {
-     "from": "LED1.2",
+     "entry": true,
+     "from": "C3.1",
      "layer": 1,
-     "lengthMil": 67.2,
-     "net": "$1N23",
+     "lengthMil": 306.7,
+     "net": "3V3",
      "points": [
       [
-       332.35,
-       147.84
+       312.74,
+       738.92
       ],
       [
-       332.35,
-       215.05
-      ]
-     ],
-     "shape": "直线",
-     "to": "R2.2",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "from": "R2.1",
-     "layer": 1,
-     "lengthMil": 77.2,
-     "net": "LED",
-     "points": [
-      [
-       332.35,
-       249.15
+       172.88,
+       738.92
       ],
       [
-       332.37,
-       326.34
-      ]
-     ],
-     "shape": "直线",
-     "to": "U1.2",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "from": "R1.1",
-     "layer": 1,
-     "lengthMil": 137.3,
-     "net": "$1N13",
-     "points": [
-      [
-       116.41,
-       464.12
+       152.88,
+       758.92
       ],
       [
-       253.67,
-       464.14
+       152.88,
+       897.46
       ]
      ],
-     "shape": "直线",
-     "to": "U1.44",
+     "shape": "倒角 L",
+     "to": "H1.1",
      "trunk": false,
-     "width": 8.0
+     "width": 15.0
     },
     {
+     "entry": false,
      "from": "U1.1",
      "layer": 1,
      "lengthMil": 106.5,
@@ -346,6 +357,7 @@
      "width": 10.6
     },
     {
+     "entry": false,
      "from": "C1.1",
      "layer": 1,
      "lengthMil": 285.9,
@@ -374,34 +386,70 @@
      "width": 15.0
     },
     {
-     "from": "C3.1",
+     "entry": false,
+     "from": "LED1.2",
      "layer": 1,
-     "lengthMil": 306.7,
-     "net": "3V3",
+     "lengthMil": 67.2,
+     "net": "$1N23",
      "points": [
       [
-       312.74,
-       738.92
+       332.35,
+       147.84
       ],
       [
-       172.88,
-       738.92
-      ],
-      [
-       152.88,
-       758.92
-      ],
-      [
-       152.88,
-       897.46
+       332.35,
+       215.05
       ]
      ],
-     "shape": "倒角 L",
-     "to": "H1.1",
+     "shape": "直线",
+     "to": "R2.2",
      "trunk": false,
-     "width": 15.0
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "R2.1",
+     "layer": 1,
+     "lengthMil": 77.2,
+     "net": "LED",
+     "points": [
+      [
+       332.35,
+       249.15
+      ],
+      [
+       332.37,
+       326.34
+      ]
+     ],
+     "shape": "直线",
+     "to": "U1.2",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "R1.1",
+     "layer": 1,
+     "lengthMil": 137.3,
+     "net": "$1N13",
+     "points": [
+      [
+       116.41,
+       464.12
+      ],
+      [
+       253.67,
+       464.14
+      ]
+     ],
+     "shape": "直线",
+     "to": "U1.44",
+     "trunk": false,
+     "width": 8.0
     }
-   ]
+   ],
+   "vias": []
   },
   "engine": {
    "config": {
@@ -448,8 +496,20 @@
       "use": "signal"
      }
     ],
+    "rules": {
+     "clearance": 7.0,
+     "padClearance": 8.0,
+     "via": {
+      "d": 23.62,
+      "h": 11.81
+     },
+     "viaPadGap": 8.0
+    },
     "skipNets": [
-     "GND"
+     "$1N13",
+     "$1N23",
+     "GND",
+     "LED"
     ]
    },
    "kind": "ultra"
@@ -459,6 +519,7 @@
   "groundVias": {
    "diameterMil": 23.62,
    "holeMil": 11.81,
+   "linked": [],
    "net": "GND",
    "skipped": [],
    "trackMil": 11.81,

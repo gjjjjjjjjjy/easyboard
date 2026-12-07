@@ -5,8 +5,9 @@
   2 环境：是否在 Agent 沙箱中、能否写客户端数据目录「文档/LCEDA-Pro」（不能自动修复，给出设置方法）
   3 进程与连接：客户端是否在运行、CLI 能否连上（--fix：没运行就启动并等待连上；--restart：卡住时先正常停止再启动）
   4 窗口：在运行却没有可见窗口时（窗口都关了，但后台服务还在），点图标常常没反应（--fix：新开一个窗口并确认）
+  4b 遗留会话：失败或被终止的运行留下、仍占着工程的命令行会话（--fix：关闭）
   5 工程目录与运行模式：工程目录可写；运行模式应为半离线（全离线用本地离线库，符号和封装可能出错；--fix 切到半离线）
-只做对用户无损的操作：不关闭、不中止任何会话；停止客户端只在明确给出 --restart 时进行，且先检查没有用户打开的窗口。
+只做对用户无损的操作：不关闭、不中止用户打开的窗口；--fix 只关闭没有存活所属进程的命令行会话（失败或被终止的运行留下的）；停止客户端只在明确给出 --restart 时进行，且先检查没有用户打开的窗口。
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from .cli import CLI_NAMES, EdaCli, EdaError, _config_files, default_project_root, locate_executable, preflight
+from .cli import CLI_NAMES, EdaCli, EdaError, _config_files, _forget_session as _forget, default_project_root, locate_executable, preflight
 
 MIN_VERSION = (4, 1, 70)
 
@@ -172,6 +173,29 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
         put(got, "窗口：客户端在后台运行但没有窗口，已新开一个窗口" + ("" if got else "，但没有出现，请手动退出客户端后重新打开"))
     else:
         put(False, "窗口：客户端在后台运行但没有可见窗口（点图标可能没反应）。运行 easyboard doctor --fix 或 easyboard window 新开窗口")
+
+    # 4b 遗留会话：失败或被终止的运行留下的无头命令行会话会占住工程，下次打开同一工程时 PCB 未能加载、图页无法激活
+    try:
+        stale = cli.stale_sessions()
+    except (EdaError, OSError, subprocess.SubprocessError):
+        stale = []
+    if not stale:
+        put(True, "遗留会话：没有")
+    else:
+        names = "；".join(f"{x['sessionId'][:8]} {Path(x.get('path') or '').name or '（无工程）'}{'' if x['registered'] else '（来源不明）'}" for x in stale)
+        if fix:
+            closed = []
+            for x in stale:
+                try:
+                    cli.run(["session", "close", "--session", x["sessionId"], "--destroy"], timeout_s=60)
+                    closed.append(x["sessionId"][:8])
+                    _forget(x["sessionId"])
+                except (EdaError, OSError, subprocess.SubprocessError):
+                    pass
+            put(len(closed) == len(stale), f"遗留会话：关闭 {len(closed)}/{len(stale)} 个（{names}）")
+        else:
+            put(False, f"遗留会话：{len(stale)} 个无头命令行会话没有存活的所属进程（{names}），会占住工程；"
+                       "确认没有其他程序在用后运行 easyboard doctor --fix 关闭")
 
     # 5 工程目录与运行模式
     root = default_project_root()

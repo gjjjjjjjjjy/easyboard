@@ -12,9 +12,19 @@ from __future__ import annotations
 
 import math
 
+from .slots import SLOT_CLEAR, slot_box
+
+
+def _slot_dist(p, sh) -> float:
+    """点到槽孔边缘的距离（圆按圆，多边形按外接框，偏保守）。"""
+    if sh["kind"] == "circle":
+        return math.dist(p, sh["c"]) - sh["r"]
+    b = slot_box(sh)
+    return math.hypot(max(b[0] - p[0], 0, p[0] - b[2]), max(b[1] - p[1], 0, p[1] - b[3]))
+
 VIA_HOLE = 0.3 / 0.0254      # 孔径 0.3 mm
 VIA_DIA = 0.6 / 0.0254       # 外径 0.6 mm
-CLEAR = 0.2 / 0.0254         # 与其他焊盘的最小间距 0.2 mm
+from .clearance import VIA_CLEAR as CLEAR   # 与其他焊盘的最小间距（统一取自 clearance.py）
 TRACK = 0.3 / 0.0254         # 焊盘到过孔的短线宽 0.3 mm
 
 
@@ -38,11 +48,14 @@ def _seg_dist(a, b, c, d) -> float:
 
 
 def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_keepout: float = 0.5 / 0.0254,
-                     tracks: list[dict] | None = None, connectors: set[str] | None = None) -> dict:
+                     tracks: list[dict] | None = None, connectors: set[str] | None = None, slots: list[dict] | None = None,
+                     only: set[str] | None = None, skip: set[str] | None = None, existing: list[dict] | None = None,
+                     skip_pads: set[str] | None = None) -> dict:
     """pads: 位号 → {x, y, pads: [{num, x, y, w, h, rot, net}]}（读回的绝对坐标）。
     tracks：已规划的直连走线（direct_route），过孔与焊盘到过孔的短线都要避开。
     connectors：连接器位号。连接器本体下常有开槽、外壳脚（如 Type-C），过孔不打进其焊盘外接框，
     地焊盘的过孔朝离开连接器本体的方向（板内）打。
+    only / skip：只处理 / 跳过这些位号（连接器的地焊盘先打，见 route_plan）；existing：已打的地过孔，避开它们。
     返回 {vias: [{ref, pin, x, y, fromX, fromY}], skipped: [...]}。通孔焊盘本身连通两层，不需要过孔。"""
     segs = [((t["points"][i][0], t["points"][i][1]), (t["points"][i + 1][0], t["points"][i + 1][1]), t["width"] / 2)
             for t in tracks or [] if t["net"] != net for i in range(len(t["points"]) - 1)]
@@ -54,9 +67,15 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
     vias, skipped = [], []
     w, h = board_mil
     r_via = VIA_DIA / 2
+    prior = list(existing or [])
+    for v in prior:   # 已打的过孔及其引线也是障碍
+        boxes.append(((v["x"] - r_via - CLEAR, v["y"] - r_via - CLEAR, v["x"] + r_via + CLEAR, v["y"] + r_via + CLEAR), f"via@{v['ref']}.{v['pin']}"))
+        segs.append(((v["fromX"], v["fromY"]), (v["x"], v["y"]), TRACK / 2))
     for ref, c in pads.items():
+        if (only is not None and ref not in only) or (skip and ref in skip):
+            continue
         for p in c["pads"]:
-            if p["net"] != net or p.get("tht"):
+            if p["net"] != net or p.get("tht") or f"{ref}.{p['num']}" in (skip_pads or ()):   # 已直连到通孔地焊盘的不打（R10）
                 continue
             box = _pad_box(p)
             # 方向取水平或竖直。多引脚芯片（≥8 焊盘）向内打到芯片本体下方，不挡相邻引脚向外的出线；
@@ -85,8 +104,9 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
                     if vb[0] < edge_keepout or vb[1] < edge_keepout or vb[2] > w - edge_keepout or vb[3] > h - edge_keepout:
                         continue
                     hit = [n for b, n in boxes if n != f"{ref}.{p['num']}" and b[0] < vb[2] and vb[0] < b[2] and b[1] < vb[3] and vb[1] < b[3]]
-                    hit += [f"via@{v['ref']}.{v['pin']}" for v in vias if math.hypot(v["x"] - vx, v["y"] - vy) < VIA_DIA + CLEAR]
+                    hit += [f"via@{v['ref']}.{v['pin']}" for v in vias + prior if math.hypot(v["x"] - vx, v["y"] - vy) < VIA_DIA + CLEAR]
                     hit += [f"hull@{r}" for r, hb in hulls.items() if hb[0] < vb[2] and vb[0] < hb[2] and hb[1] < vb[3] and vb[1] < hb[3]]
+                    hit += [f"slot@{sh.get('ref', '')}" for sh in slots or [] if _slot_dist((vx, vy), sh) < r_via + SLOT_CLEAR]
                     hit += ["track" for a, b, hw in segs
                             if _pt_seg((vx, vy), a, b) < r_via + CLEAR + hw or _seg_dist((p["x"], p["y"]), (vx, vy), a, b) < TRACK / 2 + CLEAR + hw]
                     if not hit:

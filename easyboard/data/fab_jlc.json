@@ -1,0 +1,822 @@
+{
+ "verified": "2026-12-07",
+ "note": "嘉立创（JLCPCB）标准 FR-4 工艺取值。drc：编辑器内置规则（嘉立创 EDA 专业版 4.1.126，pcb_Drc.getRuleConfiguration 读出），DRC 实际按它检查，设计以它为准；fab：官网加工能力（工厂极限，部分比 drc 宽松，仅作说明）；design：EasyBoard 在 drc 上留余量后的取值（与 design/clearance.py 一致）。单位 mm，另注明的除外。",
+ "sources": {
+  "S0": "嘉立创 EDA 专业版 4.1.126 内置设计规则（JLCPCB Capability(Two Layers Board) / (Multiple Layers Board)），2026-12-07 读出",
+  "S1": "https://jlcpcb.com/capabilities/pcb-capabilities（通读）",
+  "S2": "https://jlcpcb.com/impedance（通读，静态页只含 1.6 mm / 外层 1 oz / 内层 0.5 oz 的叠层）",
+  "S3": "https://www.jlc.com/portal/vtechnology.html（嘉立创PCB加工能力和工艺参数表，通读 PCB 部分）",
+  "S6": "https://jlcpcb.com/help/article/multi-layer-pcb-standard-laminated-structures（2026-11-16 更新）",
+  "S7": "https://jlcpcb.com/help/article/pcb-via-covering（摘要）",
+  "S8": "https://jlcpcb.com/news/free-via-in-pad-6-20-layer-pcbs-pofv（2022-11-02，摘要）",
+  "S10": "https://jlcpcb.com/blog/standard-pcb-thickness（博客，权威性较低）"
+ },
+ "common": {
+  "fab": {
+   "copperToEdge": {
+    "routed": 0.2,
+    "vcut": 0.4
+   },
+   "viaHoleToHole": 0.2,
+   "padHoleToHole": 0.45,
+   "viaHoleToTrack": 0.2,
+   "pthToTrack": {
+    "min": 0.28,
+    "recommended": 0.35
+   },
+   "npthToTrack": 0.2,
+   "padToTrack1oz": 0.1,
+   "smdPadToPadDiffNet": 0.15,
+   "minSmdPad": [
+    0.25,
+    0.25
+   ],
+   "pthDrillRange": [
+    0.15,
+    6.3
+   ],
+   "pthRecommendedMin": 0.5,
+   "npthMin": 0.5,
+   "via": {
+    "minDrill": 0.15,
+    "minPad": 0.25,
+    "padMinusDrill": {
+     "min": 0.1,
+     "preferred": 0.15
+    },
+    "preferredMinDrill": 0.2,
+    "costNote": "0.1 / 0.15 mm 孔径（任意焊盘）以及 0.2 / 0.25 mm 孔径配 < 0.45 mm 焊盘要加价（S1）"
+   },
+   "solderMask": {
+    "expansion": "1:1（2025-06 LDI 升级后）",
+    "minDam1oz": {
+     "绿红黄蓝紫": 0.1,
+     "黑白": 0.13
+    },
+    "minDam2oz": 0.2,
+    "Er": 3.8
+   },
+   "silkscreen": {
+    "minLineWidth": 0.15,
+    "minTextHeight": 1.0,
+    "padToSilk": 0.15
+   },
+   "thicknessOptions": [
+    0.4,
+    0.6,
+    0.8,
+    1.0,
+    1.2,
+    1.6,
+    2.0
+   ],
+   "thicknessTolerance": "≥ 1.0 mm：±10 %；< 1.0 mm：±0.1 mm",
+   "defaultThickness": 1.6,
+   "innerCopperDefaultOz": 0.5,
+   "sources": [
+    "S1",
+    "S3"
+   ]
+  },
+  "design": {
+   "trackClearMil": 8.0,
+   "viaClear": 0.2,
+   "stitchClear": 0.5,
+   "slotClearMil": 12.0,
+   "edgeClear": 0.3,
+   "partGap": 0.5,
+   "signalFloorMil": 8.0,
+   "engineMarginMil": {
+    "clearance": 1,
+    "padClearance": 2,
+    "viaPadGap": 2
+   },
+   "via": {
+    "drill": 0.3,
+    "diameter": 0.6,
+    "why": "0.3 / 0.6 mm 不加价、三档都满足；四层 / 六层需要更小时可用 0.2 / 0.45（S1：0.2 mm 孔配 ≥ 0.45 mm 焊盘不加价，推断）"
+   },
+   "note": "design 在 drc 上留余量：走线到其他网络铜 0.152 mm（6 mil）+ 2 mil；槽孔 0.3 mm；板框 0.3 mm（drc 比官网 0.2 mm 严，按 drc）"
+  }
+ },
+ "profiles": {
+  "2": {
+   "layers": 2,
+   "drc": {
+    "ruleName": "JLCPCB Capability(Two Layers Board)",
+    "trackToTrack": 0.102,
+    "trackToPad": 0.152,
+    "viaToTrack": 0.152,
+    "trackToZone": 0.254,
+    "slotToTrack": 0.3,
+    "boardOutlineToTrack": 0.3,
+    "holeToTrack": 0.176,
+    "holeToHole": 0.3,
+    "trackMin": {
+     "1oz": 0.127,
+     "2oz": 0.203
+    },
+    "via": {
+     "drillMin": 0.3,
+     "diameterMin": 0.5,
+     "drillDefault": 0.305,
+     "diameterDefault": 0.61
+    },
+    "solderMaskExpansion": 0.051,
+    "spokeWidth": 0.254,
+    "spokeGap": 0.254,
+    "spacingTable1oz": {
+     "Track|Track": 0.102,
+     "SMD Pad|Track": 0.152,
+     "SMD Pad|SMD Pad": 0.152,
+     "TH Pad|Track": 0.152,
+     "TH Pad|SMD Pad": 0.152,
+     "TH Pad|TH Pad": 0.152,
+     "SMD Test Point|Track": 0.152,
+     "SMD Test Point|SMD Pad": 0.152,
+     "SMD Test Point|TH Pad": 0.152,
+     "SMD Test Point|SMD Test Point": 0.152,
+     "TH Test Point|Track": 0.152,
+     "TH Test Point|SMD Pad": 0.152,
+     "TH Test Point|TH Pad": 0.152,
+     "TH Test Point|SMD Test Point": 0.152,
+     "TH Test Point|TH Test Point": 0.152,
+     "Via|Track": 0.152,
+     "Via|SMD Pad": 0.152,
+     "Via|TH Pad": 0.152,
+     "Via|SMD Test Point": 0.152,
+     "Via|TH Test Point": 0.152,
+     "Via|Via": 0.152,
+     "Fill Region/Teardrop|Track": 0.152,
+     "Fill Region/Teardrop|SMD Pad": 0.152,
+     "Fill Region/Teardrop|TH Pad": 0.152,
+     "Fill Region/Teardrop|SMD Test Point": 0.152,
+     "Fill Region/Teardrop|TH Test Point": 0.152,
+     "Fill Region/Teardrop|Via": 0.152,
+     "Fill Region/Teardrop|Fill Region/Teardrop": 0.152,
+     "Copper/Plane Zone|Track": 0.254,
+     "Copper/Plane Zone|SMD Pad": 0.254,
+     "Copper/Plane Zone|TH Pad": 0.254,
+     "Copper/Plane Zone|SMD Test Point": 0.254,
+     "Copper/Plane Zone|TH Test Point": 0.254,
+     "Copper/Plane Zone|Via": 0.254,
+     "Copper/Plane Zone|Fill Region/Teardrop": 0.254,
+     "Copper/Plane Zone|Copper/Plane Zone": 0.254,
+     "Slot Region|Track": 0.3,
+     "Slot Region|SMD Pad": 0.152,
+     "Slot Region|TH Pad": 0.152,
+     "Slot Region|SMD Test Point": 0.152,
+     "Slot Region|TH Test Point": 0.152,
+     "Slot Region|Via": 0.152,
+     "Slot Region|Fill Region/Teardrop": 0.152,
+     "Slot Region|Copper/Plane Zone": 0.254,
+     "Slot Region|Slot Region": 0.152,
+     "Line|Track": 0.152,
+     "Line|SMD Pad": 0.152,
+     "Line|TH Pad": 0.152,
+     "Line|SMD Test Point": 0.152,
+     "Line|TH Test Point": 0.152,
+     "Line|Via": 0.152,
+     "Line|Fill Region/Teardrop": 0.152,
+     "Line|Copper/Plane Zone": 0.254,
+     "Line|Slot Region": 0.3,
+     "Line|Line": 0.152,
+     "Text/Image|Track": 0.152,
+     "Text/Image|SMD Pad": 0.152,
+     "Text/Image|TH Pad": 0.152,
+     "Text/Image|SMD Test Point": 0.152,
+     "Text/Image|TH Test Point": 0.152,
+     "Text/Image|Via": 0.152,
+     "Text/Image|Fill Region/Teardrop": 0.152,
+     "Text/Image|Copper/Plane Zone": 0.254,
+     "Text/Image|Slot Region": 0.152,
+     "Text/Image|Line": 0.152,
+     "Text/Image|Text/Image": 0.152,
+     "Board Outline|Track": 0.3,
+     "Board Outline|SMD Pad": 0.3,
+     "Board Outline|TH Pad": 0.3,
+     "Board Outline|SMD Test Point": 0.3,
+     "Board Outline|TH Test Point": 0.3,
+     "Board Outline|Via": 0.3,
+     "Board Outline|Fill Region/Teardrop": 0.3,
+     "Board Outline|Copper/Plane Zone": 0.254,
+     "Board Outline|Slot Region": 0.3,
+     "Board Outline|Line": 0.3,
+     "Board Outline|Text/Image": 0.3,
+     "Hole|Track": 0.176,
+     "Hole|SMD Pad": 0.176,
+     "Hole|TH Pad": 0.176,
+     "Hole|SMD Test Point": 0.176,
+     "Hole|TH Test Point": 0.176,
+     "Hole|Via": 0.176,
+     "Hole|Fill Region/Teardrop": 0.176,
+     "Hole|Copper/Plane Zone": 0.254,
+     "Hole|Slot Region": 0.176,
+     "Hole|Line": 0.176,
+     "Hole|Text/Image": 0.176,
+     "Hole|Board Outline": 0.176
+    }
+   },
+   "fab": {
+    "traceSpace": {
+     "1oz": 0.1,
+     "2oz": 0.16,
+     "2.5oz": 0.2,
+     "3.5oz": 0.25,
+     "4.5oz": 0.3
+    },
+    "pthAnnularRing": {
+     "1oz": {
+      "recommended": 0.25,
+      "min": 0.18
+     },
+     "2oz": 0.254
+    },
+    "platedSlotMinWidth": 0.5,
+    "outerCopperOz": [
+     1,
+     2,
+     2.5,
+     3.5,
+     4.5
+    ],
+    "impedanceControl": false,
+    "note": "两层板不提供阻抗控制（S1 只列 4 层及以上；S2 无两层叠层）；S1 给两层 FR-4 的 Er 4.5"
+   },
+   "stackupDefault": null,
+   "stackups": {}
+  },
+  "4": {
+   "layers": 4,
+   "drc": {
+    "ruleName": "JLCPCB Capability(Multiple Layers Board)",
+    "trackToTrack": 0.102,
+    "trackToPad": 0.152,
+    "viaToTrack": 0.152,
+    "trackToZone": 0.254,
+    "slotToTrack": 0.3,
+    "boardOutlineToTrack": 0.3,
+    "holeToTrack": 0.176,
+    "holeToHole": 0.3,
+    "trackMin": {
+     "1oz": 0.102,
+     "2oz": 0.203
+    },
+    "via": {
+     "drillMin": 0.2,
+     "diameterMin": 0.3,
+     "drillDefault": 0.305,
+     "diameterDefault": 0.61
+    },
+    "solderMaskExpansion": 0.051,
+    "spokeWidth": 0.254,
+    "spokeGap": 0.254,
+    "spacingTable1oz": {
+     "Track|Track": 0.102,
+     "SMD Pad|Track": 0.152,
+     "SMD Pad|SMD Pad": 0.152,
+     "TH Pad|Track": 0.152,
+     "TH Pad|SMD Pad": 0.152,
+     "TH Pad|TH Pad": 0.152,
+     "SMD Test Point|Track": 0.152,
+     "SMD Test Point|SMD Pad": 0.152,
+     "SMD Test Point|TH Pad": 0.152,
+     "SMD Test Point|SMD Test Point": 0.152,
+     "TH Test Point|Track": 0.152,
+     "TH Test Point|SMD Pad": 0.152,
+     "TH Test Point|TH Pad": 0.152,
+     "TH Test Point|SMD Test Point": 0.152,
+     "TH Test Point|TH Test Point": 0.152,
+     "Via|Track": 0.152,
+     "Via|SMD Pad": 0.152,
+     "Via|TH Pad": 0.152,
+     "Via|SMD Test Point": 0.152,
+     "Via|TH Test Point": 0.152,
+     "Via|Via": 0.152,
+     "Fill Region/Teardrop|Track": 0.152,
+     "Fill Region/Teardrop|SMD Pad": 0.152,
+     "Fill Region/Teardrop|TH Pad": 0.152,
+     "Fill Region/Teardrop|SMD Test Point": 0.152,
+     "Fill Region/Teardrop|TH Test Point": 0.152,
+     "Fill Region/Teardrop|Via": 0.152,
+     "Fill Region/Teardrop|Fill Region/Teardrop": 0.152,
+     "Copper/Plane Zone|Track": 0.254,
+     "Copper/Plane Zone|SMD Pad": 0.254,
+     "Copper/Plane Zone|TH Pad": 0.254,
+     "Copper/Plane Zone|SMD Test Point": 0.254,
+     "Copper/Plane Zone|TH Test Point": 0.254,
+     "Copper/Plane Zone|Via": 0.254,
+     "Copper/Plane Zone|Fill Region/Teardrop": 0.254,
+     "Copper/Plane Zone|Copper/Plane Zone": 0.254,
+     "Slot Region|Track": 0.3,
+     "Slot Region|SMD Pad": 0.152,
+     "Slot Region|TH Pad": 0.152,
+     "Slot Region|SMD Test Point": 0.152,
+     "Slot Region|TH Test Point": 0.152,
+     "Slot Region|Via": 0.152,
+     "Slot Region|Fill Region/Teardrop": 0.152,
+     "Slot Region|Copper/Plane Zone": 0.254,
+     "Slot Region|Slot Region": 0.152,
+     "Line|Track": 0.152,
+     "Line|SMD Pad": 0.152,
+     "Line|TH Pad": 0.152,
+     "Line|SMD Test Point": 0.152,
+     "Line|TH Test Point": 0.152,
+     "Line|Via": 0.152,
+     "Line|Fill Region/Teardrop": 0.152,
+     "Line|Copper/Plane Zone": 0.254,
+     "Line|Slot Region": 0.3,
+     "Line|Line": 0.152,
+     "Text/Image|Track": 0.152,
+     "Text/Image|SMD Pad": 0.152,
+     "Text/Image|TH Pad": 0.152,
+     "Text/Image|SMD Test Point": 0.152,
+     "Text/Image|TH Test Point": 0.152,
+     "Text/Image|Via": 0.152,
+     "Text/Image|Fill Region/Teardrop": 0.152,
+     "Text/Image|Copper/Plane Zone": 0.254,
+     "Text/Image|Slot Region": 0.152,
+     "Text/Image|Line": 0.152,
+     "Text/Image|Text/Image": 0.152,
+     "Board Outline|Track": 0.3,
+     "Board Outline|SMD Pad": 0.3,
+     "Board Outline|TH Pad": 0.3,
+     "Board Outline|SMD Test Point": 0.3,
+     "Board Outline|TH Test Point": 0.3,
+     "Board Outline|Via": 0.3,
+     "Board Outline|Fill Region/Teardrop": 0.3,
+     "Board Outline|Copper/Plane Zone": 0.254,
+     "Board Outline|Slot Region": 0.3,
+     "Board Outline|Line": 0.3,
+     "Board Outline|Text/Image": 0.3,
+     "Hole|Track": 0.176,
+     "Hole|SMD Pad": 0.176,
+     "Hole|TH Pad": 0.176,
+     "Hole|SMD Test Point": 0.176,
+     "Hole|TH Test Point": 0.176,
+     "Hole|Via": 0.176,
+     "Hole|Fill Region/Teardrop": 0.176,
+     "Hole|Copper/Plane Zone": 0.254,
+     "Hole|Slot Region": 0.176,
+     "Hole|Line": 0.176,
+     "Hole|Text/Image": 0.176,
+     "Hole|Board Outline": 0.176
+    }
+   },
+   "fab": {
+    "traceSpace": {
+     "1oz": 0.09,
+     "1ozBgaFanout": 0.076,
+     "2oz": 0.15
+    },
+    "pthAnnularRing": {
+     "1oz": {
+      "recommended": 0.2,
+      "min": 0.15
+     },
+     "2oz": 0.254
+    },
+    "platedSlotMinWidth": 0.35,
+    "outerCopperOz": [
+     1,
+     2
+    ],
+    "innerCopperOz": [
+     0.5,
+     1,
+     2
+    ],
+    "innerCopperDefaultOz": 0.5,
+    "viaInPad": "树脂 / 铜浆塞孔盖帽可选，四层仍收费（S8，2022）",
+    "impedanceControl": true,
+    "impedanceThicknessTabs": [
+     0.8,
+     1.0,
+     1.2,
+     1.6,
+     2.0
+    ]
+   },
+   "stackupDefault": "JLC04161H-7628",
+   "stackups": {
+    "JLC04161H-7628": {
+     "thicknessMm": 1.6,
+     "layers": [
+      [
+       "L1 铜",
+       0.035
+      ],
+      [
+       "PP 7628",
+       0.2104
+      ],
+      [
+       "L2 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       1.065
+      ],
+      [
+       "L3 铜",
+       0.0152
+      ],
+      [
+       "PP 7628",
+       0.2104
+      ],
+      [
+       "L4 铜",
+       0.035
+      ]
+     ]
+    },
+    "JLC04161H-3313": {
+     "thicknessMm": 1.6,
+     "layers": [
+      [
+       "L1 铜",
+       0.035
+      ],
+      [
+       "PP 3313",
+       0.0994
+      ],
+      [
+       "L2 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       1.265
+      ],
+      [
+       "L3 铜",
+       0.0152
+      ],
+      [
+       "PP 3313",
+       0.0994
+      ],
+      [
+       "L4 铜",
+       0.035
+      ]
+     ]
+    },
+    "JLC04161H-1080": {
+     "thicknessMm": 1.6,
+     "layers": [
+      [
+       "L1 铜",
+       0.035
+      ],
+      [
+       "PP 1080",
+       0.0764
+      ],
+      [
+       "L2 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       1.265
+      ],
+      [
+       "L3 铜",
+       0.0152
+      ],
+      [
+       "PP 1080",
+       0.0764
+      ],
+      [
+       "L4 铜",
+       0.035
+      ]
+     ]
+    },
+    "JLC04161H-2116": {
+     "thicknessMm": 1.6,
+     "layers": [
+      [
+       "L1 铜",
+       0.035
+      ],
+      [
+       "PP 2116",
+       0.1164
+      ],
+      [
+       "L2 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       1.265
+      ],
+      [
+       "L3 铜",
+       0.0152
+      ],
+      [
+       "PP 2116",
+       0.1164
+      ],
+      [
+       "L4 铜",
+       0.035
+      ]
+     ]
+    }
+   },
+   "layerUse": "待多层板阶段确定（常见：L1 信号 / L2 整板地 / L3 电源或信号 / L4 信号）"
+  },
+  "6": {
+   "layers": 6,
+   "drc": {
+    "ruleName": "JLCPCB Capability(Multiple Layers Board)",
+    "trackToTrack": 0.102,
+    "trackToPad": 0.152,
+    "viaToTrack": 0.152,
+    "trackToZone": 0.254,
+    "slotToTrack": 0.3,
+    "boardOutlineToTrack": 0.3,
+    "holeToTrack": 0.176,
+    "holeToHole": 0.3,
+    "trackMin": {
+     "1oz": 0.102,
+     "2oz": 0.203
+    },
+    "via": {
+     "drillMin": 0.2,
+     "diameterMin": 0.3,
+     "drillDefault": 0.305,
+     "diameterDefault": 0.61
+    },
+    "solderMaskExpansion": 0.051,
+    "spokeWidth": 0.254,
+    "spokeGap": 0.254,
+    "spacingTable1oz": {
+     "Track|Track": 0.102,
+     "SMD Pad|Track": 0.152,
+     "SMD Pad|SMD Pad": 0.152,
+     "TH Pad|Track": 0.152,
+     "TH Pad|SMD Pad": 0.152,
+     "TH Pad|TH Pad": 0.152,
+     "SMD Test Point|Track": 0.152,
+     "SMD Test Point|SMD Pad": 0.152,
+     "SMD Test Point|TH Pad": 0.152,
+     "SMD Test Point|SMD Test Point": 0.152,
+     "TH Test Point|Track": 0.152,
+     "TH Test Point|SMD Pad": 0.152,
+     "TH Test Point|TH Pad": 0.152,
+     "TH Test Point|SMD Test Point": 0.152,
+     "TH Test Point|TH Test Point": 0.152,
+     "Via|Track": 0.152,
+     "Via|SMD Pad": 0.152,
+     "Via|TH Pad": 0.152,
+     "Via|SMD Test Point": 0.152,
+     "Via|TH Test Point": 0.152,
+     "Via|Via": 0.152,
+     "Fill Region/Teardrop|Track": 0.152,
+     "Fill Region/Teardrop|SMD Pad": 0.152,
+     "Fill Region/Teardrop|TH Pad": 0.152,
+     "Fill Region/Teardrop|SMD Test Point": 0.152,
+     "Fill Region/Teardrop|TH Test Point": 0.152,
+     "Fill Region/Teardrop|Via": 0.152,
+     "Fill Region/Teardrop|Fill Region/Teardrop": 0.152,
+     "Copper/Plane Zone|Track": 0.254,
+     "Copper/Plane Zone|SMD Pad": 0.254,
+     "Copper/Plane Zone|TH Pad": 0.254,
+     "Copper/Plane Zone|SMD Test Point": 0.254,
+     "Copper/Plane Zone|TH Test Point": 0.254,
+     "Copper/Plane Zone|Via": 0.254,
+     "Copper/Plane Zone|Fill Region/Teardrop": 0.254,
+     "Copper/Plane Zone|Copper/Plane Zone": 0.254,
+     "Slot Region|Track": 0.3,
+     "Slot Region|SMD Pad": 0.152,
+     "Slot Region|TH Pad": 0.152,
+     "Slot Region|SMD Test Point": 0.152,
+     "Slot Region|TH Test Point": 0.152,
+     "Slot Region|Via": 0.152,
+     "Slot Region|Fill Region/Teardrop": 0.152,
+     "Slot Region|Copper/Plane Zone": 0.254,
+     "Slot Region|Slot Region": 0.152,
+     "Line|Track": 0.152,
+     "Line|SMD Pad": 0.152,
+     "Line|TH Pad": 0.152,
+     "Line|SMD Test Point": 0.152,
+     "Line|TH Test Point": 0.152,
+     "Line|Via": 0.152,
+     "Line|Fill Region/Teardrop": 0.152,
+     "Line|Copper/Plane Zone": 0.254,
+     "Line|Slot Region": 0.3,
+     "Line|Line": 0.152,
+     "Text/Image|Track": 0.152,
+     "Text/Image|SMD Pad": 0.152,
+     "Text/Image|TH Pad": 0.152,
+     "Text/Image|SMD Test Point": 0.152,
+     "Text/Image|TH Test Point": 0.152,
+     "Text/Image|Via": 0.152,
+     "Text/Image|Fill Region/Teardrop": 0.152,
+     "Text/Image|Copper/Plane Zone": 0.254,
+     "Text/Image|Slot Region": 0.152,
+     "Text/Image|Line": 0.152,
+     "Text/Image|Text/Image": 0.152,
+     "Board Outline|Track": 0.3,
+     "Board Outline|SMD Pad": 0.3,
+     "Board Outline|TH Pad": 0.3,
+     "Board Outline|SMD Test Point": 0.3,
+     "Board Outline|TH Test Point": 0.3,
+     "Board Outline|Via": 0.3,
+     "Board Outline|Fill Region/Teardrop": 0.3,
+     "Board Outline|Copper/Plane Zone": 0.254,
+     "Board Outline|Slot Region": 0.3,
+     "Board Outline|Line": 0.3,
+     "Board Outline|Text/Image": 0.3,
+     "Hole|Track": 0.176,
+     "Hole|SMD Pad": 0.176,
+     "Hole|TH Pad": 0.176,
+     "Hole|SMD Test Point": 0.176,
+     "Hole|TH Test Point": 0.176,
+     "Hole|Via": 0.176,
+     "Hole|Fill Region/Teardrop": 0.176,
+     "Hole|Copper/Plane Zone": 0.254,
+     "Hole|Slot Region": 0.176,
+     "Hole|Line": 0.176,
+     "Hole|Text/Image": 0.176,
+     "Hole|Board Outline": 0.176
+    }
+   },
+   "fab": {
+    "traceSpace": {
+     "1oz": 0.09,
+     "1ozBgaFanout": 0.076,
+     "1.5oz": 0.13,
+     "2oz": 0.15
+    },
+    "pthAnnularRing": {
+     "1oz": {
+      "recommended": 0.2,
+      "min": 0.15
+     },
+     "2oz": 0.254
+    },
+    "platedSlotMinWidth": 0.35,
+    "outerCopperOz": [
+     1,
+     2
+    ],
+    "innerCopperOz": [
+     0.5,
+     1,
+     2
+    ],
+    "innerCopperDefaultOz": 0.5,
+    "viaInPad": "默认树脂塞孔盖帽（POFV），免费（S1、S3、S7、S8）",
+    "surfaceFinish": "六层及以上不做喷锡（HASL），用沉金或 OSP",
+    "impedanceControl": true,
+    "impedanceThicknessTabs": [
+     1.2,
+     1.6,
+     2.0
+    ]
+   },
+   "stackupDefault": "JLC06161H-3313",
+   "stackups": {
+    "JLC06161H-3313": {
+     "thicknessMm": 1.6,
+     "layers": [
+      [
+       "L1 铜",
+       0.035
+      ],
+      [
+       "PP 3313",
+       0.0994
+      ],
+      [
+       "L2 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       0.55
+      ],
+      [
+       "L3 铜",
+       0.0152
+      ],
+      [
+       "PP 2116",
+       0.1088
+      ],
+      [
+       "L4 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       0.55
+      ],
+      [
+       "L5 铜",
+       0.0152
+      ],
+      [
+       "PP 3313",
+       0.0994
+      ],
+      [
+       "L6 铜",
+       0.035
+      ]
+     ]
+    },
+    "JLC06161H-1080": {
+     "thicknessMm": 1.6,
+     "layers": [
+      [
+       "L1 铜",
+       0.035
+      ],
+      [
+       "PP 1080",
+       0.0764
+      ],
+      [
+       "L2 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       0.55
+      ],
+      [
+       "L3 铜",
+       0.0152
+      ],
+      [
+       "PP 7628",
+       0.2104
+      ],
+      [
+       "L4 铜",
+       0.0152
+      ],
+      [
+       "芯板",
+       0.55
+      ],
+      [
+       "L5 铜",
+       0.0152
+      ],
+      [
+       "PP 1080",
+       0.0764
+      ],
+      [
+       "L6 铜",
+       0.035
+      ]
+     ]
+    }
+   },
+   "layerUse": "待多层板阶段确定（常见：L1 信号 / L2 地 / L3 信号 / L4 电源 / L5 地 / L6 信号）"
+  }
+ },
+ "dielectric": {
+  "note": "阻抗计算用（S2）",
+  "prepregEr": {
+   "7628": 4.4,
+   "3313": 4.1,
+   "1080": 3.91,
+   "2116": 4.16
+  },
+  "coreEr": 4.6,
+  "solderMaskEr": 3.8,
+  "solderMaskThicknessMil": {
+   "overSubstrate": 1.2,
+   "overTrace": 0.6,
+   "betweenTraces": 1.2
+  },
+  "copperMm": {
+   "outer1oz": 0.035,
+   "inner0p5oz": 0.0152
+  }
+ },
+ "conflicts": [
+  "阻抗公差：S1 ±10 %（特殊要求 ±5 %），S6「免费阻抗测试 ±20 %」，S3「±10 %（收费）」；以下单页为准",
+  "板厚范围：S1 表 0.4–4.5 mm、FAQ 0.4–3.2 mm，S3 0.4–4.8 mm；2.5 mm 以上仅 12 层以上（S1）",
+  "丝印线宽：S1 ≥ 0.15 mm，S3 ≥ 0.1 mm（取 0.15）",
+  "外层 1 oz 成品铜厚：S6 写 0.0406 mm，S2 叠层用 0.035 mm",
+  "六层「无要求」叠层中间 2116 半固化片 0.1164 mm，与 JLC06161H-3313 的 0.1088 mm 不同",
+  "芯板 Er：S2 4.6，S1 4.5（两层板）",
+  "铜到板边：官网 0.2 mm（锣边），编辑器内置规则 0.3 mm；设计按 0.3 mm",
+  "焊盘到走线：官网 0.10 mm，编辑器内置规则 0.152 mm；设计按 0.152 mm + 余量"
+ ]
+}

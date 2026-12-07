@@ -1,0 +1,112 @@
+"""原位修改（modify）的多页原理图对应：已有图页 ↔ 规划图页，以及每个器件怎么处理。纯函数，不连接编辑器，可单独测试。
+
+输入
+  scan：`sch_scan` 读回的已有图页 [{name, uuid, parts: [{ref, id, broken}]}]（按图页顺序）
+  plan_pages：排布规划的图页 [{name, parts: [{ref, x, y, rotation, ...}]}]
+规则
+  1 图页对应：同名的已有图页直接对应；其余规划图页依次复用「没有规格外器件」的已有图页（改名），仍不够就新建。
+    单页规划（zones / manual）对应第一页并沿用它的名字。不改名、不删除含有规格外器件（用户自己画的内容）的图页。
+  2 器件：在规划图页上、器件引用完好的就地移动（保留对象与唯一 ID，PCB 关联不变）；
+    在别的图页上的删除后在规划图页重新放置（repaged，PCB 中按新器件导入）；引用丢失的删除后重放（readded）；
+    同一位号出现多次时只保留规划图页上的第一个；规格里有、哪页都没有的新增（added）。
+  3 清理：对应到规划的图页删除旧的导线、电源 / 地符号、分区框与文字后重画；没有对应的已有图页，
+    移走规格器件后若已没有其他器件，同样清掉生成的绘图元素（emptied，图页本身保留）；还有规格外器件的只移走规格器件，其余不动并报告。
+"""
+from __future__ import annotations
+
+
+def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool) -> dict:
+    spec_refs = {p["ref"] for pg in plan_pages for p in pg["parts"]}
+    other = {pg["uuid"]: [p["ref"] for p in pg["parts"] if p["ref"] not in spec_refs] for pg in scan}
+    pages: list[dict] = []          # 规划图页 → 已有图页
+    used: set[str] = set()
+    if single and plan_pages:
+        if scan:
+            plan_pages[0]["name"] = scan[0]["name"]
+            pages.append({"name": scan[0]["name"], "uuid": scan[0]["uuid"], "action": "kept"})
+            used.add(scan[0]["uuid"])
+        else:
+            pages.append({"name": plan_pages[0]["name"], "uuid": None, "action": "create"})
+    else:
+        by_name = {pg["name"]: pg for pg in scan}
+        pending = []
+        for pg in plan_pages:
+            hit = by_name.get(pg["name"])
+            if hit and hit["uuid"] not in used:
+                pages.append({"name": pg["name"], "uuid": hit["uuid"], "action": "kept"})
+                used.add(hit["uuid"])
+            else:
+                pages.append(None)
+                pending.append(len(pages) - 1)
+        spare = [pg for pg in scan if pg["uuid"] not in used and not other[pg["uuid"]]]
+        for i in pending:
+            name = plan_pages[i]["name"]
+            if spare:
+                pg = spare.pop(0)
+                pages[i] = {"name": name, "uuid": pg["uuid"], "action": "rename", "from": pg["name"]}
+                used.add(pg["uuid"])
+            else:
+                pages[i] = {"name": name, "uuid": None, "action": "create"}
+    planned_page = {p["ref"]: pages[i]["name"] for i, pg in enumerate(plan_pages) for p in pg["parts"]}
+    target = {p["ref"]: p for pg in plan_pages for p in pg["parts"]}
+    uuid_to_plan = {m["uuid"]: m["name"] for m in pages if m["uuid"]}
+
+    per_page: dict[str, dict] = {}
+    kept: set[str] = set()
+    moved_away: set[str] = set()
+    broken: set[str] = set()
+    for pg in scan:
+        mapped = uuid_to_plan.get(pg["uuid"])
+        act = {"name": pg["name"], "clear": bool(mapped) or not other[pg["uuid"]], "move": [], "delete": []}
+        for p in pg["parts"]:
+            ref = p["ref"]
+            if ref not in spec_refs:
+                continue
+            if p.get("broken"):
+                act["delete"].append({"ref": ref, "id": p["id"], "reason": "broken"})
+                broken.add(ref)
+            elif mapped and planned_page[ref] == mapped and ref not in kept:
+                t = target[ref]
+                act["move"].append({"ref": ref, "id": p["id"], "x": t["x"], "y": t["y"], "rotation": t.get("rotation", 0)})
+                kept.add(ref)
+            else:
+                act["delete"].append({"ref": ref, "id": p["id"], "reason": "duplicate" if ref in kept else "repaged"})
+                moved_away.add(ref)
+        per_page[pg["uuid"]] = act
+    # 规划图页上已就地保留的器件，若在更早扫描的图页上也有一份，那一份已标为 repaged，这里改成 duplicate
+    for act in per_page.values():
+        for d in act["delete"]:
+            if d["reason"] == "repaged" and d["ref"] in kept:
+                d["reason"] = "duplicate"
+    add = []
+    for ref, t in target.items():
+        if ref in kept:
+            continue
+        action = "readded" if ref in broken else "repaged" if ref in moved_away else "added"
+        add.append({**t, "pageName": planned_page[ref], "action": action})
+    leftover = [{"name": pg["name"], "uuid": pg["uuid"], "emptied": not other[pg["uuid"]], "otherParts": other[pg["uuid"]]}
+                for pg in scan if pg["uuid"] not in used]
+    kept_not_in_spec = sorted({r for refs in other.values() for r in refs})
+    return {"pages": pages, "perPage": per_page, "add": add, "leftover": leftover, "keptNotInSpec": kept_not_in_spec}
+
+
+def summarize(actions: dict) -> str:
+    pages = actions["pages"]
+    parts = []
+    for kind, label in (("rename", "改名"), ("create", "新建")):
+        names = [p["name"] for p in pages if p["action"] == kind]
+        if names:
+            parts.append(f"{label} {names}")
+    moved = sum(len(a["move"]) for a in actions["perPage"].values())
+    by = {}
+    for a in actions["add"]:
+        by[a["action"]] = by.get(a["action"], 0) + 1
+    out = f"图页 {len(pages)}（" + ("；".join(parts) or "沿用") + f"）；就地移动 {moved}"
+    out += "".join(f"，{ {'added': '新增', 'repaged': '换页', 'readded': '重放'}[k]} {v}" for k, v in sorted(by.items()))
+    empt = [p["name"] for p in actions["leftover"] if p["emptied"]]
+    keep = [p["name"] for p in actions["leftover"] if not p["emptied"]]
+    if empt:
+        out += f"；规划外图页已清空 {empt}（图页保留，可手动删除）"
+    if keep:
+        out += f"；规划外图页含规格外器件、未清理 {keep}"
+    return out

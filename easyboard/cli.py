@@ -56,12 +56,41 @@ def cmd_parts(a) -> int:
     return 1 if bad else 0
 
 
+def cmd_common(a) -> int:
+    """常用器件表（已核对的通用器件，不连接编辑器）：不给参数时列出各类数量。"""
+    from . import library
+    if not (a.kind or a.text):
+        for line in library.summary():
+            print(line)
+        return 0
+    rows = library.find(a.kind, a.value, a.package, a.text, a.min_v, a.basic)
+    if a.json:
+        _print(rows)
+        return 0 if rows else 1
+    for p in rows[: a.limit]:
+        print(library.row(p))
+    if len(rows) > a.limit:
+        print(f"…共 {len(rows)} 个，加 --limit 看更多，或加 --package / --min-v 缩小范围")
+    if not rows:
+        print("表里没有；用 easyboard parts <编号> 核对新料号（立创商城搜索后取 C 编号）")
+    return 0 if rows else 1
+
+
+
+def cmd_fab(a) -> int:
+    """嘉立创工艺取值（两层 / 四层 / 六层）。"""
+    from .fab import summary
+    for layers in ([a.layers] if a.layers else [2, 4, 6]):
+        for line in summary(layers):
+            print(line)
+    return 0
+
 def _project_session(a):
     cli = EdaCli.find(a.cli)
     path = default_project_root() / a.project / f"{a.project}.eprj3"
     if not path.exists():
         raise SystemExit(f"工程不存在：{path}")
-    reuse = next((x["sessionId"] for x in cli.sessions() if x.get("status") == "alive" and x.get("path") == str(path)), None)
+    reuse = cli.claim(str(path))   # 复用用户窗口；清理本程序遗留的僵尸会话；工程被别的运行占用时报 PROJECT_BUSY
     return cli.session(path=str(path), headless=True, keep_open=bool(reuse), reuse_id=reuse)
 
 
@@ -102,8 +131,11 @@ def cmd_sim(a) -> int:
         print(line)
     for x in res.get("assumptions", []):
         print(f"假设：{x}")
+    from .design.derating import check as derating_check, summarize as derating_summary
+    dr = derating_check(spec, parts)
+    print(f"降额核对：{derating_summary(dr)}")
     print(f"详情：{out / 'sim.md'}")
-    return 0 if res.get("ok") else 1
+    return 0 if res.get("ok") and not any(i["level"] == "error" for i in dr["items"]) else 1
 
 
 def cmd_circuit(a) -> int:
@@ -218,6 +250,35 @@ def cmd_inspect(a) -> int:
     d = r["drc"]
     print("DRC " + ("0 个错误" if not d.get("groups") and not d.get("error") else str(d.get("groups") or d.get("error"))))
     return 0 if not d.get("groups") else 1
+
+
+def cmd_release(a) -> int:
+    """发版核对：导出已有板子的 Gerber / BOM / 坐标文件 / IPC 网表，核对后写到运行目录的 release/。给 --spec 才能核对立创编号与网络。"""
+    from .digest import digest
+    from .pipeline import RunLog, StepFailed, run_release
+    RunLog.VERBOSE = bool(getattr(a, "verbose", False))
+    spec = DesignSpec.load(a.spec) if a.spec else None
+    with _project_session(a) as s:
+        b = next((x for x in s.invoke("list_boards", {}, 60000)["boards"] if x["name"] == a.board), None)
+        if not b or not b.get("pcbUuid"):
+            print(f"工程 {a.project} 中没有带 PCB 的板子「{a.board}」")
+            return 2
+        log = RunLog(Path(a.runs), f"{a.board}-release")
+        report: dict = {"project": a.project, "board": a.board, "runDir": str(log.dir), "ok": False}
+        try:
+            run_release(s, log, report, spec, {"pcbUuid": b["pcbUuid"], "boardName": b["name"]}, None)
+            report["ok"] = bool(report["release"]["ok"])
+        except (EdaError, StepFailed) as e:
+            report["error"] = str(e)
+        finally:
+            report["steps"] = log.steps
+            log.save("report.json", report)
+            from .pipeline import render_markdown
+            log.save("report.md", render_markdown(report))
+    print("\n" + digest(log.dir))
+    if report.get("release"):
+        print(f"下单文件与核对报告：{report['release']['dir']}")
+    return 0 if report.get("ok") else 1
 
 
 def cmd_summary(a) -> int:
@@ -417,11 +478,15 @@ def cmd_build(a) -> int:
 
 
 def cmd_lint(a) -> int:
+    import json as _json
     from .design.lint import lint, summarize
-    items = lint(DesignSpec.load(a.spec))
+    parts = _json.loads(Path(a.parts).read_text(encoding="utf-8")) if a.parts else None
+    items = lint(DesignSpec.load(a.spec), parts)
     for i in items:
         print(f"[{i['level']:5}] {i['code']} {i['message']}")
     print(summarize(items))
+    if parts is None:
+        print("（加 --parts <parts.json> 可同时做器件降额核对；parts.json 由 easyboard parts --json C… 生成）")
     return 1 if any(i["level"] == "error" for i in items) else 0
 
 
@@ -523,7 +588,7 @@ def cmd_reroute(a) -> int:
         print(f"工程不存在：{path}", file=sys.stderr)
         return 2
     cli = EdaCli.find(a.cli)
-    reuse = next((x["sessionId"] for x in cli.sessions() if x.get("status") == "alive" and x.get("path") == str(path)), None)
+    reuse = cli.claim(str(path))   # 复用用户窗口；清理本程序遗留的僵尸会话；工程被别的运行占用时报 PROJECT_BUSY
     with cli.session(path=str(path), headless=not a.show, keep_open=a.show or bool(reuse), reuse_id=reuse) as sess:
         info = sess.invoke("open_board_pcb", {"board": a.board}, 120000)
         plan_stats = None
@@ -565,6 +630,11 @@ def _utf8_console() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _utf8_console()
+    try:  # 被终止（SIGTERM）时也走 with 语句的退出流程，关闭本次打开的编辑器会话，不留僵尸会话
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    except (ValueError, AttributeError, OSError):
+        pass
     ap = argparse.ArgumentParser(prog="easyboard", description="嘉立创 EDA 设计 Agent 工具")
     ap.add_argument("--cli", help="嘉立创 EDA 可执行文件路径（默认自动查找）")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -580,6 +650,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("lcsc", nargs="+")
     p.add_argument("--json", action="store_true", help="输出完整参数")
     p.set_defaults(fn=cmd_parts)
+
+    p = sub.add_parser("common", help="常用器件表（已核对，基础库优先）：common R 4.7k、common C 10u --min-v 16、common TVS；不给参数列出类别")
+    p.add_argument("kind", nargs="?", help="类别：R C LED D ZD TVS ESD NMOS PMOS NPN PNP XTAL FB L F J SW OPAMP CMP REF IF MEM BAT OPTO NTC BUZ")
+    p.add_argument("value", nargs="?", help="数值，如 4.7k、4k7、100n、10u、8M")
+    p.add_argument("--package", help="封装，如 0402、0603")
+    p.add_argument("--text", help="型号或参数里包含的文字，如 SS34、C0G")
+    p.add_argument("--min-v", type=float, help="最低额定电压（电容）")
+    p.add_argument("--basic", action="store_true", help="只要基础库")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_common)
+
+    p = sub.add_parser("fab", help="嘉立创工艺取值：两层 / 四层 / 六层的 DRC 规则、加工能力、EasyBoard 取值与默认叠层")
+    p.add_argument("layers", nargs="?", type=int, choices=(2, 4, 6))
+    p.set_defaults(fn=cmd_fab)
 
     p = sub.add_parser("pins", help="查器件符号的引脚号与引脚名（写规格用；pinNames 以手册为准）")
     p.add_argument("lcsc", nargs="+")
@@ -597,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("rest", nargs="*")
     p.set_defaults(fn=lambda a: cmd_circuit(_circuit_args(a)))
 
-    p = sub.add_parser("calc", help="硬件计算器：buck / derate / ecap-life / deadtime（list 列出，参数写成 名=值，如 vin=200 fsw=100k）")
+    p = sub.add_parser("calc", help="硬件计算器：buck / derate / ecap-life / deadtime / i2c-pullup / adc-source（list 列出，参数写成 名=值，如 vin=200 fsw=100k）")
     p.add_argument("name", nargs="?")
     p.add_argument("params", nargs="*")
     p.set_defaults(fn=cmd_calc)
@@ -619,6 +704,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--project", required=True)
     p.add_argument("--board", required=True)
     p.set_defaults(fn=cmd_inspect)
+
+    p = sub.add_parser("release", help="发版核对：导出并核对 Gerber / BOM / 坐标文件 / IPC 网表（缺层、立创编号、位号、板框、扩展库、过孔压焊盘），下单文件写到运行目录 release/")
+    p.add_argument("--project", required=True)
+    p.add_argument("--board", required=True)
+    p.add_argument("--spec", help="设计规格（可选；给了才核对 BOM 的立创编号与 PCB 网表是否与规格一致）")
+    p.add_argument("--runs", default="runs", help="运行记录目录")
+    p.add_argument("--verbose", action="store_true")
+    p.set_defaults(fn=cmd_release)
 
     p = sub.add_parser("summary", help="把运行结果压成十几行（默认最近一次运行）")
     p.add_argument("run", nargs="?", help="运行目录")
@@ -659,8 +752,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--with-pads", action="store_true", help="同时输出各焊盘绝对坐标")
     p.set_defaults(fn=cmd_plan)
 
-    p = sub.add_parser("lint", help="检查设计规格的缺漏与不规范之处（不连接编辑器）")
+    p = sub.add_parser("lint", help="检查设计规格的缺漏与不规范之处（不连接编辑器）；给 --parts 时同时做器件降额核对")
     p.add_argument("spec")
+    p.add_argument("--parts", help="器件参数 JSON（easyboard parts --json C… 的输出）；给了就核对器件降额（D01–D10）")
     p.set_defaults(fn=cmd_lint)
 
     p = sub.add_parser("verify-netlist", help="核对导出的网表与设计规格")

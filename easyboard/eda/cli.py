@@ -272,6 +272,78 @@ def default_project_root() -> Path | None:
     return None
 
 
+def state_dir() -> Path:
+    """本程序的状态目录（会话登记等）：macOS / Linux 为 ~/.cache/easyboard（Linux 尊重 XDG_CACHE_HOME），Windows 为 %LOCALAPPDATA%\\easyboard。"""
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    elif sys.platform.startswith("linux") and os.environ.get("XDG_CACHE_HOME"):
+        base = Path(os.environ["XDG_CACHE_HOME"]).expanduser()
+    else:
+        base = Path.home() / ".cache"
+    return base / "easyboard"
+
+
+def _norm_path(p: str) -> str:
+    q = os.path.normcase(os.path.abspath(os.path.expanduser(str(p))))
+    return q
+
+
+def _sessions_dir() -> Path:
+    return state_dir() / "sessions"
+
+
+def _remember_session(sid: str, path: str | None, kept: bool = False) -> None:
+    try:
+        d = _sessions_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{sid}.json").write_text(json.dumps({"pid": os.getpid(), "path": path, "kept": kept}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _forget_session(sid: str) -> None:
+    try:
+        (_sessions_dir() / f"{sid}.json").unlink()
+    except OSError:
+        pass
+
+
+def _session_record(sid: str) -> dict | None:
+    try:
+        return json.loads((_sessions_dir() / f"{sid}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _pid_alive(pid) -> bool:
+    """进程是否还在（跨平台，不需要第三方库）。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+        k32.CloseHandle(h)
+        return bool(ok) and code.value == 259          # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 @dataclass
 class EdaCli:
     executable: str
@@ -326,6 +398,53 @@ class EdaCli:
                 reuse_id: str | None = None) -> "Session":
         return Session(self, path, headless, keep_open, reuse_id)
 
+    def claim(self, path: str | None) -> str | None:
+        """打开工程前调用：清理本程序以前留下的僵尸会话，返回可复用的用户窗口会话 ID（没有则 None）。
+        - 用户打开的窗口（origin user）打开着同一工程：复用，不关闭。
+        - 命令行会话（origin cli）打开着同一工程：查登记——登记的进程已不在（失败或被终止的运行留下的）就关闭；
+          进程还活着说明另一个 EasyBoard 运行正在用这个工程，报 PROJECT_BUSY，不去抢；没有登记的（来源不明）
+          不擅自关闭，报 PROJECT_BUSY 并给出会话号，确认无人在用后由 `easyboard doctor --fix` 关闭。"""
+        if not path:
+            return None
+        want = _norm_path(path)
+        user, busy = None, []
+        for x in self.sessions() or []:
+            if x.get("status") != "alive" or not x.get("path") or _norm_path(x["path"]) != want:
+                continue
+            if x.get("origin") == "user":
+                user = user or x["sessionId"]
+                continue
+            rec = _session_record(x["sessionId"])
+            if rec and rec.get("kept") and not x.get("headless"):   # --show / --keep-open 故意留给用户看的窗口：当用户窗口复用
+                user = user or x["sessionId"]
+                continue
+            if rec and not _pid_alive(rec.get("pid")):
+                try:
+                    self.run(["session", "close", "--session", x["sessionId"], "--destroy"])
+                except EdaError:
+                    pass
+                _forget_session(x["sessionId"])
+            elif rec:
+                busy.append(f"{x['sessionId']}（EasyBoard 进程 {rec.get('pid')} 仍在运行）")
+            else:
+                busy.append(f"{x['sessionId']}（来源不明的命令行会话）")
+        if busy:
+            raise EdaError("PROJECT_BUSY", f"工程 {path} 正被其他会话使用：{'；'.join(busy)}。等那个运行结束后重试；"
+                           "确认没有程序在用时运行 easyboard doctor --fix 关闭遗留会话")
+        return user
+
+    def stale_sessions(self) -> list[dict]:
+        """遗留的命令行会话：本程序登记过但进程已不在的，以及没有登记的无头命令行会话（供 doctor 报告 / 清理）。"""
+        out = []
+        for x in self.sessions() or []:
+            if x.get("status") != "alive" or x.get("origin") != "cli":
+                continue
+            rec = _session_record(x["sessionId"])
+            if rec and (_pid_alive(rec.get("pid")) or (rec.get("kept") and not x.get("headless"))):
+                continue
+            out.append({**x, "registered": bool(rec)})
+        return out
+
 
 class Session:
     """一个编辑器窗口。用 with 语句打开，退出时关闭（keep_open=True 时保留窗口）。
@@ -344,14 +463,21 @@ class Session:
         if self.path:
             args[1:1] = ["--path", self.path]
         self.id = self.cli.run(args)["sessionId"]
+        self.owned = True
+        _remember_session(self.id, self.path, kept=self.keep_open and not self.headless)   # 登记所属进程：进程意外结束时，下次运行据此识别并关闭遗留会话
         return self
 
     def __exit__(self, *exc) -> None:
-        if self.id and not self.keep_open:
-            try:
-                self.cli.run(["session", "close", "--session", self.id, "--destroy"])
-            except EdaError:
-                pass
+        if self.id and not self.keep_open and getattr(self, "owned", False):
+            for attempt in range(2):          # 关闭失败重试一次；仍失败就保留登记，下次运行时清理
+                try:
+                    self.cli.run(["session", "close", "--session", self.id, "--destroy"])
+                    _forget_session(self.id)
+                    break
+                except EdaError:
+                    if attempt == 0:
+                        import time
+                        time.sleep(2)
 
     def invoke(self, script: str, args: dict | None = None, timeout_ms: int = 120000) -> object:
         """执行编辑器脚本。script 为 easyboard/eda/js 下的文件名（不含 .js）或脚本路径。"""

@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from .direct_route import plan_direct
+from .direct_route import plan_direct, plan_ground_links
 from .ground import plan_ground_vias
 from .netclass import net_props, pcb_net_props, width_classes
 from .pours import plan_pours
@@ -24,19 +24,45 @@ from .spec import DesignSpec
 
 def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], route_style: str,
                  signal_width: float | None = None, make_ground: bool = True,
-                 existing_lines: list[dict] | None = None, existing_vias: list[dict] | None = None) -> dict:
+                 existing_lines: list[dict] | None = None, existing_vias: list[dict] | None = None,
+                 slots: list[dict] | None = None) -> dict:
     """pads：位号 → {pads: [{num, x, y, w, h, rot, net}]}，坐标以板框左下角为原点。
-    make_ground：新建地过孔（原位重布时地过孔已存在，传 False，并把已有地走线 / 过孔作为 existing_* 障碍）。"""
+    make_ground：新建地过孔（原位重布时地过孔已存在，传 False，并把已有地走线 / 过孔作为 existing_* 障碍）。
+    slots：封装里的槽孔 / 定位孔（design/slots.py，与 pads 同一坐标系），直连、地过孔、缝合过孔都避开。"""
     ground = next((n for n in spec.nets if is_ground(n)), None)
     props = net_props(spec, signal_width)
     pprops = pcb_net_props(spec, pads, props)
     grounds = {n for n, p in pprops.items() if p["kind"] == "ground"} | ({ground} if ground else set())
     tree = power_tree(spec)
-    direct = plan_direct(pads, board_mil, pprops, ground, [], existing=existing_lines, existing_vias=existing_vias, trunk=tree["trunk"])
     from .pcb_place import CONNECTOR_PREFIX
     conns = {r for r, c in pads.items() if r.upper().startswith(CONNECTOR_PREFIX) or all(p.get("tht") for p in c["pads"])}
-    gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"], connectors=conns) if ground and make_ground
-          else {"net": ground, "vias": [], "skipped": []})
+    # 连接器的地焊盘先打地过孔（只能打在连接器外包框外、焊盘正前方那一处），电源入口的直连 / 寻路再避开它们；
+    # 否则入口线会占掉这个位置，连接器地焊盘成孤岛（2026-12-07，ch340-usb3v3）
+    # R10 地焊盘就近直连（贴片地焊盘 ↔ 近处通孔地焊盘），直连上的不再打过孔
+    links, linked = plan_ground_links(pads, board_mil, ground, slots) if ground and make_ground else ([], set())
+    link_lines = [{"x0": t["points"][i][0], "y0": t["points"][i][1], "x1": t["points"][i + 1][0], "y1": t["points"][i + 1][1],
+                   "width": t["width"], "net": ground} for t in links for i in range(len(t["points"]) - 1)]
+    gv_conn = (plan_ground_vias(pads, board_mil, ground, tracks=links, connectors=conns, slots=slots, only=conns, skip_pads=linked)
+               if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
+    direct = plan_direct(pads, board_mil, pprops, ground, gv_conn["vias"], existing=(existing_lines or []) + link_lines,
+                         existing_vias=existing_vias, trunk=tree["trunk"], slots=slots)
+    bridge_as_vias = [{"ref": "bridge", "pin": f"{v['x']},{v['y']}", "x": v["x"], "y": v["y"], "fromX": v["x"], "fromY": v["y"]}
+                      for v in direct.get("vias", [])]
+    gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"] + links, connectors=conns, slots=slots, skip=conns,
+                           existing=gv_conn["vias"] + bridge_as_vias, skip_pads=linked)
+          if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
+    gv = {**gv, "vias": gv_conn["vias"] + gv["vias"], "skipped": gv_conn["skipped"] + gv["skipped"], "linked": sorted(linked)}
+    direct["tracks"] = links + direct["tracks"]       # 地焊盘直连线随直连线一起创建
+    # 泪滴（先细后粗与焊盘入口）：同一套障碍物，放不下就不加
+    from .direct_route import Obstacles
+    from .teardrop import plan_teardrops
+    lines_all = [{"x0": t["points"][i][0], "y0": t["points"][i][1], "x1": t["points"][i + 1][0], "y1": t["points"][i + 1][1],
+                  "width": t["width"], "net": t["net"]} for t in direct["tracks"] if t.get("layer", 1) == 1 for i in range(len(t["points"]) - 1)]
+    td_obs = Obstacles(pads, board_mil, gv["vias"], ground, existing=(existing_lines or []) + lines_all,
+                       existing_vias=(existing_vias or []) + [{"x": v["x"], "y": v["y"], "net": v["net"]} for v in direct.get("vias", [])],
+                       slots=slots)
+    td = plan_teardrops(direct["tracks"], pads, td_obs)
+    teardrops, td_skipped = td["items"], td["skipped"]
     classes = width_classes(pprops, grounds)
     power = power_needs(spec, pprops, pads)
     regions = plan_power_regions(power["needs"], pads, board_mil)
@@ -45,8 +71,9 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     pours["thermal"] = power["thermal"]
     # 电源网络的全部焊盘都在本网络铜皮内时，由覆铜连通、引擎不布；布线后 DRC 报「未连接」再由补线引擎补上
     by_pour = sorted(n for n, r in pours["regions"].items() if not r["padsOutside"] and len(r["padsInside"]) >= 2)
-    engine = engine_params(route_style, sorted(grounds | set(by_pour)), classes)
-    fallback = engine_params(route_style, sorted(grounds), classes) if by_pour else None
+    done_nets = set(direct.get("completeNets") or [])          # 脚本已连通的网络，引擎跳过
+    engine = engine_params(route_style, sorted(grounds | set(by_pour) | done_nets), classes)
+    fallback = engine_params(route_style, sorted(grounds | done_nets), classes) if by_pour else None
     # 电源主干瓶颈：每路电源主干上最窄的线（直连按实际线宽；交给引擎的按网络线宽）与它能承载的电流
     for n, r in tree["rails"].items():
         nets = {k for k, v in pprops.items() if (v.get("specNet") or k) == n}
@@ -59,7 +86,10 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
                 tree["checks"].append({"level": "warn", "rail": n, "message": f"{n} 主干最窄 {min(ws):g} mil，约可承载 {cap:.0f} mA，小于设计电流 {r['currentMa']:.0f} mA"})
     return {"style": route_style, "signalWidthMil": signal_width, "groundNet": ground, "boardMil": list(board_mil),
             "netProps": pprops, "widthClasses": classes, "direct": direct, "groundVias": gv, "pours": pours,
-            "powerByPour": by_pour, "engine": engine, "fallbackEngine": fallback, "powerTree": tree}
+            "powerByPour": by_pour, "engine": engine, "fallbackEngine": fallback, "powerTree": tree,
+            "teardrops": teardrops, "teardropSkipped": td_skipped,
+            "slots": [{**sh, "c": list(sh["c"])} if sh["kind"] == "circle" else {**sh, "pts": [list(q) for q in sh["pts"]]}
+                      for sh in (slots or [])]}
 
 
 def power_lines(rp: dict) -> list[str]:
@@ -80,7 +110,22 @@ def summarize(rp: dict) -> str:
     warn = [c["message"] for c in (rp.get("powerTree") or {}).get("checks", [])]
     return (("电源：" + "，".join(caps) + "；" if caps else "") + ("⚠ " + "；".join(warn) + "；" if warn else "")
             + f"直连 {st['direct']}/{st['connections']}（{shapes or '无'}），交给布线引擎 {st['toEngine']}；"
-            f"地过孔 {len(rp['groundVias']['vias'])}" + (f"（未能打孔 {rp['groundVias']['skipped']}）" if rp["groundVias"]["skipped"] else ""))
+            f"地过孔 {len(rp['groundVias']['vias'])}" + (f"（未能打孔 {rp['groundVias']['skipped']}）" if rp["groundVias"]["skipped"] else "")
+            + (f"；地焊盘直连 {rp['groundVias']['linked']}" if rp["groundVias"].get("linked") else "")
+            + (f"；底层桥接过孔 {len(rp['direct']['vias'])}" if rp["direct"].get("vias") else "")
+            + teardrop_summary(rp))
+
+
+def teardrop_summary(rp: dict) -> str:
+    """泪滴：加了几个、按什么理由不加（写进摘要，便于核对「什么时候加」）。"""
+    items, skipped = rp.get("teardrops") or [], rp.get("teardropSkipped") or {}
+    if not items and not skipped:
+        return ""
+    kinds = {}
+    for t in items:
+        kinds[t["kind"]] = kinds.get(t["kind"], 0) + 1
+    return ("；泪滴 " + ("、".join(f"{k} {v}" for k, v in kinds.items()) or "0")
+            + ("（不加：" + "、".join(f"{k} {v}" for k, v in skipped.items()) + "）" if skipped else ""))
 
 
 def load_footprints(path) -> tuple[dict, str]:

@@ -7,14 +7,17 @@
   1 规格逐网指定：netProps.<网>.pour 为 true / false 时照办。
   2 E2 大电流：网络电流 ≥ 1 A（按 1 mm/A 需 ≥ 1 mm 线宽，走线不便）→ 沿该网络焊盘范围铺。
   3 E1 散热（线性稳压器）：功耗 P = (Vin − Vout) × I，I 取持续电流 netProps.typicalMa（缺省用 currentMa，偏保守）。
-    只用最小焊盘时结温 Tj = Ta + P × 135 °C/W（SOT-223 标准焊盘）；Ta 默认 25 °C（桌面、敞开放置），结温上限默认 100 °C
+    只用最小焊盘时结温 Tj = Ta + P × θ（SOT-223 最小焊盘 136 °C/W；SOT-23 类 250 °C/W，见下）；Ta 默认 25 °C（桌面、敞开放置），结温上限默认 100 °C
     （常见上限 125 °C 留 25 °C 余量），均可在 pcb.power 中改（如装进外壳写 ambientC: 40）。Tj 不超过上限 → 不铺，电源走线。
 怎么铺（E1 超限时，按所需铜皮面积分三档）：
   · ≤ 100 mm²：散热片加铜——只在散热片背离其他引脚的一侧加一块铜（宽度为散热片宽 + 两侧各 0.5 mm）。
   · 100–645 mm²：局部铺铜——同样从散热片一侧起铺，加宽到散热片宽 + 两侧各 2 mm。
   · > 645 mm²（约 1 in²）：只铺 645 mm² 并提示换更大封装或改开关稳压器。
-  所需面积按 SOT-223 实测数据插值（单层 1 oz，估算趋势用）：16 mm² → 135 °C/W、100 mm² → 107 °C/W、
-  2500 mm² → 50 °C/W（Richtek AN044）；645 mm² → 66 °C/W（National / TI LM1117 应用说明）。
+  所需面积按 TI LM1117 手册（SNOS412Q）的 SOT-223 数据插值（1 oz，散热片焊在顶层铜上）：8 mm² → 136、43 → 123、194 → 84、
+  342 → 75、490 → 69、645 mm² → 66 °C/W（知识库 THM-03）。
+  封装按器件编号从常用器件表 / 稳压器表取：SOT-23 类没有散热片，加铜改善有限且缺少可靠数据，只按最小焊盘 250 °C/W 估算
+  （经验值；TI SNVA419 的 JEDEC 板约 180 °C/W，小板最小焊盘更高），超限时不铺铜，建议换 SOT-223 封装或改用降压；
+  查不到封装的按 SOT-223 数据估算并注明。
   开关稳压器（引脚网络上有位号 L + 数字的电感）不按此估算。不同电源的铜皮重叠时在两者焊盘之间切开、留 10 mil。
 """
 from __future__ import annotations
@@ -29,11 +32,12 @@ MM = 1 / 0.0254
 T_AMBIENT = 25.0
 T_J_LIMIT = 100.0
 SMALL_PATCH_MM2 = 100.0
-THETA_SOT223 = [(16, 135.0), (100, 107.0), (645, 66.0), (2500, 50.0)]   # (铜皮 mm², θJA °C/W)
+THETA_SOT223 = [(8, 136.0), (43, 123.0), (194, 84.0), (342, 75.0), (490, 69.0), (645, 66.0)]   # (铜皮 mm², θJA °C/W)，TI LM1117
+THETA_SOT23 = 250.0   # SOT-23 / SOT-23-5 / SOT-25 / SC-70 最小焊盘估算（经验值）
 MAX_THERMAL_MM2 = 645.0
 CURRENT_POUR_MA = 1000.0
 CURRENT_MARGIN = 1.0 * MM
-GAP = 10.0
+from .clearance import POWER_PATCH_GAP as GAP   # 不同电源铜皮之间（统一取自 clearance.py）
 
 
 def voltage_of(net: str, props: dict) -> float | None:
@@ -54,7 +58,25 @@ def theta_to_area(theta: float) -> float | None:
         if t1 <= theta <= t0:
             f = (t0 - theta) / (t0 - t1)
             return math.exp(math.log(a0) + f * (math.log(a1) - math.log(a0)))
-    return None  # 比 2500 mm² 还需要更低的热阻
+    return None  # 比 645 mm² 还需要更低的热阻
+
+
+def package_family(lcsc: str | None) -> tuple[str | None, str]:
+    """稳压器封装类别：('SOT-223' | 'SOT-23' | None, 封装名)。按编号查常用器件表，其次稳压器表的热阻。"""
+    if not lcsc:
+        return None, ""
+    from ..library import parts
+    from ..circuits import REGULATORS
+    fp = next((p.get("package") or "" for p in parts() if p["lcsc"] == lcsc), "")
+    up = fp.upper().replace(" ", "")
+    if "SOT-223" in up or "SOT223" in up:
+        return "SOT-223", fp
+    if re.match(r"SOT-?2(3|5|6)|SC-?70", up):
+        return "SOT-23", fp
+    r = next((r for r in REGULATORS.values() if r["lcsc"] == lcsc), None)
+    if r:
+        return ("SOT-23" if r.get("theta", 0) >= 200 else "SOT-223"), fp
+    return None, fp
 
 
 def _box(p: dict) -> tuple:
@@ -99,12 +121,26 @@ def power_needs(spec: DesignSpec, props: dict, pads: dict) -> dict:
             continue
         theta_need = (tj_limit - ta) / p_w if p_w > 0 else math.inf
         rec["thetaNeed"] = round(theta_need, 1)
+        fam, fp = package_family(next((q.lcsc for q in spec.parts if q.ref == ref), None))
+        rec["package"] = fp or "未知"
+        if fam == "SOT-23":
+            tj_min = ta + p_w * THETA_SOT23
+            rec.update(tjMinimalPad=round(tj_min, 1), pour=False)
+            head = (f"{ref}（{fp}）功耗 {p_w:.2f} W（{volts[vin_net]:g}→{volts[vout_net]:g} V，{basis} {iout:.0f} mA，环境 {ta:g} °C）："
+                    f"最小焊盘时结温约 {tj_min:.0f} °C")
+            notes.append(f"{head}，不超过 {tj_limit:g} °C，电源走线" if tj_min <= tj_limit else
+                         f"{head}，超过 {tj_limit:g} °C；SOT-23 类没有散热片，加铜改善有限，换 SOT-223 封装的稳压器或改用降压"
+                         "（easyboard circuit power 给出候选）")
+            thermal.append(rec)
+            continue
+        if fam is None:
+            notes.append(f"{ref}：封装{('「' + fp + '」') if fp else ''}不在常用器件表的已知类别里，散热按 SOT-223 数据估算，以手册为准")
         tab = max((q for q in pads[ref]["pads"] if q["net"] == by_spec.get(vout_net, vout_net)),
                   key=lambda q: (_box(q)[2] - _box(q)[0]) * (_box(q)[3] - _box(q)[1]), default=None)
         area = theta_to_area(theta_need)
         tj_min = ta + p_w * THETA_SOT223[0][1]
         rec["tjMinimalPad"] = round(tj_min, 1)
-        head = f"{ref} 功耗 {p_w:.2f} W（{volts[vin_net]:g}→{volts[vout_net]:g} V，{basis} {iout:.0f} mA，环境 {ta:g} °C）：最小焊盘时结温约 {tj_min:.0f} °C"
+        head = f"{ref}（{fp or '封装未知'}）功耗 {p_w:.2f} W（{volts[vin_net]:g}→{volts[vout_net]:g} V，{basis} {iout:.0f} mA，环境 {ta:g} °C）：最小焊盘时结温约 {tj_min:.0f} °C"
         out_net = by_spec.get(vout_net, vout_net)
         if area is not None and area <= THETA_SOT223[0][0] + 1e-9:
             rec["pour"] = False
@@ -116,7 +152,7 @@ def power_needs(spec: DesignSpec, props: dict, pads: dict) -> dict:
             capped = area is None or area > MAX_THERMAL_MM2
             area = MAX_THERMAL_MM2 if capped else area
             rec.update(pour=True, areaMm2=round(area))
-            theta_got = min(t for a, t in THETA_SOT223 if a <= area) if area >= 16 else THETA_SOT223[0][1]
+            theta_got = min(t for a, t in THETA_SOT223 if a <= area) if area >= THETA_SOT223[0][0] else THETA_SOT223[0][1]
             tier = "散热片加铜" if area <= SMALL_PATCH_MM2 else "局部铺铜"
             rec["tier"] = tier
             needs.append({"net": out_net, "rule": "E1", "anchor": [(ref, tab["num"])] if tab else [(ref, None)], "tier": tier,

@@ -1,10 +1,10 @@
 """基本电路模板：按参数计算元件值，生成器件、网络与功能块，写入设计规格。
 
 模型只需选模板、给几个参数；数值计算、选型（已核对的立创基础库器件）、引脚连接由程序完成，换模型结果相同。
-所有器件编号均已用 `easyboard parts` / `easyboard pins` 核对（2026-12-06）。不在表里的阻值按厚声 0402 命名规则
-给出型号（0402WGF<EIA 代码>TCE），需用 `easyboard parts` 核对后再用。
+所有器件编号均已用 `easyboard parts` / `easyboard pins` 核对（2026-12-06）。电阻、晶振负载电容的编号查常用器件表
+（library.py，`easyboard common`）；表里没有的阻值按厚声命名规则给出型号并列为待核对。
 
-模板：led、pullup、pulldown、button、reset、crystal、divider、nmos-switch、regulator。
+模板：led、pullup、pulldown、button、reset、crystal、divider、nmos-switch、regulator，以及下文的降压、接口与防护模板。
 电源（regulator）按输入电压范围、输出电压、电流与散热自动在线性稳压器与降压芯片之间选择，见 choose_regulator。
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ BUTTON = "C318884"           # TS-1187A 5.1×5.1 mm，1 / 2 与 3 / 4 两组（�
 XTAL_8M = ("C12674", 20e-12)  # 8 MHz HC-49S-SMD，负载电容 20 pF，1 / 2 为晶体两端
 
 # 稳压器（立创参数）：vin_max V、imax A、压差 (V, @A)、封装热阻估算 θJA °C/W、引脚
+# θJA：SOT-223 取 TI LM1117 手册最小焊盘 136 °C/W；SOT-23 类取 250 °C/W（经验值，小板最小焊盘），见知识库 THM-02、THM-03
 REGULATORS = {
     "XC6206P332MR": {"lcsc": "C5446", "kind": "ldo", "vout": 3.3, "vin_max": 6.0, "imax": 0.2, "dropout": None, "theta": 250,
                      "pins": {"in": "3", "out": "2", "gnd": "1"}, "basic": True},
@@ -31,7 +32,7 @@ REGULATORS = {
                         "pins": {"in": "1", "gnd": "2", "en": "3", "out": "5"}, "basic": False},
     "RT9013-33GB": {"lcsc": "C47773", "kind": "ldo", "vout": 3.3, "vin_max": 5.5, "imax": 0.5, "dropout": (0.4, 0.5), "theta": 250,
                     "pins": {"in": "1", "gnd": "2", "en": "3", "out": "5"}, "basic": False},
-    "AMS1117-3.3": {"lcsc": "C6186", "kind": "ldo", "vout": 3.3, "vin_max": 15.0, "imax": 1.0, "dropout": (1.1, 0.8), "theta": 135,
+    "AMS1117-3.3": {"lcsc": "C6186", "kind": "ldo", "vout": 3.3, "vin_max": 15.0, "imax": 1.0, "dropout": (1.1, 0.8), "theta": 136,
                     "pins": {"in": "3", "out": "2", "gnd": "1"}, "basic": True, "bipolar": True},
     "SY8089AAAC": {"lcsc": "C78988", "kind": "buck", "vin_min": 2.7, "vin_max": 5.5, "imax": 2.0,
                    "pins": {"en": "1", "gnd": "2", "lx": "3", "in": "4", "fb": "5"}},
@@ -105,13 +106,38 @@ def e24(x: float, up: bool = True) -> float:
     return round(min(vals, key=lambda v: abs(v - x)), 6)
 
 
+def uniroyal_code(ohm: float) -> str:
+    """厚声（UNI-ROYAL）阻值代码：≥ 100 Ω 为三位有效数字 + 零的个数（4.7 kΩ → 4701）；10–99 Ω 为三位 + J（47 Ω → 470J）；
+    1–9.9 Ω 为三位 + K（4.7 Ω → 470K）；0 Ω 为 0000。"""
+    if ohm == 0:
+        return "0000"
+    if ohm < 10:
+        return f"{round(ohm * 100):03d}K"
+    if ohm < 100:
+        return f"{round(ohm * 10):03d}J"
+    exp, m = 0, ohm
+    while m >= 999.5:
+        m, exp = m / 10, exp + 1
+    return f"{round(m):03d}{exp}"
+
+
+def resistor(ohm: float, package: str | None = None) -> dict:
+    """电阻：先查常用器件表（已核对）；不指定封装时 0402 / 0603 中基础库优先（见 library.resistor）。
+    表里没有时按厚声命名规则给型号，列为待核对。"""
+    from . import library
+    got = library.resistor(ohm, package)
+    if got:
+        return {"lcsc": got["lcsc"], "package": got["package"]}
+    package = package or "0402"
+    series = {"0402": "0402WGF{}TCE", "0603": "0603WAF{}T5E", "0805": "0805W8F{}T5E", "1206": "1206W4F{}T5E"}
+    mpn = series.get(package, "{}").format(uniroyal_code(ohm))
+    return {"lcsc": None, "mpn": mpn, "package": package,
+            "todo": f"{_fmt(ohm, 'Ω')} {package} 电阻不在常用器件表，运行 easyboard parts 核对 {mpn}（或改用表里相近的值）"}
+
+
 def r0402(ohm: float) -> dict:
-    """电阻：已核对的直接给编号；否则按厚声命名规则给型号，待核对。"""
-    if ohm in R0402:
-        return {"lcsc": R0402[ohm]}
-    exp = math.floor(math.log10(ohm)) - 2
-    code = (f"{ohm / 10 ** exp:.0f}" + str(exp)) if exp >= 0 else f"{ohm:.0f}J"
-    return {"lcsc": None, "mpn": f"0402WGF{code}TCE", "todo": f"{_fmt(ohm, 'Ω')} 0402 电阻未核对，运行 easyboard parts 查 0402WGF{code}TCE"}
+    """小封装电阻（0402 / 0603，基础库优先）。"""
+    return resistor(ohm)
 
 
 def _fmt(v: float, unit: str) -> str:
@@ -239,18 +265,20 @@ def t_crystal(spec, pin_in: str, pin_out: str, stray_pf: float = 4.0, **_):
     lcsc, cl = XTAL_8M
     x = f.part("X", lcsc, "8MHz")
     c_val = 2 * (cl - stray_pf * 1e-12)
-    c_std = min(C0402, key=lambda v: abs(v - c_val) if v < 1e-9 else 1)
-    c1 = f.part("C", C0402[c_std], _fmt(c_std, "F"))
-    c2 = f.part("C", C0402[c_std], _fmt(c_std, "F"))
+    from . import library
+    pick = library.nearest("C", c_val, package="0402", dielectric="C0G")
+    c_std, c_code = (pick["value"], pick["lcsc"]) if pick else (22e-12, C0402[22e-12])
+    c1 = f.part("C", c_code, _fmt(c_std, "F"))
+    c2 = f.part("C", c_code, _fmt(c_std, "F"))
     n1, n2 = f.unique_net("OSC_IN"), f.unique_net("OSC_OUT")
     f.net(n1, pin_in, f"{x}.1", f"{c1}.1")
     f.net(n2, pin_out, f"{x}.2", f"{c2}.1")
     f.net(_ground(spec), f"{c1}.2", f"{c2}.2")
-    f.notes.append(f"负载电容 2 × ({cl * 1e12:g} − {stray_pf:g}) pF = {c_val * 1e12:.0f} pF；晶振尽量靠近芯片，下方不走信号")
+    f.notes.append(f"负载电容 2 × ({cl * 1e12:g} − {stray_pf:g}) pF = {c_val * 1e12:.0f} pF，取常用器件表中最近的 C0G {_fmt(c_std, 'F')}；"
+                   "晶振尽量靠近芯片，下方不走信号")
     if abs(c_std - c_val) / c_val > 0.1:
-        want = e24(c_val * 1e12, up=False)
         for r in (c1, c2):
-            f.todo.append(f"{r}：需约 {want:g} pF（已核对的只有 20 / 22 pF，暂放 {_fmt(c_std, 'F')}），用 easyboard parts 核对 0402 C0G {want:g}pF 后替换")
+            f.todo.append(f"{r}：需约 {c_val * 1e12:.0f} pF，常用器件表最近的是 {_fmt(c_std, 'F')}，用 easyboard parts 核对合适的 0402 C0G 后替换")
     return f
 
 
@@ -377,13 +405,13 @@ def e24_pair(ratio: float, r2_range=(10e3, 100e3)) -> tuple[float, float, float]
 
 
 def resistor_for_power(ohm: float, watts: float) -> dict:
-    """按功耗选封装（按 50 % 降额）：0402 62.5 mW、0603 100 mW、0805 125 mW、1206 250 mW。"""
+    """按功耗选封装（按 50 % 降额）：0402 62.5 mW、0603 100 mW、0805 125 mW、1206 250 mW；编号查常用器件表。"""
     for pkg, rating in (("0402", 0.0625), ("0603", 0.1), ("0805", 0.125), ("1206", 0.25)):
         if watts <= rating * 0.5:
-            if pkg == "0402":
-                return {**r0402(ohm), "package": pkg}
-            return {"lcsc": None, "package": pkg, "todo": f"{_fmt(ohm, 'Ω')} {pkg} 电阻（功耗 {watts * 1000:.0f} mW，需额定 ≥ {watts * 2000:.0f} mW），"
-                    f"用 easyboard parts 核对后填入"}
+            r = resistor(ohm, None if pkg == "0402" else pkg)   # 功耗很小时 0402 / 0603 都行，基础库优先
+            if r.get("todo"):
+                r["todo"] += f"；功耗 {watts * 1000:.0f} mW，需额定 ≥ {watts * 2000:.0f} mW"
+            return r
     return {"lcsc": None, "package": "≥2512", "todo": f"{_fmt(ohm, 'Ω')} 功耗 {watts:.2f} W，需大功率电阻"}
 
 
@@ -395,11 +423,15 @@ def t_buck(spec, vin_net: str = "VIN", vout_net: str = "5V", vin: float = 24.0, 
     电容：输入按手册（TPS54202 用 50 V 10 µF，SY8089 ≥ 10 µF）；输出 2 × 22 µF 为常用值，需按手册的环路稳定要求核对；
     TPS54202 的 BOOT–SW 接 0.1 µF；EN 悬空为使能（手册：内部上拉），需欠压锁定时再加分压。"""
     f = Fragment(spec, "降压电源")
-    name = chip or ("SY8089AAAC" if vin <= 5.5 else "TPS54202DDCR")
-    b, r = BUCK[name], REGULATORS[name]
     i = current_ma / 1000
-    if vin > r["vin_max"] or i > r["imax"]:
-        f.todo.append(f"{name} 不满足：输入 ≤ {r['vin_max']:g} V、电流 ≤ {r['imax']:g} A")
+    # 输入最高电压：规格里该网络的 voltageV（如输入防护模板按 24 V × 1.2 = 28.8 V 写入）与 vin 取大，再加 5 % 容差
+    vmax = max(float(vin), float((spec.get("netProps", {}).get(vin_net) or {}).get("voltageV") or 0)) * 1.05
+    fits = [n for n in BUCK if REGULATORS[n]["vin_max"] >= vmax and REGULATORS[n]["vin_min"] <= vin and REGULATORS[n]["imax"] >= i]
+    name = chip or (fits[0] if fits else "TPS54202DDCR")
+    b, r = BUCK[name], REGULATORS[name]
+    if vmax > r["vin_max"] or i > r["imax"]:
+        f.todo.append(f"{name} 不满足：输入最高 {vmax:.1f} V（含 5 % 容差）需 ≤ {r['vin_max']:g} V、电流 ≤ {r['imax']:g} A；"
+                      + ("电路库里没有耐压足够的降压芯片，24 V 工业电源（+20 %）需选 60 V 级降压芯片" if not fits else f"可改用 {fits[0]}"))
     di = 0.4 * i
     l_calc = vout * (vin - vout) / (vin * b["fsw"] * di)
     isat_need = 1.3 * (i + di / 2)
@@ -434,21 +466,67 @@ def t_buck(spec, vin_net: str = "VIN", vout_net: str = "5V", vin: float = 24.0, 
     return f
 
 
-def t_input_protect(spec, vin_net: str = "VIN", **_):
-    """直流输入防护：接线端子 → 自恢复保险丝（0.5 A / 60 V）→ 肖特基防反接（SS34，3 A）→ TVS（SMBJ28A，适合 9–24 V 输入）。"""
+def diode_ends(lcsc: str) -> tuple[str, str] | None:
+    """二极管 / TVS 的（阳极脚号，阴极脚号），取自常用器件表的符号脚名（A；K 或 C）。脚名不明确时返回 None。
+    同系列不同料号的脚序可能相反（SMBJ24A 1 = K，SMBJ28A 1 = A），所以按脚名找，不按脚号。"""
+    from . import library
+    pins = next((p.get("pins") or {} for p in library.parts() if p["lcsc"] == lcsc), {})
+    a = [n for n, v in pins.items() if str(v).upper() in ("A", "ANODE")]
+    k = [n for n, v in pins.items() if str(v).upper() in ("K", "C", "CATHODE")]
+    return (a[0], k[0]) if len(a) == 1 and len(k) == 1 else None
+
+
+def _clamp_v(p: dict) -> float | None:
+    import re
+    m = re.search(r"钳位电压\s*([\d.]+)\s*V", p.get("spec", ""))
+    return float(m[1]) if m else None
+
+
+def choose_tvs(vin_max: float) -> dict | None:
+    """输入 TVS：单向、关断电压 Vrwm ≥ 最高工作电压、符号脚名明确；SMB（600 W）优先，其次 Vrwm 最小（钳位电压也最低）。"""
+    from . import library
+    cands = [p for p in library.find("TVS") if "双向" not in p.get("spec", "") and (p.get("voltage") or 0) >= vin_max
+             and diode_ends(p["lcsc"]) and _clamp_v(p)]
+    cands.sort(key=lambda p: ("SMB" not in (p.get("package") or "") and "DO-214AA" not in (p.get("package") or ""), p["voltage"], _clamp_v(p)))
+    return cands[0] if cands else None
+
+
+def t_input_protect(spec, vin_net: str = "VIN", vin: float = 24.0, vin_max: float | None = None, **_):
+    """直流输入防护：接线端子 → 自恢复保险丝（0.5 A / 60 V）→ 肖特基防反接 → TVS。
+    TVS 的关断电压 Vrwm 必须 ≥ 最高工作电压：vin_max 默认按 vin × 1.2（24 V 工业电源允许 −15 % / +20 %，见 FIO-01），
+    从常用器件表选单向、脚名明确的型号；钳位电压写进说明，VIN 上的器件耐压须高于它（lint --parts 的 D04 核对）。
+    防反接二极管反向耐压取 ≥ 钳位电压（负向浪涌时它承受反压），从 SS34（40 V）与 SS210（100 V）中选。"""
     f = Fragment(spec, "输入防护")
+    vin_max = float(vin_max) if vin_max else round(vin * 1.2, 2)
+    tvs = choose_tvs(vin_max)
     j = f.part("J", TERMINAL_2P)
     fu = f.part("F", PPTC_05A, "0.5A")
-    d = f.part("D", SCHOTTKY_3A, "SS34")
-    tv = f.part("D", TVS_28V, "SMBJ28A")
     gnd = _ground(spec)
     raw, fused = f.unique_net("VIN_RAW"), f.unique_net("VIN_F")
     f.net(raw, f"{j}.1", f"{fu}.1")
-    f.net(fused, f"{fu}.2", f"{d}.2")
-    f.net(vin_net, f"{d}.1", f"{tv}.2")
-    f.net(gnd, f"{j}.2", f"{tv}.1")
-    f.net_props = {vin_net: {"kind": "power"}}
-    f.notes.append("防反接压降约 0.5 V；TVS 工作电压 28 V，适合 9–24 V 供电；保险丝保持电流 0.5 A")
+    f.net(gnd, f"{j}.2")
+    vc = _clamp_v(tvs) if tvs else None
+    dcode = SCHOTTKY_3A if not vc or vc <= 40 * 0.8 else "C306853"     # SS210：100 V / 2 A
+    dname = "SS34" if dcode == SCHOTTKY_3A else "SS210"
+    da, dk = diode_ends(dcode) or ("2", "1")
+    d = f.part("D", dcode, dname)
+    f.net(fused, f"{fu}.2", f"{d}.{da}")
+    f.net(vin_net, f"{d}.{dk}")
+    if tvs:
+        ta, tk = diode_ends(tvs["lcsc"])
+        tv = f.part("D", tvs["lcsc"], tvs["mpn"])
+        f.net(vin_net, f"{tv}.{tk}")
+        f.net(gnd, f"{tv}.{ta}")
+        f.notes.append(f"TVS {tvs['mpn']}：关断电压 {tvs['voltage']:g} V ≥ 最高工作电压 {vin_max:g} V（标称 {vin:g} V）；钳位电压 {vc:g} V，"
+                       f"{vin_net} 上的降压芯片、电容、二极管耐压须 ≥ {vc:g} V（lint --parts 的 D04 核对）")
+        bucks = [r["vin_max"] for r in REGULATORS.values() if r["kind"] == "buck"]
+        if bucks and max(bucks) < vc:
+            f.todo.append(f"{tv}：钳位电压 {vc:g} V 高于电路库现有降压芯片的最高输入 {max(bucks):g} V；下游需选耐压 ≥ {vc:g} V 的降压芯片"
+                          "（60 V 级），不能改用更低档 TVS（会在正常电压下导通）")
+    else:
+        f.todo.append(f"常用器件表里没有关断电压 ≥ {vin_max:g} V、脚名明确的单向 TVS，用 easyboard parts 核对后补上")
+    f.notes.append(f"防反接 {dname} 压降约 0.5–0.85 V；保险丝保持电流 0.5 A（高温下降低，FIO-02）")
+    f.net_props = {vin_net: {"kind": "power", "voltageV": vin_max}}
     return f
 
 
@@ -501,26 +579,97 @@ def t_rs485(spec, ro: str, di: str, de: str, supply: str = "3V3", termination: s
     return f
 
 
-def t_opto_input(spec, pin: str, supply: str = "3V3", vin: float = 24.0, current_ma: float = 5.0, **_):
-    """光耦隔离输入（EL357N）：输入侧限流 R = (Vin − 1.2) / I，向上取 E24，按功耗选封装；反并联 1N4148W 防反接；
-    输出侧集电极 10 kΩ 上拉到 supply 后接芯片引脚（输入有电时引脚为低）。输入两端引到端子。"""
+IEC_DI = {1: (15.0, 0.5e-3), 3: (11.0, 1.5e-3)}   # 类型：(ON 下限电压 UH,min，OFF 判定电流 IT,min)；ON 2–15 mA，≤ 5 V 判 0（FIO-04）
+R_RATING = {"0402": 0.0625, "0603": 0.1, "0805": 0.125, "1206": 0.25}
+
+
+def design_di_input(itype: int = 1, supply_v: float = 3.3, rpu: float = 10e3, ctr_min: float = 0.5,
+                    vf: tuple = (1.0, 1.4), vf_on: float = 0.8, u_max: float = 30.0, tol: float = 0.01) -> dict:
+    """24 V 数字量输入（漏型）：串联电阻 Rs + LED 并联电阻 Rsh，按 IEC 61131-2 四个核对点在最差条件下求解（FIO-04）：
+      ① UH,min 时总电流 ≥ 2 mA 且 LED 电流 ≥ 输出侧需要的电流（上拉电流 / 最小 CTR）；② 30 V 时 ≤ 15 mA；
+      ③ 5 V 时 LED 两端电压 < 起始导通电压 vf_on（判 0）；④ 电流 ≤ IT,min 时 IT,min·Rsh < vf_on（判 0）。
+    最差条件：电阻 ±tol，LED 导通压降 vf 范围，起始导通电压 vf_on（高温更低，取 0.8 V）。Rs 功耗按 30 V、50 % 降额选封装，
+    单个电阻不够时拆成两个相同电阻串联。阻值只用常用器件表里有的（基础库优先）。返回 {ok, rs, n, pkg, rsh, checks, …} 或 {ok: False, why}。"""
+    from . import library
+    if itype not in IEC_DI:
+        return {"ok": False, "why": f"Type {itype} 的电流范围（6–30 mA）不适合电阻限流，用限流型输入芯片"}
+    uh, it_min = IEC_DI[itype]
+    vf_min, vf_max = vf
+    if_need = (supply_v - 0.4) / rpu / ctr_min
+    vals = {pkg: {p["value"]: p for p in library.find("R", package=pkg)} for pkg in R_RATING}
+    rsh_vals = sorted({v for pkg in ("0402", "0603") for v in vals[pkg] if 100 <= v <= 20e3})
+    best = None
+    for n in (1, 2):
+        for pkg in (("0402", "0603", "0805", "1206") if n == 1 else ("0805", "1206")):
+            for v, part in vals[pkg].items():
+                rs = v * n
+                if not 500 <= rs <= 50e3:
+                    continue
+                p_each = (u_max - vf_min) ** 2 / (rs * (1 - tol)) / n
+                if p_each > R_RATING[pkg] * 0.5:
+                    continue
+                for rsh in rsh_vals:
+                    i_on = (uh - vf_max) / (rs * (1 + tol))
+                    i_led = i_on - vf_max / (rsh * (1 - tol))
+                    i_max = (u_max - vf_min) / (rs * (1 - tol))
+                    v_off = 5.0 * rsh * (1 + tol) / (rs * (1 - tol) + rsh * (1 + tol))
+                    v_it = it_min * rsh * (1 + tol)
+                    if i_on < 2e-3 or i_led < if_need or i_max > 15e-3 or v_off >= vf_on or v_it >= vf_on:
+                        continue
+                    margin = min(i_on / 2e-3 - 1, i_led / if_need - 1, 15e-3 / i_max - 1, (vf_on - v_off) / vf_on, (vf_on - v_it) / vf_on)
+                    key = (n, -round(margin, 4), not part.get("basic"), rs, rsh)
+                    if best is None or key < best[0]:
+                        best = (key, {"ok": True, "type": itype, "rs": v, "n": n, "pkg": pkg, "rsLcsc": part["lcsc"], "rsh": rsh,
+                                      "ifNeed": if_need, "pEach": p_each, "margin": margin,
+                                      "checks": {"iOnMa": i_on * 1e3, "iLedOnMa": i_led * 1e3, "iMaxMa": i_max * 1e3,
+                                                 "vLedAt5V": v_off, "vLedAtItMin": v_it, "uhMin": uh, "itMinMa": it_min * 1e3}})
+        if best:
+            break
+    if not best:
+        return {"ok": False, "why": f"电阻限流在 Type {itype}、30 V 下找不到同时满足四个核对点与功耗降额的阻值组合，用限流型输入芯片或稳压管门限"}
+    return best[1]
+
+
+def t_opto_input(spec, pin: str, supply: str = "3V3", supply_v: float = 3.3, type: int = 1, vin: float = 24.0, **_):
+    """光耦隔离的 24 V 数字量输入（EL357N，漏型），按 IEC 61131-2 Type 1（默认，触点与三线传感器）或 Type 3 设计：
+    输入侧串联电阻 Rs、LED 并联电阻 Rsh 抬高门限（≤ 5 V 与小漏电流时判 0），阻值由 design_di_input 在最差条件下求解；
+    反并联 1N4148W 防接反；输出侧集电极 10 kΩ 上拉到 supply 后接芯片引脚（输入有电时引脚为低）。输入两端引到端子。"""
     f = Fragment(spec, "隔离输入")
-    r_val = e24((vin - 1.2) / (current_ma / 1000))
-    pw = (vin - 1.2) ** 2 / r_val
-    rsel = resistor_for_power(r_val, pw)
+    d = design_di_input(int(type), float(supply_v))
     j = f.part("J", TERMINAL_2P)
-    rin = f.part("R", rsel["lcsc"], f"{_fmt(r_val, 'Ω')} {rsel['package']}", todo=rsel.get("todo"))
     u = f.part("U", OPTO, "EL357N")
-    d = f.part("D", SIGNAL_DIODE, "1N4148W")
+    dp = f.part("D", SIGNAL_DIODE, "1N4148W")
     rpu = f.part("R", R0402[10000], "10kΩ")
-    an, cat = f.unique_net("IN_P"), f.unique_net("IN_N")
-    f.net(f.unique_net("IN_RAW"), f"{j}.1", f"{rin}.1")
-    f.net(an, f"{rin}.2", f"{u}.1", f"{d}.1")
-    f.net(cat, f"{j}.2", f"{u}.2", f"{d}.2")
+    an, cat, raw = f.unique_net("IN_P"), f.unique_net("IN_N"), f.unique_net("IN_RAW")
+    f.net(raw, f"{j}.1")
+    if d["ok"]:
+        chain = [f.part("R", d["rsLcsc"], f"{_fmt(d['rs'], 'Ω')} {d['pkg']}") for _ in range(d["n"])]
+        nodes = [raw] + [f.unique_net("IN_MID") for _ in range(d["n"] - 1)] + [an]
+        for k, r in enumerate(chain):
+            f.net(nodes[k], f"{r}.1")
+            f.net(nodes[k + 1], f"{r}.2")
+        sh = resistor(d["rsh"])
+        rsh = f.part("R", sh["lcsc"], _fmt(d["rsh"], "Ω"), todo=sh.get("todo"))
+        f.net(an, f"{rsh}.1")
+        f.net(cat, f"{rsh}.2")
+        c = d["checks"]
+        f.notes.append(f"IEC 61131-2 Type {d['type']}：Rs = {d['n']} × {_fmt(d['rs'], 'Ω')}（{d['pkg']}，30 V 时每只 {d['pEach'] * 1000:.0f} mW），"
+                       f"Rsh = {_fmt(d['rsh'], 'Ω')}；最差条件核对：{c['uhMin']:g} V 时总电流 {c['iOnMa']:.2f} mA（≥ 2）、LED {c['iLedOnMa']:.2f} mA"
+                       f"（≥ 需要 {d['ifNeed'] * 1000:.2f}）；30 V 时 {c['iMaxMa']:.1f} mA（≤ 15）；5 V 时 LED 两端 {c['vLedAt5V']:.2f} V、"
+                       f"{c['itMinMa']:g} mA 时 {c['vLedAtItMin']:.2f} V（< 0.8 V 判 0）")
+        f.notes.append("假设：LED 压降 1.0–1.4 V、起始导通 0.8 V（高温）、光耦最小 CTR 50 %（小电流与老化后）、电阻 ±1 %；按所用光耦手册核对")
+    else:
+        rs = e24((vin - 1.2) / 5e-3)
+        rsel = resistor_for_power(rs, (vin - 1.2) ** 2 / rs)
+        r1 = f.part("R", rsel["lcsc"], f"{_fmt(rs, 'Ω')} {rsel['package']}", todo=rsel.get("todo"))
+        f.net(raw, f"{r1}.1")
+        f.net(an, f"{r1}.2")
+        f.todo.append(f"{u}：{d['why']}；当前为单电阻限流，不满足 IEC 61131-2 的 OFF 区要求")
+    f.net(an, f"{u}.1", f"{dp}.1")
+    f.net(cat, f"{j}.2", f"{u}.2", f"{dp}.2")
     f.net(f.unique_net("IN_OUT"), f"{u}.4", f"{rpu}.1", pin)
     f.net(supply, f"{rpu}.2")
     f.net(_ground(spec), f"{u}.3")
-    f.notes.append(f"输入电流 ({vin:g} − 1.2) V / {_fmt(r_val, 'Ω')} ≈ {(vin - 1.2) / r_val * 1000:.1f} mA，电阻功耗 {pw * 1000:.0f} mW（{rsel['package']}）")
     return f
 
 

@@ -1,5 +1,7 @@
 # EasyBoard：硬件全流程 Agent
 
+#嘉立创EDA AI生态热身赛 #嘉立创EDA CLI API AI硬件开发工具生态热身赛
+
 易板。**许愿式做硬件**：说出想要什么板子，Agent 完成方案、选型、原理图、仿真、PCB 与程序；每一步回读核对、出错自动调试，形成闭环——
 发现问题自己定位、修改、重跑，直到全部通过，交给你一个可以下单的工程和可以编译的程序。
 
@@ -13,13 +15,17 @@
 | 一键闭环 | 从设计规格到可下单的 PCB：规格检查 → 原理图 → 网表核对 → 读手册核对引脚 → 电源仿真 → 排布 → 布线 → 铺铜与过孔 → DRC，每步回读核对 | `easyboard build` |
 | 选型核对 | 按立创编号核对型号、封装、基础库 / 扩展库；搜索时过滤社区伪编号 | `easyboard parts` |
 | 读数据手册 | 下载立创手册并在本地解析引脚表（编号、名称、类型、复用功能），与编辑器符号比对，可写入规格 | `easyboard datasheet` |
+| 常用器件表 | 1000 个已在嘉立创器件库核对过的通用器件（E24 电阻 4 种封装、常用电容、二极管、TVS / ESD、MOS、三极管、晶振、磁珠、保险丝、连接器、运放、接口芯片），基础库优先，附符号脚序；电路模板的阻容编号由它给出 | `easyboard common` |
 | 电路库 | 16 个常用电路模板（降压、线性稳压、输入防护、USB-C、RS-485、光耦输入、继电器、传感器、指示灯、按键、复位、晶振、分压等），元件值由程序计算 | `easyboard circuit` |
 | 电源设计 | 电源树与电流预算；在低压差稳压器与降压芯片中选型并给出理由；电源主干先布、报告最窄处承载电流；按需铺铜 | `easyboard circuit power`、`build` |
+| 硬件知识与计算 | 电源变换、器件降额、布局与测量、EMC 与安规、量产验证、MCU / 物联网小板、现场接口、电机驱动、模拟前端、电池、读数据手册、热设计、可制造性、信号完整性（121 条，每条标注依据，另有 60 余条易错说法速查）；占空比、纹波、损耗、效率、降额、电解寿命、死区、I²C 上拉、ADC 源阻抗由固定程序计算 | `easyboard calc`、Skill 的 `references/hardware/` |
+| 器件降额核对 | 立创参数 + 规格里的电压 / 电流：电容耐压、二极管、TVS（含钳位电压）、MOSFET、保险丝、稳压器、降压电感饱和电流；查不到应力的列为跳过并说明 | `easyboard lint --parts`、`build` |
+| 发版核对 | 导出 Gerber / BOM / 坐标文件 / IPC 网表并核对：层齐全、BOM 与规格一致（防空编号与「型号.1」）、坐标在板框内、扩展库种类与同值同封装的基础库替代、过孔压焊盘、PCB 网表与规格一致；下单文件写到运行目录 `release/` | `easyboard release`、`build` 最后一步 |
 | 原理图 | 按功能块分区自动绘制，导出网表逐脚核对 | `build` |
 | 电源仿真 | ngspice 核对电源电压、压差余量、功耗、LED 电流、器件降额，模型由器件参数生成 | `easyboard sim` |
 | PCB | 规则排布（不用编辑器自动布局）；相关器件对齐直连，不行才走 45° 拐角；地平面、缝合过孔、散热过孔；DRC 为 0 | `build`、`plan` |
 | 可复现 | 规格相同则结果相同，换模型也一样；离线算出排布与布线计划；回归存档锁定结果 | `easyboard plan`、`selftest`、`golden` |
-| 原位修改 | 在已有板子上更新原理图与 PCB，不新建工程、不删其他内容 | `build --target modify`、`reroute` |
+| 原位修改 | 在已有板子上更新原理图与 PCB，支持多页原理图（器件可跨页移动），不新建工程、不删其他内容 | `build --target modify`、`reroute` |
 | 省 token | 每步一条命令、几行输出；失败时摘要直接给出原因与位置 | `easyboard summary` |
 | 自动排查 | 客户端打不开、没有窗口、连不上时逐项检查并自动修复 | `easyboard doctor --fix` |
 | 多宿主 | 一条命令装入 Claude Code、Codex、OpenCode；macOS、Windows 与 Linux | `easyboard skills install` |
@@ -82,6 +88,8 @@ python3 -m venv .venv                        # Windows：py -m venv .venv
 | 找不到 `easyboard` 命令 | 没有安装 | 在仓库里 `pip install -e .`，或在仓库目录用 `python3 -m easyboard` |
 | Agent 看不到 Skill | 没有装到该宿主 | `easyboard skills install --host codex`（或 `opencode`、`all`） |
 | 命令被中途终止 | 宿主的命令超时太短（`build` 需要 30–60 秒） | 调大该宿主的命令超时 |
+| 运行中途报 `SESSION_CLOSED` | 会话被外部关掉，通常是另一个程序用编辑器命令行 `session close` 清理会话时把正在跑的运行一起关了 | 同一工程同一时间只跑一个运行；清理会话只用 `easyboard doctor --fix`（只关运行已结束的遗留会话），不要直接 `session close`；等别的运行结束后重跑 |
+| 「PCB 文档未能加载（notLoaded）」「获取所有器件失败，请先激活图页」或 `PROJECT_BUSY` | 同一工程被另一个会话占着：上一次失败或被终止的运行留下的无头会话、另一个仍在跑的运行，或编辑器窗口里开着这块 PCB | 本程序留下的遗留会话会在下次运行前自动关闭；另一个运行在用就等它结束；提示来源不明时确认没有别的程序在用，再运行 `easyboard doctor --fix`；编辑器窗口里开着的 PCB 标签页先关掉 |
 
 ## 作为 Agent Skill 使用
 
@@ -103,15 +111,20 @@ easyboard skills install --scope project       # 装进当前仓库（.claude/sk
 easyboard parts C8734 C84681                   # 核对料号：每个一行（型号、封装、基础 / 扩展库）
 easyboard pins C84681                          # 查符号引脚号与引脚名
 easyboard datasheet C8734 --spec spec.json --ref U1   # 读数据手册引脚表（本地解析），与符号比对，把用到的引脚名写入规格
+easyboard common R 4.7k                        # 常用器件表：已核对的编号，基础库在前（common 不带参数列出类别）
+easyboard fab 4                                # 嘉立创工艺取值：两层 / 四层 / 六层的 DRC 规则、加工能力、默认叠层
 easyboard circuit list                         # 电路库：16 个常用电路模板
 easyboard circuit add spec.json buck vin_net=VIN vout_net=5V vin=24 vout=5 current_ma=1000   # 计算元件值并写入规格
 easyboard circuit power vin=5 vin_min=4.4 vout=3.3 current_ma=300   # 电源选型：低压差稳压器还是降压
+easyboard calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n   # 硬件计算：占空比、纹波、损耗、效率（另有 derate、ecap-life、deadtime）
 easyboard lint examples/stm32-ldo/spec.json    # 检查规格缺漏
+easyboard lint examples/stm32-ldo/spec.json --parts tests/fixtures/stm32-ldo.parts.json   # 同时做器件降额核对（parts.json 由 easyboard parts --json C… 生成）
 easyboard sim examples/stm32-ldo/spec.json --parts tests/fixtures/stm32-ldo.parts.json   # 电源网络仿真（ngspice）
 easyboard build examples/stm32-min/spec.json --decide agent      # 跑闭环：每步一行，最后十几行摘要
 easyboard summary --board stm32-ldo            # 再看某块板最近一次运行的摘要（失败时列出关键细节）
 easyboard boards --project demo1               # 列出工程里的板子
 easyboard inspect --project demo1 --board stm32-ldo              # 只读查看 PCB：走线、过孔、铺铜、DRC
+easyboard release --project demo1 --board stm32-ldo --spec examples/stm32-ldo/spec.json   # 发版核对：导出并核对 Gerber / BOM / 坐标 / IPC 网表，下单文件写到运行目录 release/（build 最后也会跑）
 easyboard plan examples/stm32-ldo/spec.json --footprints tests/fixtures/stm32-ldo.footprints.json   # 离线排布与布线计划
 easyboard reroute --project demo1 --board stm32-min --spec examples/stm32-min/spec.json   # 按固定方案重布（原位修改，先征得同意）
 easyboard selftest                             # 不开编辑器的自检：测试 + 示例规格检查

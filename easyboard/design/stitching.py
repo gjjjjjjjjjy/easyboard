@@ -5,8 +5,10 @@
      缩短信号回流路径、让两层地铜一起散热。网格点须满足：离板边 ≥ 0.8 mm；不在连接器与小器件的焊盘外接框（外扩 0.3 mm）内
      （多引脚芯片本体下的空余地铜可以打，帮助芯片散热）；
      过孔外缘离其他网络铜皮（焊盘、走线、过孔）≥ 0.5 mm（保证覆铜能把过孔包住）；离已有过孔中心 ≥ 1.5 mm。
-  V2 孤岛：铺铜后检查每一块顶层地铜皮，里面至少有一个地过孔或地焊盘；没有的在铜皮内部补一个过孔，
-     补不进去的列为孤岛（悬空铜皮）报告。
+  V2 补孔与孤岛：铺铜后检查每一块顶层地铜皮。里面有地过孔 / 地焊盘、或贴着地焊盘的，算连好；
+     只靠地走线连上的在铜皮内部补一个过孔（缩短回流路径），放不下就算了（已连上，报告里单列）；
+     连地走线也不碰的才是孤岛（悬空铜皮）——覆铜设为不保留孤岛，编辑器一般已删掉，仍有就报告位置。
+     判断与编辑器一致：只看过孔 / 焊盘中心会把「经地走线连上」「贴着焊盘边、焊盘中心不在外框内」的铜皮误报成孤岛。
   V3 散热：器件最大的贴片焊盘、面积 ≥ 2 mm² 且是中位数的 3 倍以上（芯片底部散热焊盘、稳压器散热片）才算散热焊盘。
      接地的在焊盘内按 1.0 mm 间距打过孔阵列到底层地（焊盘内过孔下单时需塞孔或盖油）；接电源的不打孔（底层是地），
      说明热量经顶层该网络铜皮散开。普通引脚焊盘不打焊盘内过孔（会吸锡）。
@@ -17,13 +19,13 @@ from __future__ import annotations
 
 import math
 
-from .ground import CLEAR as PAD_CLEAR, TRACK, VIA_DIA, VIA_HOLE, _pad_box, _pt_seg
+from .ground import CLEAR as PAD_CLEAR, TRACK, VIA_DIA, VIA_HOLE, _pad_box, _pt_seg, _seg_dist
 
 MM = 1 / 0.0254
 PITCH = 2.5 * MM
-EDGE_IN = 0.8 * MM
+from .clearance import STITCH_EDGE as EDGE_IN   # 统一取自 clearance.py
 HULL_MARGIN = 0.3 * MM
-OTHER_CLEAR = 0.5 * MM
+from .clearance import STITCH_CLEAR as OTHER_CLEAR
 VIA_SPACING = 1.5 * MM
 THERMAL_MIN_MM2 = 2.0
 THERMAL_PITCH = 1.0 * MM
@@ -40,7 +42,8 @@ def _box_dist(p, b) -> float:
 class Copper:
     """已有铜皮（焊盘、走线、过孔），用于判断候选过孔点是否安全。"""
 
-    def __init__(self, pads: dict, lines: list[dict], vias: list[dict], hulls: list[tuple]):
+    def __init__(self, pads: dict, lines: list[dict], vias: list[dict], hulls: list[tuple], slots: list[dict] | None = None):
+        self.slots = list(slots or [])
         self.pads = [(_pad_box(p), p["net"]) for c in pads.values() for p in c["pads"]]
         self.lines = [((l["x0"], l["y0"]), (l["x1"], l["y1"]), (l.get("width") or TRACK) / 2, l["net"]) for l in lines]
         self.vias = [((v["x"], v["y"]), (v.get("d") or VIA_DIA) / 2, v["net"]) for v in vias]
@@ -48,6 +51,10 @@ class Copper:
 
     def ok(self, p, net: str, other_clear: float = OTHER_CLEAR, spacing: float = VIA_SPACING, use_hulls: bool = True) -> bool:
         if use_hulls and any(h[0] <= p[0] <= h[2] and h[1] <= p[1] <= h[3] for h in self.hulls):
+            return False
+        from .ground import _slot_dist
+        from .slots import SLOT_CLEAR
+        if any(_slot_dist(p, sh) < R + SLOT_CLEAR for sh in self.slots):   # 槽孔 / 定位孔（不论网络）
             return False
         for b, n in self.pads:
             need = R + (other_clear if n != net else PAD_CLEAR)
@@ -82,8 +89,22 @@ def _hulls(pads: dict) -> list[tuple]:
     return out
 
 
+def thermal_pad(c: dict) -> tuple[dict, float] | None:
+    """器件 c 的散热焊盘：最大的贴片焊盘，面积 ≥ 2 mm² 且是中位数的 3 倍以上（≥ 3 个焊盘的器件）。返回 (焊盘, 面积 mm²)；没有返回 None。
+    plan_stitching（V3）与 design/via_check.py（盘中孔核对）共用这一判定。"""
+    smd = [p for p in c["pads"] if not p.get("tht")]
+    if len(c["pads"]) < 3 or not smd:
+        return None
+    areas = sorted(((_pad_box(p)[2] - _pad_box(p)[0]) * (_pad_box(p)[3] - _pad_box(p)[1]), p["num"]) for p in smd)
+    big_area, big_num = areas[-1]
+    median = areas[len(areas) // 2][0] if len(areas) > 1 else big_area
+    if big_area / MM / MM < THERMAL_MIN_MM2 or big_area < 3 * median:
+        return None
+    return next(q for q in smd if q["num"] == big_num), big_area / MM / MM
+
+
 def plan_stitching(pads: dict, board_mil: tuple[float, float], ground: str | None, lines: list[dict], vias: list[dict],
-                   pours: list[dict]) -> dict:
+                   pours: list[dict], slots: list[dict] | None = None) -> dict:
     """lines / vias：布线后读回的走线与过孔（与 pads 同一坐标系）；pours：分区铺铜计划（net、layer、rect）。"""
     notes: list[str] = []
     out = {"stitch": [], "thermal": [], "notes": notes, "rules": {"pitchMm": PITCH / MM, "edgeMm": EDGE_IN / MM,
@@ -91,21 +112,15 @@ def plan_stitching(pads: dict, board_mil: tuple[float, float], ground: str | Non
     if not ground:
         notes.append("没有地网络，不打过孔")
         return out
-    cu = Copper(pads, lines, vias, _hulls(pads))
+    cu = Copper(pads, lines, vias, _hulls(pads), slots)
     # V3 散热过孔：只给真正的散热焊盘（器件最大的焊盘、面积是中位数的 3 倍以上、≥ 2 mm²）。
     # 在地网络上：焊盘内过孔阵列到底层地；在电源网络上（如稳压器散热片）：底层是地不能打孔，只说明靠顶层该网络铜皮散热
     for ref, c in sorted(pads.items()):
-        smd = [p for p in c["pads"] if not p.get("tht")]
-        if len(c["pads"]) < 3 or not smd:
+        hit = thermal_pad(c)
+        if not hit:
             continue
-        areas = sorted(((_pad_box(p)[2] - _pad_box(p)[0]) * (_pad_box(p)[3] - _pad_box(p)[1]), p["num"]) for p in smd)
-        big_area, big_num = areas[-1]
-        median = areas[len(areas) // 2][0] if len(areas) > 1 else big_area
-        if big_area / MM / MM < THERMAL_MIN_MM2 or big_area < 3 * median:
-            continue
-        p = next(q for q in smd if q["num"] == big_num)
+        p, area = hit
         b = _pad_box(p)
-        area = big_area / MM / MM
         if p["net"] != ground:
             notes.append(f"{ref}.{p['num']}（{p['net']}）为散热焊盘 {area:.1f} mm²：底层是地平面，不打过孔，热量经顶层 {p['net']} 铜皮散开")
             continue
@@ -185,9 +200,59 @@ def _ring_dist(p, ring) -> float:
     return min(_pt_seg(p, ring[i], ring[(i + 1) % len(ring)]) for i in range(len(ring)))
 
 
-def islands(fills: list[list[list[tuple]]], anchors: list[tuple]) -> list[int]:
-    """fills：一层上各块铜皮的环（外框 + 孔）。anchors：地过孔与地焊盘中心。返回没有任何锚点落在外框内的铜皮序号。"""
-    return [k for k, rings in enumerate(fills) if rings and not any(_inside(a, rings[0]) for a in anchors)]
+def ground_touch(pads: dict, lines: list[dict], ground: str, layer: int = 1) -> list[tuple]:
+    """该层上的地铜（走线、焊盘），表示为「线段 + 半宽」，供孤岛判断用。焊盘按长轴线段 + 短边一半近似（圆角矩形）。"""
+    out = []
+    for l in lines:
+        if l.get("net") == ground and l.get("layer", 1) == layer:
+            out.append(((l["x0"], l["y0"]), (l["x1"], l["y1"]), (l.get("width") or 0) / 2))
+    for c in pads.values():
+        for q in c["pads"]:
+            if q.get("net") != ground:
+                continue
+            w, h = q.get("w") or 0, q.get("h") or 0
+            ang = math.radians(q.get("rot") or 0) + (0 if w >= h else math.pi / 2)
+            half, r = abs(w - h) / 2, min(w, h) / 2
+            dx, dy = math.cos(ang) * half, math.sin(ang) * half
+            out.append(((q["x"] - dx, q["y"] - dy), (q["x"] + dx, q["y"] + dy), r))
+    return out
+
+
+def islands(fills: list[list[list[tuple]]], anchors: list[tuple], touch: list[tuple] = ()) -> list[int]:
+    """fills：一层上各块铜皮的环（外框 + 孔）。anchors：地过孔与地焊盘中心。touch：同层地铜（ground_touch）。
+    与编辑器判断一致（覆铜不保留孤岛，编辑器只留下碰到同网络铜的铜皮）：铜皮碰到任何一处地铜——锚点在外框内、
+    地走线或地焊盘与外框接触——就算连上；都不碰的才是孤岛。只看锚点会把「经地走线连上」「贴着焊盘边、焊盘中心不在外框内」
+    的铜皮误报成孤岛。返回孤岛的序号。"""
+    out = []
+    for k, rings in enumerate(fills):
+        if not rings:
+            continue
+        outer = rings[0]
+        if any(_inside(a, outer) for a in anchors):
+            continue
+        xs, ys = [p[0] for p in outer], [p[1] for p in outer]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        hit = False
+        for a, b, r in touch:
+            m = r + 1.0
+            if max(a[0], b[0]) + m < box[0] or min(a[0], b[0]) - m > box[2] or max(a[1], b[1]) + m < box[1] or min(a[1], b[1]) - m > box[3]:
+                continue
+            if _inside(a, outer) or _inside(b, outer) or \
+                    min(_seg_dist(a, b, outer[i], outer[(i + 1) % len(outer)]) for i in range(len(outer))) <= m:
+                hit = True
+                break
+        if not hit:
+            out.append(k)
+    return out
+
+
+def island_info(rings: list[list[tuple]]) -> dict:
+    """孤岛的外接框、面积、中心（mil，板框坐标），写进报告便于定位。"""
+    outer = rings[0]
+    xs, ys = [p[0] for p in outer], [p[1] for p in outer]
+    area = abs(sum(outer[i][0] * outer[(i + 1) % len(outer)][1] - outer[(i + 1) % len(outer)][0] * outer[i][1] for i in range(len(outer)))) / 2
+    return {"bbox": [round(min(xs), 1), round(min(ys), 1), round(max(xs), 1), round(max(ys), 1)],
+            "areaMil2": round(area), "center": [round(sum(xs) / len(xs), 1), round(sum(ys) / len(ys), 1)]}
 
 
 def plan_island_vias(fills: list[list[list[tuple]]], lonely: list[int], cu: Copper, ground: str, step: float = 10.0) -> tuple[list[dict], list[int]]:

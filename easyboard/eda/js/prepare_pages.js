@@ -1,4 +1,5 @@
 // 按排布结果准备图页：数量不够就新建，再依次改名（分页模式下每个功能块一页）。
+// 实测 4.1.126 在 CLI 会话中改名接口返回 false、名字不变；调用方按返回的实际图页名继续。
 // args: { projectId, schematicUuid, names: ["MCU 最小系统", ...] }
 const a = __CLI__.args;
 const log = [];

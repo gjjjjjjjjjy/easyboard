@@ -22,4 +22,4 @@ easyboard = "easyboard.cli:main"
 include = ["easyboard*"]
 
 [tool.setuptools.package-data]
-easyboard = ["eda/js/*.js", "skills/**/*"]
+easyboard = ["eda/js/*.js", "skills/**/*", "data/*.json"]

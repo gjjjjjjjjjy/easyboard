@@ -23,14 +23,17 @@ description: >
 | 目的 | 命令 | 输出 |
 | --- | --- | --- |
 | 环境 / 打不开 | `easyboard doctor`，有 ✗ 时 `easyboard doctor --fix` | 逐项检查客户端、环境、连接、窗口；`--fix` 自动启动客户端、新开窗口 |
+| 常用器件 | `easyboard common`；`common R 4.7k`、`common C 10u --min-v 16`、`common TVS --min-v 24`、`common --text SS34` | 已核对的通用器件表（1000 个：E24 电阻、电容、二极管、TVS / ESD、MOS、三极管、晶振、磁珠、保险丝、连接器、运放、接口芯片等），基础库在前，8 脚以内显示符号脚序；被动器件先查这里，表里没有再用 `parts` 核对 |
+| 工艺取值 | `easyboard fab [2|4|6]` | 嘉立创两层 / 四层 / 六层：编辑器 DRC 规则（设计以它为准）、官网加工能力、EasyBoard 取值、默认叠层与介电常数 |
 | 核对料号 | `easyboard parts C8734 C1525 …` | 每个料号一行：型号、封装、基础 / 扩展库 |
 | 查引脚号 | `easyboard pins C8734 …` | 每个器件一行：脚号=符号引脚名 |
 | 读数据手册 | `easyboard datasheet C8734 [--spec spec.json --ref U1]` | 本地解析手册引脚表（编号、名称、类型、复用功能），与符号的一致率；加 --spec / --ref 把用到的引脚名写入 pinNames；提示「没有可识别的引脚表」时人工核对 |
 | 常用电路 | `easyboard circuit list`；`circuit show 名称`；`circuit add spec.json 名称 参数=值 …` | 16 个模板（电源、降压、输入防护、USB-C、RS-485、光耦输入、继电器、传感器、指示灯、按键、复位、晶振、分压等），元件值由程序算并写入规格；输出里的「待办」必须处理 |
 | 电源选型 | `easyboard circuit power vin=5 vin_min=4.4 vout=3.3 current_ma=300` | 在低压差稳压器与降压芯片中选，并给出每个候选的理由 |
-| 检查规格 | `easyboard lint spec.json` | 错误必须改，建议尽量补 |
+| 硬件计算 | `easyboard calc list`；`calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n`；`calc derate mosfet-vds rated=650 stress=480`；`calc ecap-life …`；`calc deadtime …`；`calc i2c-pullup vdd=3.3 cb=100p mode=fast`；`calc adc-source bits=12 ts=10u cadc=5p rain=1k` | 占空比、电感纹波与有效值、损耗、效率、降额、电解寿命、死区下限、I²C 上拉范围、ADC 最大源阻抗；数值一律由程序算，不心算（见「硬件知识」） |
+| 检查规格 | `easyboard lint spec.json [--parts parts.json]` | 错误必须改，建议尽量补；给 `--parts`（`easyboard parts --json C… > parts.json`）时同时核对器件降额 D01–D10：电容耐压、二极管、TVS（含钳位电压对同网络器件）、MOSFET、保险丝、稳压器输入与电流、降压电感饱和电流；查不到应力的列为「跳过」并写明原因 |
 | 仿真电源 | `easyboard sim spec.json` | 电压、稳压器余量 / 功耗、LED 电流等几行结果（`build` 也会自动跑） |
-| 跑闭环 | `easyboard build spec.json --decide agent` | 每步一行，最后是十几行摘要 |
+| 跑闭环 | `easyboard build spec.json --decide agent` | 每步一行，最后是十几行摘要（含 `derating` 降额核对一步，不通过只标 ⚠，不阻塞） |
 | 看结果 | `easyboard summary [运行目录] [--board 名]` | 同上摘要；失败时列出关键细节 |
 | 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B` | 板子列表；走线 / 过孔 / 铺铜 / DRC |
 | 只看计划 | `easyboard plan spec.json --footprints <运行目录>/steps/NN_pcb_prepare.json --out plan.json` | 离线排布与布线计划 |
@@ -41,7 +44,11 @@ description: >
    默认：工程不存在新建工程、存在则新建板子（不动原有内容）；布线 `chamfer45`；信号线 8 mil。
    交给 Agent 用 `--decide agent`；用户自己定则用 `--target new-project|new-board|modify`、`--route-style`、`--signal-width`。
    未给 `--decide` 又缺设置时，`build` 以退出码 6 停止并给出问句。
-2. **选器件**：给出候选料号，`parts` 核对（优先基础库，社区伪编号 C99… 不用）。
+2. **选器件**：电阻、电容、分立器件先查 `common`（已核对、基础库优先；同一阻值 0603 基础库常比 0402 多）；其余给出候选料号，`parts` 核对（优先基础库，社区伪编号 C99… 不用）。
+   二极管、TVS 的 1 脚不一定是阴极（SMBJ24A 与 SMBJ28A 的符号就相反），按 `common` / `pins` 给出的脚名连线。
+   24 V 工业电源按 −15 % / +20 % 算上限 28.8 V（FIO-01）：`input-protect` 会选关断电压够的 TVS（24 V 时为 SMBJ33A，钳位 53.3 V），
+   下游降压芯片与电容的耐压要高于钳位电压；`lint --parts` 报 D04 / D07 时按提示换 60 V 级降压芯片，不要换更低档 TVS（会在正常电压下导通）。
+   24 V 数字量输入用 `opto-input`（默认 IEC 61131-2 Type 1，阻值由程序按最差条件求出）；它列出「Type 3 用电阻无解」时改用限流型输入芯片。
 3. **写规格**：格式见 [references/spec-format.md](references/spec-format.md)。芯片先用 `datasheet` 读手册引脚表（选脚看复用功能），连好网络后用 `datasheet … --spec --ref` 把引脚名写入 `pinNames`；手册读不出时再按手册人工填写
    （程序会和符号逐脚核对，不一致时先查手册，不要改 `pinNames` 迁就符号）。电源网络写 `netProps.<网>.currentMa`（必要时 `voltageV`），
    它决定线宽、稳压器散热铺铜；不要随手写 `pour: true`。用 `blocks` 按功能分组，滤波电容和它的芯片同组。然后 `lint`。
@@ -51,18 +58,51 @@ description: >
    - `pin_names` 不一致：核对手册与料号。
    - `check_pcb` 规则不通过：用 `pcb.placement` 提示（连接器 `edge`、电容 `near`）。
    - `pcb_route` / `pcb_stitch` 有 DRC：不要手工补线，看摘要列出的违规位置，改规格或排布提示后重跑。
+     间距只差零点几 mil、且一方是过孔的，多半是编辑器布线引擎在连接器旁硬塞：同样不要手工挪（下次重布会回来、别的板子还会出）。
+     按设计文档「疑难模式：连接器附近的电源入口」的顺序查：`routing_plan.json` 的 `direct.left` 里电源入口为什么留给了引擎、电源脚前方是否被别的器件挡住、`fp_slots` 步骤是否读出了槽孔；把结论报告给用户。规则见 [references/layout-rules.md](references/layout-rules.md) 的 P8 与布线第 5 条。
 5. **汇报**：工程路径、摘要里的结果（网表一致、直连条数、过孔、DRC）、未解决的问题；提醒用户下单前人工复查关键网络
    （晶振、USB 差分、大电流回路，见 [references/routing-guide.md](references/routing-guide.md) 第 3.5 节）。
    能看图就看运行目录的 `pcb_routed.png`、`schematic.png`；不能看图读 `routing.md`、`schematic_preview.md`。
 
 规则细节（排布、布线、铺铜、过孔）见 [references/layout-rules.md](references/layout-rules.md)，需要时再读。
 
+## 硬件知识
+
+选型、核算、评审或回答用户的硬件问题时，先读 [references/hardware/index.md](references/hardware/index.md)（含「易错说法速查」），再只读对应的那一份：
+
+| 场景 | 读 |
+| --- | --- |
+| 拓扑选择、Buck 公式、损耗与效率、死区、栅极电阻、反激气隙 | [power-conversion.md](references/hardware/power-conversion.md) |
+| MOSFET、铝电解、陶瓷电容、电感、NTC、采样方案、降额比例 | [components.md](references/hardware/components.md) |
+| 功率回路、驱动回路、采样电阻布局、示波器测量 | [layout-and-measurement.md](references/hardware/layout-and-measurement.md) |
+| 传导 EMI、X / Y 电容、电气间隙与爬电距离、浪涌 | [emc-safety.md](references/hardware/emc-safety.md) |
+| 量产前要做哪些验证、每项怎么判 | [validation.md](references/hardware/validation.md) |
+| MCU / 物联网板：去耦取值、复位与启动脚、晶振、GPIO、I²C、UART / RS-485、USB 设备、ADC、ESD、无线模块、低功耗、下载调试、首次上电 | [iot-board.md](references/hardware/iot-board.md) |
+| 现场接口：防反接、保险丝、热插拔、24 V 数字量输入、光耦与隔离、继电器与晶体管输出、4–20 mA、CAN、端子与屏蔽 | [field-io.md](references/hardware/field-io.md) |
+| 电机与执行器：堵转电流、H 桥、PWM、衰减、泵升、限流、步进、BLDC、电磁阀 / 风扇 / 舵机 | [motor-drive.md](references/hardware/motor-drive.md) |
+| 模拟前端：运放、偏置、滤波、比较器、电流检测、NTC / RTD / 热电偶、电桥 | [analog.md](references/hardware/analog.md) |
+| 电池：充电、保护板、电源路径、一次电池、超级电容、电池电压检测 | [battery.md](references/hardware/battery.md) |
+| 读数据手册：绝对最大值、典型 / 保证值、热参数、引脚表与裸焊盘、勘误、分销商参数、替换料 | [datasheet-reading.md](references/hardware/datasheet-reading.md) |
+| 板级热设计：结温估算、铜面积、散热过孔、外壳内温升、热测量 | [thermal.md](references/hardware/thermal.md) |
+| 可制造性与下单：封装、基础库 / 扩展库、钢网、丝印、坐标、拼板、测试点、BOM | [manufacturing.md](references/hardware/manufacturing.md) |
+| 什么时候按高速处理：临界长度、回流、阻抗、端接、差分、串扰 | [signal-integrity.md](references/hardware/signal-integrity.md) |
+
+用法：数值用 `easyboard calc` 算；结论里写出条目编号（如 CMP-03）；标【经验】的比例要告诉用户这是经验值，公司规范不同时以规范为准；
+标【未核实】的不当结论交付。涉及交流市电、隔离、千瓦级功率时，先向用户确认安规等级和认证目标，不用小板的默认做法硬套；
+爬电 / 间隙等安规数值查标准表，不凭记忆写。`build` 摘要里 `derating` 报 error / warn 时，按它给出的条目编号读对应条目，换器件或改规格（比如把 TVS 换成钳位更低的型号），不要忽略；
+只有一两项「跳过」的原因是缺 `netProps.currentMa` / `voltageV` 时，补上再核对。
+
 ## 规则
 
 - 原位修改（`--target modify`）须用户同意；不删除、不清空用户工程中的其他内容；只关闭自己打开的编辑器会话。
+- 原位修改支持多页原理图（按规格的 layout 重新规划，器件可跨页移动）。报 `pcb_new_parts` 时原理图已完成：把列出的位号告诉用户，征得同意后加 `--relayout` 重跑（会清掉程序生成的走线、过孔、覆铜后重排），或请用户在编辑器里摆好这些器件后再跑一次 modify。
 - `build` 报运行模式不是半离线时（全离线会用过旧的离线器件库，符号和封装出错）：运行 `easyboard doctor --fix` 切到半离线后重试。
 - 连不上编辑器、客户端打不开或没有窗口时：运行 `easyboard doctor --fix` 一次，再重试原命令；仍失败就把 doctor 的输出告诉用户并停止。客户端卡死需要重启时，先征得用户同意再运行 `easyboard doctor --restart`（会停止客户端）。
-- 提示 PCB 未能加载时，请用户在其他窗口关闭该 PCB 标签页后重试。
+- 提示 PCB 未能加载时，请用户在其他窗口关闭该 PCB 标签页后重试。报 `PROJECT_BUSY`（工程正被另一个运行或来源不明的会话占用）时不要反复重试：
+  另一个运行在用就等它结束；提示「来源不明」时请用户确认没有别的程序在用，再运行 `easyboard doctor --fix` 关闭遗留会话。
+- 不要直接用编辑器命令行的 `session close` 关会话（包括「先 session list 再全部关掉」的清理脚本）：它不知道会话属于哪个运行，
+  会把另一个正在跑的运行的会话关掉，对方中途报 `SESSION_CLOSED`。清理只用 `easyboard doctor --fix`（只关运行已结束的遗留会话）。
+  同一工程同一时间只跑一个 `build` / `modify`；中途报 `SESSION_CLOSED` 时先查是否有别的程序在跑同一工程，等它结束后重跑，不要去关它的会话。
 - 报 `ENV_BLOCKED`（沙箱或客户端数据目录权限，如 macOS「文稿」权限）时，把提示原样告诉用户并停止，不要反复重试：每次启动编辑器 CLI 都会让客户端弹「文件权限不足」。需要用户让命令在沙箱外运行，或按提示放行数据目录权限。
 - 不编造料号、引脚号或测试结果；拿不准的参数标为待确认。
 - 独立审查（可选）：easyeda-schematic-review skill。

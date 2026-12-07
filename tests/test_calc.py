@@ -2,7 +2,7 @@
 import math
 import unittest
 
-from easyboard.calc import CalcError, buck, deadtime, derate, ecap_life, run, si
+from easyboard.calc import CalcError, adc_source, buck, buck_ripple, deadtime, derate, ecap_life, i2c_pullup, run, si
 
 # 同步降压 200 V → 100 V / 10 A，100 kHz，100 µH，两管 20 mΩ，tr 25 ns，tf 15 ns，其他损耗 2 W
 BUCK = dict(vin=200, vout=100, iout=10, fsw="100k", l="100u", rds_hs="20m", rds_ls="20m", tr="25n", tf="15n", p_other=2)
@@ -104,6 +104,64 @@ class DeadtimeTest(unittest.TestCase):
         a = deadtime(td_off="60n", tf="15n", td_on="20n", io=10, fsw="100k")
         b = deadtime(td_off="120n", tf="15n", td_on="20n", io=10, fsw="100k")
         self.assertGreater(b["p_body_w"], a["p_body_w"])
+
+
+class BuckRippleTest(unittest.TestCase):
+    def test_matches_buck(self):
+        a, b = buck_ripple(200, 100, 10, 100e3, 100e-6), buck(**BUCK)
+        self.assertAlmostEqual(a["ripple_pp_a"], b["ripple_pp_a"])
+        self.assertAlmostEqual(a["il_rms_a"], b["il_rms_a"])
+        self.assertTrue(a["ccm"])
+        self.assertFalse(buck_ripple(200, 100, 2, 100e3, 100e-6)["ccm"])
+
+
+class NewDerateKindsTest(unittest.TestCase):
+    def test_boundaries(self):
+        self.assertEqual(derate("cap-ceramic", 25, 16.5)["verdict"], "ok")      # 66 % ≤ 2/3（额定 ≥ 1.5 × 工作）
+        self.assertEqual(derate("cap-ceramic", 25, 17)["verdict"], "fail")
+        self.assertEqual(derate("tvs-standoff", 28, 24)["verdict"], "ok")
+        self.assertEqual(derate("tvs-standoff", 5.25, 5)["verdict"], "ok")       # USBLC6 接 5 V VBUS
+        self.assertEqual(derate("fuse-hold", 0.5, 0.45)["verdict"], "warn")      # 90 %，在 80–100 % 之间
+        self.assertEqual(derate("reg-vin", 6, 5.25)["verdict"], "ok")
+        self.assertEqual(derate("inductor-irms", 1.5, 1.4)["verdict"], "ok")
+
+
+class I2cTest(unittest.TestCase):
+    def test_ranges_match_spec_formulas(self):
+        r = i2c_pullup(vdd=3.3, cb="100p", mode="fast")
+        self.assertAlmostEqual(r["rp_max"], 300e-9 / (0.8473 * 100e-12))       # 3.54 kΩ
+        self.assertAlmostEqual(r["rp_min"], (3.3 - 0.4) / 3e-3)               # 967 Ω
+        self.assertTrue(r["feasible"])
+        self.assertTrue(r["rp_min"] <= r["choice"] <= 0.8 * r["rp_max"])
+        std = i2c_pullup(vdd=3.3, cb="100p", mode="standard")
+        self.assertAlmostEqual(std["rp_max"], 1000e-9 / (0.8473 * 100e-12))
+
+    def test_common_values_against_bus_capacitance(self):
+        # 4.7 kΩ 在 100 kHz 下对应总线电容约 ≤ 250 pF；400 kHz 下 2.2 kΩ 对应 ≤ 约 160 pF
+        self.assertAlmostEqual(1000e-9 / (0.8473 * 4700) * 1e12, 251, delta=1)
+        self.assertAlmostEqual(300e-9 / (0.8473 * 2200) * 1e12, 161, delta=1)
+
+    def test_infeasible_when_bus_capacitance_too_large(self):
+        r = i2c_pullup(vdd=3.3, cb="400p", mode="fast")                          # Rp,max 885 Ω < Rp,min 967 Ω
+        self.assertFalse(r["feasible"])
+        self.assertIsNone(r["choice"])
+        self.assertIn("没有电阻", " ".join(r["notes"]))
+        self.assertFalse(i2c_pullup(vdd=3.3, cb="500p", mode="standard")["cb_ok"])
+
+    def test_bad_mode(self):
+        with self.assertRaises(CalcError):
+            i2c_pullup(vdd=3.3, cb="100p", mode="turbo")
+
+
+class AdcTest(unittest.TestCase):
+    def test_source_impedance(self):
+        r = adc_source(bits=12, ts="10u", cadc="5p", rain="1k")
+        self.assertAlmostEqual(r["rs_max"], 10e-6 / (5e-12 * math.log(2 ** 14)) - 1000)   # ¼ LSB：k = 2
+        half = adc_source(bits=12, ts="10u", cadc="5p", rain="1k", k=1)
+        self.assertGreater(half["rs_max"], r["rs_max"])                                   # ½ LSB 要求更宽松
+
+    def test_too_short_sampling_time(self):
+        self.assertFalse(adc_source(bits=12, ts="10n", cadc="5p", rain="1k")["ok"])
 
 
 class CliTest(unittest.TestCase):

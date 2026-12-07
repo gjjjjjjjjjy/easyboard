@@ -11,7 +11,8 @@ from .spec import DesignSpec
 IC_MIN_PINS = 3
 
 
-def lint(spec: DesignSpec) -> list[dict]:
+def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
+    """parts：`resolve_parts` 结果（立创参数）。给了才做器件降额核对（D01–D10，见 design/derating.py），不给就只检查规格本身。"""
     out: list[dict] = []
     add = lambda level, code, msg: out.append({"level": level, "code": code, "message": msg})
     pins = spec.pins_by_ref()
@@ -60,6 +61,9 @@ def lint(spec: DesignSpec) -> list[dict]:
         if conns and not (spec.net_props.get(n) or {}).get("source"):
             add("info", "L12", f"{n} 取 {r['source']} 为来源，{conns} 视为对外输出；不对时在 netProps.{n}.source 指定")
     out += _check_described_pinouts(spec, pins)
+    if parts:
+        from .derating import lint_items
+        out += lint_items(spec, parts)
     if not spec.board_auto and min(spec.board_mm) <= 0:
         add("error", "L09", "固定板框尺寸无效")
     return out

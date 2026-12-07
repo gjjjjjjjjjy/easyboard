@@ -12,6 +12,20 @@ STYLES = {
     "free45": "自由 45° 走线：常规引擎，拐角 45°，不限定方向",
     "free90": "自由 90° 走线：常规引擎，拐角 90°，不限定方向",
 }
+# 布线引擎的间距规则：在 DRC 规则之上留余量，避免引擎把过孔 / 走线放在规则边上。
+# 实测（4.1.126，ch340-usb3v3）：引擎在 Type-C 的 GND 多边形焊盘旁打的 5V 过孔间距 5.7 mil，规则 ≥ 6 mil，DRC 报错。
+# 基准取编辑器默认规则 copperThickness1oz 的安全间距 6 mil（DRC 报文 "should be >= 6mil"）；只对极速引擎生效，常规引擎沿用板子的 DRC 规则。
+from .clearance import DRC_BASE as DRC_CLEARANCE_MIL   # 统一取自 clearance.py
+ENGINE_MARGIN_MIL = {"clearance": 1.0, "padClearance": 2.0, "viaPadGap": 2.0}
+
+
+def engine_rules() -> dict:
+    from .ground import VIA_DIA, VIA_HOLE
+    r = {k: DRC_CLEARANCE_MIL + m for k, m in ENGINE_MARGIN_MIL.items()}
+    r["via"] = {"d": round(VIA_DIA, 2), "h": round(VIA_HOLE, 2)}   # 引擎打的信号过孔与地过孔同尺寸（0.6 / 0.3 mm）
+    return r
+
+
 DEFAULT_STYLE = "chamfer45"  # 用户偏好 45°（2026-12-06）；仍须用户确认
 # 给用户选择时展示的影响说明，依据见 skills/easyboard/references/routing-guide.md（第 1.1 节）。
 # 所有风格都只作用于直连之后剩下的连接：靠在一起的器件已由固定脚本直线 / 45° 夹角直连，电源分域时电源由覆铜连通。
@@ -40,6 +54,7 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict]) -> dict
                    {"id": 2, "use": "signal", "dir": "V", "bias": directional["bias"]}],
         "cost": {"turn45": directional["turn45"]},
         "corner": {"chamfer": directional["chamfer"]},
+        "rules": engine_rules(),
         "classes": classes,
         "skipNets": skip_nets,
         "keepExisting": True,

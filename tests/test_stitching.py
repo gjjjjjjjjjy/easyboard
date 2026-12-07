@@ -50,14 +50,40 @@ class StitchTest(unittest.TestCase):
         self.assertEqual(failed, [])
         self.assertTrue(200 < made[0]["x"] < 300 and 200 < made[0]["y"] < 300)
 
+    def test_piece_touching_ground_track_or_pad_edge_is_not_an_island(self):
+        """与编辑器一致：碰到地走线、或贴着地焊盘边（焊盘中心不在铜皮外框内）的铜皮已连上，不是孤岛。"""
+        from easyboard.design.stitching import ground_touch, island_info
+        piece = [[(200, 200), (300, 200), (300, 260), (200, 260)]]          # 中间没有过孔 / 焊盘中心
+        self.assertEqual(islands([piece], []), [0])
+        track = [{"net": "GND", "layer": 1, "x0": 300, "y0": 230, "x1": 400, "y1": 230, "width": 10}]   # 地走线顶到铜皮边
+        self.assertEqual(islands([piece], [], ground_touch({}, track, "GND")), [])
+        other = [{**track[0], "net": "SIG"}]                                  # 其他网络的走线不算
+        self.assertEqual(islands([piece], [], ground_touch({}, other, "GND")), [0])
+        bottom = [{**track[0], "layer": 2}]                                   # 另一层的地走线不算
+        self.assertEqual(islands([piece], [], ground_touch({}, bottom, "GND")), [0])
+        edge_pad = {"J1": {"pads": [pad("1", 200, 230, "GND", 40, 20)]}}     # 焊盘中心在铜皮左边沿上
+        self.assertEqual(islands([piece], [], ground_touch(edge_pad, [], "GND")), [])
+        far_pad = {"J1": {"pads": [pad("1", 100, 230, "GND", 40, 20)]}}
+        self.assertEqual(islands([piece], [], ground_touch(far_pad, [], "GND")), [0])
+        info = island_info(piece)
+        self.assertEqual(info["bbox"], [200, 200, 300, 260])
+        self.assertEqual(info["areaMil2"], 6000)
+
 
 class PowerPourTest(unittest.TestCase):
     def test_theta_to_area(self):
         from easyboard.design.power import theta_to_area
-        self.assertAlmostEqual(theta_to_area(135), 16)
-        self.assertAlmostEqual(theta_to_area(107), 100)
-        self.assertTrue(16 < theta_to_area(118) < 100)
-        self.assertIsNone(theta_to_area(40))
+        self.assertAlmostEqual(theta_to_area(136), 8)          # TI LM1117：最小焊盘 8 mm² → 136 °C/W
+        self.assertAlmostEqual(theta_to_area(84), 194)
+        self.assertTrue(8 < theta_to_area(130) < 43)
+        self.assertIsNone(theta_to_area(60))                  # 645 mm² 也只到 66 °C/W
+
+    def test_package_family(self):
+        from easyboard.design.power import package_family
+        self.assertEqual(package_family("C5446")[0], "SOT-23")     # XC6206，SOT-23-3L
+        self.assertEqual(package_family("C82942")[0], "SOT-23")    # ME6211，SOT-23-5
+        self.assertEqual(package_family("C6186")[0], "SOT-223")    # AMS1117
+        self.assertEqual(package_family("C99999999"), (None, ""))
 
     def test_stitch_skips_power_patch(self):
         pours = POURS + [{"net": "3V3", "layer": 1, "rect": [100, 100, 250, 200]}]

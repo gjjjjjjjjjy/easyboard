@@ -8,6 +8,11 @@
   P4 信号无源器件放在所连芯片引脚外侧，连接焊盘朝向芯片；与该引脚 ≤ 6 mm。
   P5 经信号网络串在无源器件后面的器件（如 LED 接在限流电阻后）放在该器件外侧。
   P6 器件之间留 0.5 mm 间距，全部焊盘在板框内。
+  P8 电源入口走廊：连接器上非地电源脚（如 USB-C 的 VBUS、排针的 5V）前方朝板内预留一条出线走廊
+     （宽 = 该网络线宽，长 ENTRY_LEN，另加器件间距），其他网络的器件不放进来，保证电源入口能由直连脚本出线（见 direct_route R7）；
+     同一电源网络上的器件（正对电源脚的输入电容）可以放进来，它就是入口的下一段。
+     原因（2026-12-07，ch340-usb3v3）：CC 下拉电阻贴着 CC 脚摆放，挡住相邻 VBUS 的出线，VBUS 两侧只剩 34.5 mil，
+     20 mil 电源线连不出去，引擎只能在 VBUS 焊盘里落过孔，DRC 报间距不足。
   P7 直连对齐：P3 / P3b / P4 / P5 放置的器件，其连接焊盘与目标焊盘放在同一水平或竖直线上（只沿外法向后退避让），
      使布线时能一条直线直连（见 direct_route.py）；放不下时才左右挪，改走 45° 夹角。
 spec.pcb.placement 可逐个覆盖：{"H1": {"edge": "left"}}、{"C1": {"near": "U1.24"}}、{"U1": {"atMm": [20, 15], "rotation": 0}}。
@@ -20,12 +25,14 @@ from .sch_layout import is_ground, is_power
 from .spec import DesignSpec
 
 MIL = 1 / 0.0254  # 1 mm = 39.37 mil
-CLEAR = 0.5 * MIL
+from .clearance import PART_GAP as CLEAR   # 器件外框之间（统一取自 clearance.py）
 EDGE_MARGIN = 1.5 * MIL
 CONNECTOR_GAP = 2.5 * MIL  # 自动板框时连接器与器件群的间距，留出布线通道
 VIRTUAL_BOARD = (300 * MIL, 300 * MIL)  # 自动板框时先在大画布上排布
 CONNECTOR_PREFIX = ("H", "J", "P", "CN", "CON", "USB")  # X 通常是晶振，不算连接器
 ALIGN_BACKOFF = 3 * MIL     # P7 对齐时沿外法向最多后退 3 mm
+ENTRY_LEN = 1.5 * MIL       # P8 电源入口走廊从焊盘端头朝板内的长度
+ENTRY_WIDTH = 20.0          # P8 走廊宽度下限（mil，与电源线宽下限一致）；网络线宽更宽时取线宽
 CAP_GAP = 0.6 * MIL         # 滤波电容电源焊盘中心到芯片外框的距离
 
 
@@ -55,15 +62,21 @@ def bbox(pads: list[dict], margin: float = 8) -> tuple[float, float, float, floa
 
 
 class Board:
-    def __init__(self, w: float, h: float):
+    def __init__(self, w: float, h: float, nets: dict[str, set] | None = None):
         self.w, self.h = w, h
         self.rects: dict[str, tuple[float, float, float, float]] = {}
+        # 预留区（P8 电源入口出线走廊）：键为「连接器.引脚」，值为（矩形，网络）。其他网络的器件不能放进来；
+        # 有焊盘在同一电源网络上的器件（如正对 VBUS 脚的输入电容）可以，它本身就是入口的下一段
+        self.keep: dict[str, tuple[tuple[float, float, float, float], str]] = {}
+        self.nets = nets or {}
 
     def fits(self, ref: str, r: tuple[float, float, float, float]) -> bool:
         if r[0] < 0 or r[1] < 0 or r[2] > self.w or r[3] > self.h:
             return False
-        return all(not (r[0] < o[2] + CLEAR and o[0] < r[2] + CLEAR and r[1] < o[3] + CLEAR and o[1] < r[3] + CLEAR)
-                   for k, o in self.rects.items() if k != ref)
+        hit = lambda o: r[0] < o[2] + CLEAR and o[0] < r[2] + CLEAR and r[1] < o[3] + CLEAR and o[1] < r[3] + CLEAR
+        mine = self.nets.get(ref, set())
+        return (all(not hit(o) for k, o in self.rects.items() if k != ref)
+                and all(not hit(o) for k, (o, net) in self.keep.items() if not k.startswith(ref + ".") and net not in mine))
 
 
 def _rot_aligning(fp: dict, a: str, b: str, target: tuple[float, float], direction: str) -> int:
@@ -82,8 +95,10 @@ def _rot_aligning(fp: dict, a: str, b: str, target: tuple[float, float], directi
 def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, float], direction: str) -> dict:
     hints = spec.pcb_placement
     pins = spec.pins_by_ref()
+    from .netclass import net_props
+    widths = net_props(spec)          # P8 走廊宽度取电源网络线宽
     auto = spec.board_auto
-    board = Board(*(VIRTUAL_BOARD if auto else board_mil))
+    board = Board(*(VIRTUAL_BOARD if auto else board_mil), nets={r: set(v.values()) for r, v in pins.items()})
     place: dict[str, dict] = {}
     notes: list[str] = []
 
@@ -248,6 +263,26 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
                 y = {"bottom": EDGE_MARGIN - b[1], "top": board.h - EDGE_MARGIN - b[3]}.get(edge, min(max(ay, -b[1] + EDGE_MARGIN), board.h - b[3] - EDGE_MARGIN))
             search(ref, x, y, r, (-nv[1], nv[0]), f"P2 连接器靠{edge}板边")
             place[ref]["edge"] = edge
+            reserve_entry(ref, nv)
+
+    def reserve_entry(ref: str, nv: tuple[int, int]) -> None:
+        """P8：连接器非地电源脚前方朝板内预留出线走廊。"""
+        o = place[ref]
+        ix, iy = -nv[0], -nv[1]
+        for q in rotated_pads(fps[ref], o["rotation"], direction):
+            net = pins.get(ref, {}).get(q["num"]) or q.get("net") or ""
+            if not net or is_ground(net) or not is_power(net):
+                continue
+            w = max(ENTRY_WIDTH, float((widths.get(net) or {}).get("widthMil") or 0))
+            cx, cy = o["x"] + q["dx"], o["y"] + q["dy"]
+            half_along = (q["pw"] if ix else q["ph"]) / 2
+            x0, y0 = cx + ix * half_along, cy + iy * half_along
+            x1, y1 = x0 + ix * ENTRY_LEN, y0 + iy * ENTRY_LEN
+            if ix:
+                rect = (min(x0, x1), cy - w / 2, max(x0, x1), cy + w / 2)
+            else:
+                rect = (cx - w / 2, min(y0, y1), cx + w / 2, max(y0, y1))
+            board.keep[f"{ref}.{q['num']}"] = (rect, net)
 
     def place_others(final: bool = False) -> list[str]:
         """P4 / P5 其余器件：沿信号网络由近到远；返回仍未放置的位号。
@@ -426,7 +461,8 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
         notes.append(f"自动板框 {w / MIL:.1f}×{h / MIL:.1f} mm（器件占用 {(x1 - x0) / MIL:.1f}×{(y1 - y0) / MIL:.1f} mm，四周留边 {spec.board_margin} mm）")
 
     return {"placements": list(place.values()), "decapPairs": decap_pairs, "main": main, "notes": notes,
-            "rotationDirection": direction, "boardMil": list(board_mil), "autoBoard": auto}
+            "rotationDirection": direction, "boardMil": list(board_mil), "autoBoard": auto,
+            "entryKeep": sorted(board.keep)}
 
 
 def pads_from_plan(fps: dict[str, dict], plan: dict) -> dict:

@@ -69,6 +69,9 @@ def _details(run: Path, step: dict) -> list[str]:
         miss = (o.get("directKept") or {}).get("missing") or []
         if miss:
             out.append(f"  直连线段缺失：{_cut(miss, 120)}")
+    elif step["name"] == "release":
+        for i in [x for x in (o.get("items") or []) if x.get("level") == "error"][:5]:
+            out.append(f"  {i['code']} {_cut(i['message'], 150)}")
     elif step["name"] == "check_pcb":
         for r in (o.get("rules") or []):
             if not r.get("ok"):
@@ -90,7 +93,7 @@ def digest(run: Path) -> str:
     done = [s["name"] for s in r.get("steps", []) if s.get("ok")]
     lines.append(f"步骤 {len(done)}/{len(r.get('steps', []))} 通过" + (f"；失败：{failed[0]['name']}" if failed else ""))
     key = {s["name"]: s for s in r.get("steps", [])}
-    for name in ("lint", "pin_names", "verify_netlist", "datasheet_pins", "simulate", "check_pcb", "plan_routing", "pcb_route", "pcb_reroute", "pcb_stitch"):
+    for name in ("lint", "pin_names", "verify_netlist", "datasheet_pins", "derating", "simulate", "check_pcb", "plan_routing", "pcb_route", "pcb_reroute", "pcb_stitch", "via_in_pad", "release"):
         if name in key and key[name].get("ok"):
             lines.append(f"  {name}: {_cut(key[name].get('summary', ''))}")
     if r.get("pcbDrc") is not None:
