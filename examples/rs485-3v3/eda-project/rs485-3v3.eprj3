@@ -1,0 +1,105 @@
+{
+  "name": "rs485-3v3",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-07 06:04:06",
+  "updated_at": "2026-12-07 06:04:06",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "3.3V UART 转两线半双工 RS-485 的小板：USB-C 只取电（CC1/CC2 各 5.1kΩ 下拉），XC6206P332MR 把 5V 稳到 3.3V；SP3485EN（3.3V、10Mbps）做收发器，DE 与 RE# 短接由 UART 的 DIR 一根线控制（DIR 高=发送、低=接收，10kΩ 下拉默认接收）；UART 侧 2.54mm 4 针：TX、RX、DIR、GND；RS-485 侧 KF128-2.54-3P 接线端子：A、B、GND；A/B 之间 120Ω 终端电阻串一个 2P 跳线，插上才接入；SM712 做 A/B/GND 的浪涌与静电保护。",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "585911c7e4b6b529",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "176ecdf89cad411c": {
+        "uuid": "176ecdf89cad411c",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "b08a0ac4483756e3": {
+        "uuid": "b08a0ac4483756e3",
+        "name": "Schematic1",
+        "board": "176ecdf89cad411c",
+        "source": "",
+        "version": "1796652538506",
+        "updateTime": 1796652538506
+      }
+    },
+    "sheets": {
+      "26d2aaafde8db808": {
+        "uuid": "26d2aaafde8db808",
+        "title": "P1",
+        "schematic_uuid": "b08a0ac4483756e3",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796652538487",
+        "updateTime": 1796652538487
+      },
+      "0c351c371e61e74d": {
+        "uuid": "0c351c371e61e74d",
+        "title": "P2",
+        "schematic_uuid": "b08a0ac4483756e3",
+        "zIndex": 2,
+        "source": "",
+        "version": "1796652538506",
+        "updateTime": 1796652538506
+      }
+    },
+    "pcbs": {
+      "17a30f08fbe9bbd7": {
+        "uuid": "17a30f08fbe9bbd7",
+        "title": "PCB1",
+        "board": "176ecdf89cad411c",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796652561541",
+        "updateTime": 1796652561541
+      }
+    },
+    "panels": {
+      "a8cfd60b6afb5077": {
+        "uuid": "a8cfd60b6afb5077",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "585911c7e4b6b529",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}

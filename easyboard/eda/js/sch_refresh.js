@@ -3,7 +3,7 @@
 // 2 逐个已有图页（画布接口）：clear 时删除旧的导线、矩形、文字、电源 / 地符号；删除 delete 中的器件（换页、引用丢失、重复）；
 //   move 中的器件就地移动（保留器件对象与唯一 ID，PCB 关联不变；实测数据接口 update 会清空器件引用，所以用画布接口）；保存后关闭标签
 //   （留着的画布副本之后被保存会覆盖数据接口写入的内容，实测会丢失整页导线与符号）。
-// 3 数据接口：add 中的器件放到规划图页（added 新增 / repaged 换页 / readded 重放）。
+// 3 数据接口：add 中的器件放到规划图页（added 新增 / repaged 换页 / readded 重放 / replaced 换料）。
 // args: { projectId, schematicUuid, schematicName, pages: [{ name, uuid, action, from? }],
 //         perPage: { [uuid]: { name, clear, move: [{ ref, id, x, y, rotation }], delete: [{ ref, id, reason }] } },
 //         add: [{ ref, pageName, x, y, rotation, libraryUuid, name, action }] }

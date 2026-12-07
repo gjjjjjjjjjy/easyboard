@@ -79,6 +79,20 @@ class PageActions(unittest.TestCase):
         self.assertEqual([m["ref"] for m in a["perPage"]["b"]["move"]], ["U1"])
         self.assertEqual([(x["ref"], x["action"]) for x in a["add"]], [("R1", "readded")])
 
+    def test_replaced_part_is_readded_with_new_lcsc(self):
+        # 规格里把 R1 从 0402 换成 1206：读回编号不同的删除后按新料号重放；读不出编号的不当作换料
+        scan = [{"name": "P1", "uuid": "p", "parts": [{"ref": "R1", "id": "p-R1", "broken": False, "lcsc": "C25079"},
+                                                     {"ref": "U1", "id": "p-U1", "broken": False, "lcsc": None},
+                                                     {"ref": "C1", "id": "p-C1", "broken": False, "lcsc": "C1525"}]}]
+        plan = [{"name": "P1", "parts": [part("R1"), part("U1"), part("C1")]}]
+        a = plan_page_actions(scan, plan, single=True, want_lcsc={"R1": "C17909", "U1": "C8963", "C1": "C1525"})
+        self.assertEqual(a["perPage"]["p"]["delete"], [{"ref": "R1", "id": "p-R1", "reason": "replaced", "from": "C25079", "to": "C17909"}])
+        self.assertEqual(sorted(m["ref"] for m in a["perPage"]["p"]["move"]), ["C1", "U1"])
+        self.assertEqual([(x["ref"], x["action"]) for x in a["add"]], [("R1", "replaced")])
+        self.assertIn("换料 1", summarize(a))
+        same = plan_page_actions(scan, plan, single=True)          # 不给规格编号：不检查换料
+        self.assertEqual(same["add"], [])
+
     def test_empty_project_page_created(self):
         a = plan_page_actions([], [{"name": "P1", "parts": [part("U1")]}], single=True)
         self.assertEqual(a["pages"], [{"name": "P1", "uuid": None, "action": "create"}])

@@ -1,13 +1,14 @@
 """原位修改（modify）的多页原理图对应：已有图页 ↔ 规划图页，以及每个器件怎么处理。纯函数，不连接编辑器，可单独测试。
 
 输入
-  scan：`sch_scan` 读回的已有图页 [{name, uuid, parts: [{ref, id, broken}]}]（按图页顺序）
+  scan：`sch_scan` 读回的已有图页 [{name, uuid, parts: [{ref, id, broken, lcsc}]}]（按图页顺序）
   plan_pages：排布规划的图页 [{name, parts: [{ref, x, y, rotation, ...}]}]
 规则
   1 图页对应：同名的已有图页直接对应；其余规划图页依次复用「没有规格外器件」的已有图页（改名），仍不够就新建。
     允许沿用首个页名且实际只有一张规划图页时，沿用已有的首个页名。不改名、不删除含有规格外器件（用户自己画的内容）的图页。
   2 器件：在规划图页上、器件引用完好的就地移动（保留对象与唯一 ID，PCB 关联不变）；
     在别的图页上的删除后在规划图页重新放置（repaged，PCB 中按新器件导入）；引用丢失的删除后重放（readded）；
+    读回的立创编号与规格不同（规格里换了料）的删除后按新料号重放（replaced）；读不出编号的不当作换料；
     同一位号出现多次时只保留规划图页上的第一个；规格里有、哪页都没有的新增（added）。
   3 清理：对应到规划的图页删除旧的导线、电源 / 地符号、分区框与文字后重画；没有对应的已有图页，
     移走规格器件后若已没有其他器件，同样清掉生成的绘图元素（emptied，图页本身保留）；还有规格外器件的只移走规格器件，其余不动并报告。
@@ -15,7 +16,9 @@
 from __future__ import annotations
 
 
-def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool) -> dict:
+def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool, want_lcsc: dict | None = None) -> dict:
+    """want_lcsc：规格里每个位号的立创编号 {ref: lcsc}；给了才检查换料。"""
+    want_lcsc = want_lcsc or {}
     spec_refs = {p["ref"] for pg in plan_pages for p in pg["parts"]}
     other = {pg["uuid"]: [p["ref"] for p in pg["parts"] if p["ref"] not in spec_refs] for pg in scan}
     pages: list[dict] = []          # 规划图页 → 已有图页
@@ -55,6 +58,7 @@ def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool) ->
     kept: set[str] = set()
     moved_away: set[str] = set()
     broken: set[str] = set()
+    replaced: set[str] = set()
     for pg in scan:
         mapped = uuid_to_plan.get(pg["uuid"])
         act = {"name": pg["name"], "clear": bool(mapped) or not other[pg["uuid"]], "move": [], "delete": []}
@@ -65,6 +69,9 @@ def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool) ->
             if p.get("broken"):
                 act["delete"].append({"ref": ref, "id": p["id"], "reason": "broken"})
                 broken.add(ref)
+            elif p.get("lcsc") and want_lcsc.get(ref) and p["lcsc"] != want_lcsc[ref]:
+                act["delete"].append({"ref": ref, "id": p["id"], "reason": "replaced", "from": p["lcsc"], "to": want_lcsc[ref]})
+                replaced.add(ref)
             elif mapped and planned_page[ref] == mapped and ref not in kept:
                 t = target[ref]
                 act["move"].append({"ref": ref, "id": p["id"], "x": t["x"], "y": t["y"], "rotation": t.get("rotation", 0)})
@@ -82,7 +89,7 @@ def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool) ->
     for ref, t in target.items():
         if ref in kept:
             continue
-        action = "readded" if ref in broken else "repaged" if ref in moved_away else "added"
+        action = "readded" if ref in broken else "replaced" if ref in replaced else "repaged" if ref in moved_away else "added"
         add.append({**t, "pageName": planned_page[ref], "action": action})
     leftover = [{"name": pg["name"], "uuid": pg["uuid"], "emptied": not other[pg["uuid"]], "otherParts": other[pg["uuid"]]}
                 for pg in scan if pg["uuid"] not in used]
@@ -102,7 +109,7 @@ def summarize(actions: dict) -> str:
     for a in actions["add"]:
         by[a["action"]] = by.get(a["action"], 0) + 1
     out = f"图页 {len(pages)}（" + ("；".join(parts) or "沿用") + f"）；就地移动 {moved}"
-    out += "".join(f"，{ {'added': '新增', 'repaged': '换页', 'readded': '重放'}[k]} {v}" for k, v in sorted(by.items()))
+    out += "".join(f"，{ {'added': '新增', 'repaged': '换页', 'readded': '重放', 'replaced': '换料'}[k]} {v}" for k, v in sorted(by.items()))
     empt = [p["name"] for p in actions["leftover"] if p["emptied"]]
     keep = [p["name"] for p in actions["leftover"] if not p["emptied"]]
     if empt:

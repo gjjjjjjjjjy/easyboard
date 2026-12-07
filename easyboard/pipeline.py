@@ -795,7 +795,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                         {"ref": q.ref, "x": pos[q.ref][0], "y": pos[q.ref][1], "rotation": q.rotation} for q in spec.parts]}]}
                 else:
                     plan = plan_drawing(spec, geom, spec.layout, spec.blocks or None)
-                actions = plan_page_actions(scan, plan["pages"], single=spec.layout != "pages")
+                actions = plan_page_actions(scan, plan["pages"], single=spec.layout != "pages", want_lcsc={q.ref: q.lcsc for q in spec.parts})
                 s["output"] = {"plan": plan, "actions": actions}
                 log.save("schematic_plan.json", plan)
                 log.save("schematic_preview.md", "\n".join(schematic_ascii(q, geom, spec.pins_by_ref()) for q in plan["pages"]))
@@ -813,15 +813,15 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                        + [q for q in r["pageLog"] if not q.get("ok")])
                 kept_name = [f"{q['name']}→{q['actual']}" for q in r["pageLog"] if q.get("ok") and not q.get("renamed")]
                 s["output"], s["ok"] = r, not bad
-                cnt = {k: sum(1 for q in r["placed"] if q.get("action") == k) for k in ("moved", "added", "repaged", "readded")}
-                s["summary"] = ("器件 " + "、".join(f"{ {'moved': '就地移动', 'added': '新增', 'repaged': '换页', 'readded': '重放'}[k]} {v}" for k, v in cnt.items() if v)
+                cnt = {k: sum(1 for q in r["placed"] if q.get("action") == k) for k in ("moved", "added", "repaged", "readded", "replaced")}
+                s["summary"] = ("器件 " + "、".join(f"{ {'moved': '就地移动', 'added': '新增', 'repaged': '换页', 'readded': '重放', 'replaced': '换料'}[k]} {v}" for k, v in cnt.items() if v)
                                 + (f"；页面上有但规格中没有、保留不动：{actions['keptNotInSpec']}" if actions["keptNotInSpec"] else "")
                                 + (f"；图页改名未生效、沿用实际名 {kept_name}" if kept_name else "")
                                 + (f"；失败 {bad}" if bad else ""))
-                if cnt["added"] + cnt["repaged"] + cnt["readded"]:
-                    s["summary"] += "；新增 / 换页 / 重放的器件在 PCB 中按新器件导入、位置未定，需要时加 --relayout 重新排布"
+                if cnt["added"] + cnt["repaged"] + cnt["readded"] + cnt["replaced"]:
+                    s["summary"] += "；新增 / 换页 / 重放 / 换料的器件在 PCB 中按新器件导入、位置未定，需要时加 --relayout 重新排布"
             report["pages"] = r["pages"]
-            new_in_pcb = [q["ref"] for q in r["placed"] if q.get("action") in ("added", "repaged", "readded") and "error" not in q]
+            new_in_pcb = [q["ref"] for q in r["placed"] if q.get("action") in ("added", "repaged", "readded", "replaced") and "error" not in q]
             name_of = r.get("nameOf") or {}
             page_uuids = {name_of.get(q["name"], q["name"]): r["uuidOf"].get(q["name"]) or q["uuid"] for q in actions["pages"]}
             for q in plan["pages"]:            # 改名不生效时按图页实际名继续（功能块名保留在分区框标题上）
