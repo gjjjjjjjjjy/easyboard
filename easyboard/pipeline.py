@@ -16,16 +16,18 @@ from pathlib import Path
 
 from .design.ascii_view import schematic_ascii
 from .design.lint import lint, summarize as lint_summary
+from .design.differential import check_board, plan_return_vias
 from .design.sch_draw import plan_drawing
 from .design.sch_pages import plan_page_actions, summarize as summarize_pages
 from .design.sch_layout import STUB as SCH_STUB
 from .design.spec import DesignSpec
+from .design.stackup import COPPER_LAYERS
 from .eda.cli import EdaCli, EdaError, default_project_root, no_pour_ids, remember_no_pour
 from .design.pcb_place import check_pcb, plan_pcb
 from .design.pcb_render import render_png, render_routed_png, render_text
 from .design.route_plan import plan_routing, render_routing_md, summarize as route_summary
 from .design.direct_route import shift as shift_tracks, verify_kept
-from .design.sch_layout import is_ground
+from .design.netclass import reference_ground
 from .verify.layout import summarize_pcb_drc, summarize_sch_drc
 from .verify.netlist import verify_netlist
 from .verify.pins import pin_name_matches
@@ -110,6 +112,26 @@ def run_fp_slots(sess, log: RunLog, pcb_uuid: str, pads: dict) -> list[dict]:
         return slots
 
 
+def run_stackup(sess, log: RunLog, report: dict, spec: DesignSpec, pcb_uuid: str, configure: bool) -> None:
+    with log.step("pcb_stackup", {"copperLayers": spec.copper_layers, "configure": configure}) as s:
+        args = {"pcbUuid": pcb_uuid, "expected": COPPER_LAYERS[spec.copper_layers], "configure": configure}
+        actual = sess.invoke("pcb_stackup", args)
+        report["stackup"] = s["output"] = actual
+        s["summary"] = f"{len(actual['copper'])} 层，EDA 铜层 ID（顶到底）{actual['copper']}"
+
+
+def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pcb_uuid: str) -> None:
+    if not spec.differential_pairs:
+        return
+    with log.step("differential_check", {"stackup": spec.stackup_name}) as s:
+        pcb = sess.invoke("pcb_pads", {"pcbUuid": pcb_uuid, "signalIntegrity": True}, 120000)
+        result = check_board(spec, pcb)
+        report["signalIntegrity"] = s["output"] = result
+        s["ok"] = result["ok"]
+        failures = result["problems"] + [f"{p['name']}：{why}" for p in result["pairs"] for why in p["problems"]]
+        s["summary"] = "；".join(failures) if failures else f"{len(result['pairs'])} 对线宽、线距、等长、参考地和换层回流通过"
+
+
 def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mode: str = "rules", route: bool = True,
             route_style: str = "chamfer45", signal_width: float | None = None, stitch: bool = True) -> None:
     """PCB：导入并读焊盘 → 规则排布 → 写入坐标与板框 → 规则检查 → 分区铺铜、地过孔与布线。build 与原位修改（重新排布）共用。"""
@@ -184,7 +206,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
         report["direct"] = rp["direct"]["stats"]
         route_in = {"boardMil": board_mil, "pourNet": pour, "pours": pplan_pour["pours"], "vias": gv["vias"], "holeMil": gv.get("holeMil"),
                     "diameterMil": gv.get("diameterMil"), "trackMil": gv.get("trackMil"), "engine": engine,
-                    "fallbackEngine": rp["fallbackEngine"],
+                    "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"],
                     "tracks": [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]],
                     "signalVias": rp["direct"].get("vias", []), "teardrops": rp.get("teardrops", [])}
         with log.step("pcb_route", route_in) as s:
@@ -195,7 +217,8 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             state = (r.get("status") or {}).get("state")
             empty = [f"{f['net']}/L{f['layer']}" for f in r.get("fills", []) if not f.get("fillCount")]
             report.setdefault("routing", {})["fills"] = r.get("fills", [])
-            s["ok"] = (str(state).lower() == "completed" and not cats and not empty) or pcb_mode == "autolayout"
+            s["ok"] = (str(state).lower() == "completed" and not cats and not empty) or (
+                pcb_mode == "autolayout" and spec.copper_layers == 2)
             st_ = r.get("stats") or {}
             kept = verify_kept(rp["direct"]["tracks"], (r.get("routed") or {}).get("lines", []))
             png = render_routed_png(pads, tuple(board_mil), r.get("routed") or {}, pplan_pour["pours"], log.dir / "pcb_routed.png",
@@ -212,22 +235,23 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
                             + f"；直连 {rp['direct']['stats']['direct']} 条（直线 {rp['direct']['stats']['straight']}），线段保留 {kept['kept']}/{kept['segments']}"
                             + (f"；电源 {rp['powerByPour']} " + ("由覆铜连通" if r.get("powerByPour") else "覆铜未连通，已由引擎补线") if rp["powerByPour"] else "")
                             + f"；横竖走线占 {st_.get('orthoRatio')}，信号过孔 {st_.get('vias')}；"
-                            f"{pour} 双层覆铜，地焊盘过孔 {len(gv['vias'])} 个"
+                            f"{pour} 地覆铜，地焊盘过孔 {len(gv['vias'])} 个"
                             + (f"（未能打孔 {gv['skipped']}）" if gv["skipped"] else "")
                             + (f"；未铺出铜的覆铜 {empty}" if empty else "；每块覆铜均已铺出")
                             + (f"；泪滴 {r['teardropLoop']['created']} 个" + (f"，DRC 验收删去 {r['teardropLoop']['removedByDrc']} 个" if r['teardropLoop'].get('removedByDrc') else "")
                                if (r.get("teardropLoop") or {}).get("created") else "")
                             + f"，其余网络自动布线（{state}），DRC "
                             + ("0 个错误" if not cats else str(cats)) + f"，保存 {r.get('saved')}")
-        if stitch and pcb_mode != "autolayout":
+        if stitch and (pcb_mode != "autolayout" or spec.differential_pairs):
             run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (0, 0), f"{spec.name} [{route_style}]", ids["pcbUuid"])
+        run_differential_check(sess, log, report, spec, ids["pcbUuid"])
 
 
 
 ISLAND_ROUNDS = 3          # 去孤岛最多几轮（每轮：补过孔 / 放禁止覆铜区 → 重新铺铜 → 复查）
 
 
-def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, board_mil, rp: dict, routed: dict,
+def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: dict, board_mil, rp: dict, routed: dict,
                origin: tuple[float, float] = (0, 0), title: str = "", pcb_uuid: str | None = None) -> None:
     """布线后加过孔（V1 地缝合、V2 孤岛补孔、V3 散热），见 design/stitching.py。pads 为板框坐标；routed 与 rp 的铺铜为编辑器坐标。"""
     from .design.stitching import NOPOUR_NAME, Copper, _hulls, classify_islands, island_info, parse_rings, plan_islands, plan_stitching
@@ -240,8 +264,13 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, bo
     via_args = {"net": ground, "holeMil": gv.get("holeMil") or 11.81, "diameterMil": gv.get("diameterMil") or 23.62, "noPourName": NOPOUR_NAME}
     final_vias: list[dict] = []
     with log.step("pcb_stitch") as s:
-        plan = plan_stitching(pads, tuple(board_mil), ground, lines, vias, pours, _slots_of(rp))
-        first = plan["thermal"] + plan["stitch"]
+        returns = []
+        if spec is not None and spec.differential_pairs:
+            returns = plan_return_vias(rp["differentialPairs"], {"lines": lines, "vias": vias},
+                                       ground, pads, tuple(board_mil), _slots_of(rp))
+        planned_vias = vias + [{**v, "net": ground, "d": gv["diameterMil"]} for v in returns]
+        plan = plan_stitching(pads, tuple(board_mil), ground, lines, planned_vias, pours, _slots_of(rp))
+        first = returns + plan["thermal"] + plan["stitch"]
         r1 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in first], "drc": False,
                                         "clearNoPour": True, "noPourIds": no_pour_ids(pcb_uuid)}, 300000)   # 先删上次去孤岛的禁止覆铜区
         to_board = lambda rings: [[(x - ox, y - oy) for x, y in ring] for ring in rings]
@@ -285,6 +314,8 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec, pads: dict, bo
         final_vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r2["vias"]]
         out = {"thermal": plan["thermal"], "stitch": plan["stitch"], "islandVias": made, "islandsBefore": len(lonely),
                "trackOnly": len(track_only), "islandsRemoved": len(isl["dropped"]), "noPourRegions": regions, "noPourCleared": r1.get("regionsCleared"), "noPourErrors": errors, "noPourReadback": readback, "islandRounds": rounds, "islandsLeft": len(still), "islandsLeftAt": [island_info(top2[k]) for k in still], "topPieces": len(top2), "notes": plan["notes"], "rules": plan["rules"], "drc": drc}
+        if returns:
+            out["differentialReturnVias"] = returns
         s["output"] = out
         s["ok"] = not drc.get("groups") and not drc.get("error")
         report["stitching"] = {k: (len(v) if isinstance(v, list) and k in ("thermal", "stitch", "islandVias") else v)
@@ -388,11 +419,13 @@ def run_release(sess, log: RunLog, report: dict, spec: DesignSpec | None, ids: d
     有错误时本步骤不通过（下单文件有问题）；只有提示时通过。spec 为空（单独的 release 命令不给规格）时只做不依赖规格的核对。"""
     from . import release
     name = ids.get("boardName") or (spec.board_name if spec else "") or (spec.name if spec else "board")
+    if spec is not None and spec.differential_pairs and "signalIntegrity" not in report:
+        run_differential_check(sess, log, report, spec, ids["pcbUuid"])
     with log.step("release", {"board": name}) as s:
+        pcb = sess.invoke("pcb_pads", {"pcbUuid": ids["pcbUuid"]}, 120000)
         r = sess.invoke("pcb_export", {"pcbUuid": ids["pcbUuid"], "name": name}, 300000)
         files = {k: base64.b64decode(f["base64"]) for k, f in r["files"].items() if "base64" in f}
         failed = {k: str(f.get("error") or "接口返回空") for k, f in r["files"].items() if "base64" not in f}
-        pcb = sess.invoke("pcb_pads", {"pcbUuid": ids["pcbUuid"]}, 120000)
         part_class = {c: v.get("partClass") or "" for c, v in (parts or {}).items() if isinstance(v, dict)}
         if "bom" in files:   # BOM 里有、前面没解析过的料号补查一次，用来判断基础库 / 扩展库
             need = sorted({b["lcsc"] for b in release.parse_bom(release.decode_text(files["bom"])) if release.LCSC_RE.fullmatch(b["lcsc"])} - set(part_class))
@@ -400,13 +433,24 @@ def run_release(sess, log: RunLog, report: dict, spec: DesignSpec | None, ids: d
                 for c, v in sess.invoke("resolve_parts", {"lcsc": need}).items():
                     part_class[c] = (v.get("partClass") or "") if isinstance(v, dict) else ""
         res = release.check(files, spec, pcb, part_class, failed)
+        res["provenance"], more = release.provenance(log.dir, report, ids["pcbUuid"], name, spec.fingerprint if spec else None)
+        res["items"] += more
+        res["ok"] = not any(i["level"] == "error" for i in res["items"])
         written = release.write_files(log.dir / "release", name, files)
+        if "signalIntegrity" in report:
+            from .fab import profile
+            si = report["signalIntegrity"]
+            res["items"].extend(release.err("warn", "SI01", message) for message in si["warnings"])
+            si_file = log.save("release/impedance.json", {**si, "jlcStackup": profile(len(si["layers"]))["stackups"][si["stackup"]],
+                                                          "geometryModel": "outer-coated-noncoplanar-90ohm"})
+            written.append(si_file.name)
         log.save("release/release.md", release.render_md(name, res, written))
-        log.save("release/release.json", {"items": res["items"], "stats": res["stats"], "extended": res["extended"], "files": written})
+        log.save("release/release.json", {"items": res["items"], "stats": res["stats"], "extended": res["extended"], "files": written,
+                                          "provenance": res["provenance"]})
         s["output"] = {"items": res["items"], "stats": res["stats"], "extended": res["extended"], "files": written}
         s["ok"] = res["ok"]
         s["summary"] = release.summarize(res) + f"；下单文件 {log.dir / 'release'}"
-    report["release"] = {"ok": res["ok"], "dir": str(log.dir / "release"), "files": written,
+    report["release"] = {"ok": res["ok"], "dir": str(log.dir / "release"), "files": written, "provenance": res["provenance"],
                          "errors": [i for i in res["items"] if i["level"] == "error"], "warnings": [i for i in res["items"] if i["level"] == "warn"],
                          "extendedKinds": len(res["extended"].get("extended", [])) if res["extended"] else None}
 
@@ -474,6 +518,18 @@ def run_derating(log: RunLog, report: dict, spec: DesignSpec, parts: dict) -> No
                               "issues": bad, "skipped": res["skipped"]}
 
 
+def run_floating_pins(log: RunLog, report: dict, spec: DesignSpec, geom: dict) -> None:
+    """画图前按符号引脚核对未接引脚（design/lint.py floating_pins）：必须接的未接（L15）即停止；其余列出（L16），不阻塞。
+    网表核对只比对规格里写了的连接，规格漏写的引脚要靠这一步发现。"""
+    from .design.lint import floating_pins
+    with log.step("floating_pins", {"noConnect": sorted(spec.no_connect)}) as s:
+        items = floating_pins(spec, geom)
+        report["floatingPins"] = s["output"] = items
+        s["ok"] = not any(i["level"] == "error" for i in items)
+        s["summary"] = "；".join(f"{'✗' if i['level'] == 'error' else '⚠'} {i['code']} {i['message']}" for i in items) or \
+            f"符号上的引脚都已接线或写进 noConnect（有意不接 {len(spec.no_connect)} 个）"
+
+
 def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict) -> None:
     """电源网络仿真（ngspice）。没有 ngspice 时跳过；核对不通过只在摘要中标出，不阻塞 PCB 步骤。"""
     from .sim import brief, find_ngspice, simulate
@@ -485,7 +541,10 @@ def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict) -> None:
         lines = brief(res)
         bad = [x for x in lines if x.startswith("✗")]
         s["output"] = res
-        s["summary"] = ("⚠ " + "；".join(bad) if bad else f"全部通过（{len(res.get('checks', []))} 项）") + "；详见 sim/sim.md"
+        if res.get("error"):  # 仿真没跑成：0 项核对，不能写成通过
+            s["summary"] = f"⚠ 仿真失败，没有核对任何一项：{res['error']}；模型 sim/sim.cir，输出 sim/sim.log"
+        else:
+            s["summary"] = ("⚠ " + "；".join(bad) if bad else f"全部通过（{len(res['checks'])} 项）") + "；详见 sim/sim.md"
         report["simulation"] = {"ok": res.get("ok"), "failed": bad, "error": res.get("error")}
 
 
@@ -493,7 +552,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
           pcb_mode: str = "rules", route: bool = True, target_mode: str = "new-project",
           route_style: str = "chamfer45", signal_width: float | None = None) -> dict:
     log = RunLog(run_root, spec.name)
-    report: dict = {"project": spec.name, "runDir": str(log.dir), "ok": False, "pcbMode": pcb_mode}
+    report: dict = {"project": spec.name, "runDir": str(log.dir), "ok": False, "pcbMode": pcb_mode, "specSha256": spec.fingerprint}
     keep_open = show if keep_open is None else keep_open
     try:
         with log.step("lint") as s:
@@ -530,17 +589,6 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
             s["summary"] = "复用用户打开的编辑器窗口" if reuse else "新开无头会话"
         with cli.session(path=path, headless=not show, keep_open=keep_open or bool(reuse), reuse_id=reuse) as sess:
             report["sessionId"] = sess.id
-            with log.step("create_project", {"name": spec.name, "target": target_mode}) as s:
-                if path:
-                    ids = sess.invoke("add_board", {"name": spec.board_name or spec.name}, 240000)
-                else:
-                    ids = sess.invoke("create_project", {"friendlyName": spec.name, "projectName": spec.name,
-                                                         "description": spec.description}, 180000)
-                s["output"] = ids
-                s["summary"] = f"{ids['boardName']} = {ids['schematicName']}/{ids['pageName']} + PCB"
-            report["ids"] = ids
-            loc = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageName": ids["pageName"]}
-
             lcsc = sorted({p.lcsc for p in spec.parts})
             with log.step("resolve_parts", {"lcsc": lcsc}) as s:
                 parts = sess.invoke("resolve_parts", {"lcsc": lcsc})
@@ -557,6 +605,20 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                 s["ok"] = not bad
                 s["summary"] = f"{len(sym) - len(bad)}/{len(sym)} 个符号几何读取成功"
             geom = {p.ref: sym[p.lcsc] for p in spec.parts}
+            run_floating_pins(log, report, spec, geom)
+
+            with log.step("create_project", {"name": spec.name, "target": target_mode}) as s:
+                if path:
+                    ids = sess.invoke("add_board", {"name": spec.board_name or spec.name}, 240000)
+                else:
+                    ids = sess.invoke("create_project", {"friendlyName": spec.name, "projectName": spec.name,
+                                                         "description": spec.description}, 180000)
+                s["output"] = ids
+                s["summary"] = f"{ids['boardName']} = {ids['schematicName']}/{ids['pageName']} + PCB"
+            report["ids"] = ids
+            if spec.copper_layers > 2:
+                run_stackup(sess, log, report, spec, ids["pcbUuid"], configure=True)
+            loc = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageName": ids["pageName"]}
 
             with log.step("plan_schematic", {"layout": spec.layout, "blocks": spec.blocks}) as s:
                 if spec.layout == "manual":
@@ -751,7 +813,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
     """原位修改已有工程中的板子（规格 project.board）：
     原理图保留器件对象、只更新位置并重画导线 / 符号 / 分区；PCB 只重建覆铜（走线、过孔、器件位置不动）。"""
     log = RunLog(run_root, spec.name + "-modify")
-    report: dict = {"project": spec.name, "board": spec.board_name, "runDir": str(log.dir), "ok": False, "targetMode": "modify"}
+    report: dict = {"project": spec.name, "board": spec.board_name, "runDir": str(log.dir), "ok": False, "targetMode": "modify",
+                    "specSha256": spec.fingerprint}
     root = default_project_root()
     path = str(root / spec.name / f"{spec.name}.eprj3") if root else None
     try:
@@ -773,6 +836,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 ids = sess.invoke("find_board", {"board": spec.board_name}, 120000)
                 s["output"] = ids
                 s["summary"] = f"{ids['boardName']} = {ids['schematicName']}/{ids['pageName']} + PCB"
+            report["ids"] = ids
+            run_stackup(sess, log, report, spec, ids["pcbUuid"], configure=False)
             lcsc = sorted({p.lcsc for p in spec.parts})
             with log.step("resolve_parts", {"lcsc": lcsc}) as s:
                 parts = sess.invoke("resolve_parts", {"lcsc": lcsc})
@@ -784,6 +849,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 s["output"], s["ok"] = sym, not [c for c, v in sym.items() if "error" in v]
                 s["summary"] = "符号几何读取完成"
             geom = {p.ref: sym[p.lcsc] for p in spec.parts}
+            run_floating_pins(log, report, spec, geom)
             with log.step("sch_scan") as s:   # 只读：全部图页与每页上的器件
                 scan = sess.invoke("sch_scan", {"schematicUuid": ids["schematicUuid"]}, 240000)["pages"]
                 s["output"] = scan
@@ -898,7 +964,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
             board_mil = (box[2] - box[0], box[3] - box[1])
             pads = {r_: {**c, "x": c["x"] - box[0], "y": c["y"] - box[1],
                          "pads": [{**q, "x": q["x"] - box[0], "y": q["y"] - box[1]} for q in c["pads"]]} for r_, c in pp["pads"].items()}
-            pour = next((n for n in spec.nets if is_ground(n)), None)
+            pour = reference_ground(spec)
             sh = lambda x, y: (x - box[0], y - box[1])
             old_lines = [{**l, "x0": sh(l["x0"], l["y0"])[0], "y0": sh(l["x0"], l["y0"])[1], "x1": sh(l["x1"], l["y1"])[0],
                           "y1": sh(l["x1"], l["y1"])[1]} for l in pp.get("lines", []) if l["net"] == pour]
@@ -929,7 +995,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 tracks = [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]]
                 with log.step("pcb_reroute", {"style": route_style, "classes": classes, "tracks": tracks}) as s:
                     r = sess.invoke("pcb_route", {"pourNet": pour, "createGround": False, "clearSignal": True,
-                                                  "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"], "tracks": tracks,
+                                                  "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"], "tracks": tracks,
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],
                                                   "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil")}, 420000)
@@ -953,6 +1019,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 report["routing"] = {"style": route_style, "widthClasses": classes, "stats": r.get("stats")}
                 report["direct"] = rp["direct"]["stats"]
                 run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (box[0], box[1]), f"{spec.board_name} [{route_style}]", ids["pcbUuid"])
+            run_differential_check(sess, log, report, spec, ids["pcbUuid"])
             report["ok"] = True
     except (EdaError, StepFailed) as e:
         report["error"] = str(e)

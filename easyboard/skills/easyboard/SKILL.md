@@ -4,19 +4,19 @@ description: >
   Design a PCB in 嘉立创EDA专业版 (JLCEDA Pro / EasyEDA Pro) from a user's requirements as a verified closed loop:
   pick real LCSC parts, write a design spec, then let the `easyboard` tool create the project, draw and verify the
   schematic, place parts by fixed rules, route with a fixed script (straight / 45° direct links, ground and stitching
-  vias, local power pours, then the editor router), run DRC, and report every step. Use when the user asks to design a
-  board, draw a schematic from requirements, select parts on 立创商城, or run the design loop
+  vias, local power pours, then the editor router), run DRC, and independently review the result with subagents.
+  Use when the user asks to design a board, draw a schematic from requirements, select parts on 立创商城,
+  or run the design loop
   (中文触发：我想要一块……的板子、许愿画板、设计一块板、画原理图、器件选型、按需求出原理图和 PCB、跑设计闭环).
-  Third-party community project, not an official EasyEDA/JLCEDA product. Works with the bundled easyeda-cli skill (CLI details) and easyeda-schematic-review skill (independent review).
+  Third-party community project, not an official EasyEDA/JLCEDA product. Works with the bundled easyeda-cli skill (CLI details) and easyeda-schematic-review skill (schematic review tooling).
 ---
 
 # EasyBoard（易板）
 
 > 第三方社区项目，基于嘉立创 EDA 专业版的官方 CLI，非嘉立创官方产品。
 
-你只负责：理解需求、选器件、写设计规格。排布、布线、铺铜、过孔、核对全部由 `easyboard` 的固定脚本完成，
-同样的规格得到同样的板子。每一步都用下面的命令，读它打印的几行结果即可；不要自己拼 CLI 或编辑器脚本，
-不要整份读取 `steps/*.json`，只在摘要指出失败时看它给出的那一个文件。
+你负责理解需求、设计电路、选型、写规格，并用需求和器件资料核对电气设计。`easyboard` 按规格绘图、排布布线、回读和检查。
+绘图和改板使用下表的 EasyBoard 命令，按需读对应的原理图、网表或单个步骤文件。
 
 ## 命令（每步一条）
 
@@ -42,32 +42,43 @@ description: >
 
 ## 流程
 
-1. **开始时只问一次**：「运行目标、布线风格、信号线宽要自己决定，还是交给我用默认方案？」
+1. **先把愿望变成电路要实现的行为。** 列出供电、输入输出、关键工作状态和机械约束。
+   对会改变拓扑或接口的歧义集中追问，其余按有依据的默认值推进，记下假设。
+   运行目标、布线风格和信号线宽缺省时，按 CLI 的一次确认确定由用户还是 Agent 选择。
    默认：工程不存在新建工程、存在则新建板子（不动原有内容）；布线 `chamfer45`；信号线 8 mil。
    交给 Agent 用 `--decide agent`；用户自己定则用 `--target new-project|new-board|modify`、`--route-style`、`--signal-width`。
    未给 `--decide` 又缺设置时，`build` 以退出码 6 停止并给出问句。
    **重跑不要再新建板子**：`--target new-board` 每次都新建一块（重名时自动加 `_2`、`_3`），第一次之后改用 `--target modify`（这块板是本次任务自己建的，不用再征求同意），
    并把规格的 `project.board` 改成第一次新建的板名（摘要第一行有）；已经留下的失败板子列给用户，同意后 `easyboard boards --delete`。
    运行记录默认写到当前目录的 `runs/`，需要放别处时加 `--runs 目录`。
-2. **选器件**：电阻、电容、分立器件先查 `common`（已核对、基础库优先；同一阻值 0603 基础库常比 0402 多）；其余给出候选料号，`parts` 核对（优先基础库，社区伪编号 C99… 不用）。
+2. **按功能块确定电路再选器件。** 先用 `circuit show` 判断模板能否覆盖工作条件、接口和动作。模板适用时用 `circuit add` 生成，并核对实际网络、处理模板列出的待办。
+   自定义电路以选定料号、厂商及封装对应的手册应用图为起点。明确功能块之间的电压、信号方向和回流。
+   电阻、电容、分立器件先查 `common`（已核对、基础库优先，同一阻值 0603 基础库常比 0402 多），其余给出候选料号，`parts` 核对（优先基础库，社区伪编号 C99… 不用）。
    二极管、TVS 的 1 脚不一定是阴极（SMBJ24A 与 SMBJ28A 的符号就相反），按 `common` / `pins` 给出的脚名连线。
    24 V 工业电源按 −15 % / +20 % 算上限 28.8 V（FIO-01）：`input-protect` 会选关断电压够的 TVS（24 V 时为 SMBJ33A，钳位 53.3 V），
    下游降压芯片与电容的耐压要高于钳位电压；`lint --parts` 报 D04 / D07 时按提示换 60 V 级降压芯片，不要换更低档 TVS（会在正常电压下导通）。
    24 V 数字量输入用 `opto-input`（默认 IEC 61131-2 Type 1，阻值由程序按最差条件求出）；它列出「Type 3 用电阻无解」时改用限流型输入芯片。
-3. **写规格**：格式见 [references/spec-format.md](references/spec-format.md)。芯片先用 `datasheet` 读手册引脚表（选脚看复用功能），连好网络后用 `datasheet … --spec --ref` 把引脚名写入 `pinNames`；手册读不出时再按手册人工填写
-   （程序会和符号逐脚核对，不一致时先查手册，不要改 `pinNames` 迁就符号）。电源网络写 `netProps.<网>.currentMa`（必要时 `voltageV`），
+3. **把方案落成规格，再按独立依据反查关键网络。** 从用户要求、接口定义和具体料号数据手册推导每个功能块所需的连接。
+   用 `parts`、`pins` 和 `datasheet` 核对型号、封装、脚号与复用，把连接写成 `位号.引脚号`。引脚名按手册写入 `pinNames`，可用 `datasheet … --spec --ref`。手册识别不全时查看原表和应用图，符号与手册有差异时先核对料号与封装。
+   从每项功能反查 `nets` 覆盖哪些必需路径，再从 `nets` 核对每个端点的作用和连接对象。对照上电和各工作状态检查控制电平、电压与电流预算。 [从功能推导网络](references/spec-format.md#从功能推导网络)
+   电源网络写 `netProps.<网>.currentMa`（必要时 `voltageV`），
    它决定线宽、稳压器散热铺铜；不要随手写 `pour: true`。用 `blocks` 按功能分组，滤波电容和它的芯片同组。然后 `lint`。
    描述（`project.description`）只是说明，接口线序等事实以 `nets` 为准；lint 报 L13 时按它给出的实际脚序改描述。
    **电源从入口开始**：每路电源按「入口连接器 → 输入保护 / 输入电容 → 稳压器 → 输出电容 → 负载」组织，稳压器和它的输入、输出电容放进同一个
    block；同一路电源接了不止一个连接器（如 USB 的 5V 又从排针引出）时，写 `netProps.<网>.source` 指明入口。排布据此把稳压器转到
    输入朝入口、输出朝负载（P9），布线先布电源。
+   **先定层数与回流路径**：根据布线密度和接口的参考地要求选择 `board.layers`（2、4、6）。四层用 L2/L3 做整板参考地，
+   六层用 L2/L5 做整板参考地，电源走线或局部铺铜。接口有阻抗、等长或换层回流要求时，先核对板厂叠层和器件布线指南，
+   把可核对的约束交给设计。Gerber 齐全和 DRC 通过只说明对应检查的结果。
    **排布交给规则，不要手写坐标**：用自动板框（`board.auto`）。用户要「尽量小」时把 `board.marginMm` 写 1.0，紧凑由程序的 P9 完成
    （按功能组整体靠拢、不拉长连线、间距不变）。`pcb.placement` 只写 `edge`（连接器靠哪条板边，取 `left` / `right` / `top` / `bottom`）和 `near`；`atMm` 只用于用户给定的
    机械位置（安装孔、按键、对外接口），并且要固定板框尺寸——不要用 `atMm` 逐个摆器件来压尺寸：检查与排布同一个标准，挤在一起会被
    `check_pcb` 的 P6b 拦下。连接器放在哪条板边对板子大小影响最大，程序会自动比较各种板边组合（P2b，按面积 + 飞线选），
    所以 `edge` 只在用户指定了朝向（如 USB 口必须朝某一侧）时写。仍嫌大时，把能再缩小的结构改动（排针少一脚、换小封装、去掉可选功能）
    列给用户选，不要缩小间距。
-4. **跑闭环**：`build`。看最后的摘要：通过就汇报；失败按摘要改规格后重跑。
+4. **执行并回到设计意图核对。** 用 `build` 生成工程。用读回的 `netlist.enet` 和关键原理图图页核对第 3 步从需求和资料推导出的连接，`verify_netlist` 的结果用于核对编辑器是否落实规格。
+   修订电路后复核受影响的功能块和跨块网络。调整布局时对照修改前后的 `nets`，保持原定电气行为。
+   若解决布线问题需要改变电路功能，先说明取舍并确认，再改规格。
    - `verify_netlist` 不一致：多半是引脚号写错。
    - `pin_names` 不一致：核对手册与料号。
    - `check_pcb` 规则不通过：P6b 列出相距不足的器件对与实际距离、P8 列出挡在电源出线走廊里的器件——去掉相关器件的 `atMm` 交给规则排布，
@@ -76,6 +87,9 @@ description: >
      不要改规格的引脚号去迁就。
    - `pcb_route` 报「直连线段缺失」而 DRC 为 0：程序画的某条直连被引擎改掉了，多半是排布让这条连接绕得很远。规格里若写了 `edge`，
      先去掉让程序自动选板边再跑；仍出现就把摘要原文报告给用户，不要手工补线。
+   - `floating_pins` 报 L15（必须接的引脚没写进 nets）或 lint 报 L14（器件一个引脚都没接）：规格漏了连接，不是编辑器问题。
+     按描述 / 手册把连接补进 `nets`（如 Type-C 只取电：CC1、CC2 各经 5.1 kΩ 接地，A1B12 / B1A12 接 GND）。网表核对只比对规格写了的连接，
+     漏写的连接还需按用户需求和手册独立复核。L16 列出的其余未接引脚逐个确认：有意不接的写进 `noConnect`，否则补连接。
    - `datasheet_pins` 标「需人工核对」（手册引脚表是图片等）：摘要给出了手册在本机的路径，打开找对应型号的引脚表核对，把用到的引脚名写进
      `pinNames`，汇报里写明是人工核对的。
    - `datasheet_pins` 失败（规格 `pinNames` 与手册不符）：按手册里该型号对应的那一列核对后改 `pinNames`；摘要标「已接线引脚需核对」时，
@@ -85,9 +99,14 @@ description: >
    - `pcb_route` / `pcb_stitch` 有 DRC：不要手工补线，看摘要列出的违规位置，改规格或排布提示后重跑。
      间距只差零点几 mil、且一方是过孔的，多半是编辑器布线引擎在连接器旁硬塞：同样不要手工挪（下次重布会回来、别的板子还会出）。
      按设计文档「疑难模式：连接器附近的电源入口」的顺序查：`routing_plan.json` 的 `direct.left` 里电源入口为什么留给了引擎、电源脚前方是否被别的器件挡住、`fp_slots` 步骤是否读出了槽孔；把结论报告给用户。规则见 [references/layout-rules.md](references/layout-rules.md) 的 P8 与布线第 5 条。
-5. **汇报**：工程路径、板框尺寸、摘要里的结果（网表一致、直连条数、过孔、DRC、丝印隐藏的位号）、未解决的问题；提醒用户下单前人工复查关键网络
+5. **自动发起独立评审。** 本次新画或改画的原理图、PCB 有回读结果后，按 [独立设计评审](references/design-review.md)
+   调用宿主的子 Agent 工具，按本次改动选择电气、PCB、验证角色，并在最终汇报前收取结论。各角色读取同一版产物。
+   接受的缺陷在规格或布线约束中修复根因、原位重跑，再按改动范围复核，最多两轮。不接受的发现连同证据交给用户决定。
+   EasyBoard 自身的工具缺陷写明复现方式报告给用户，不在设计运行中改工具。
+   宿主缺少子 Agent 工具或派遣失败时，汇报「待独立评审」并写明原因。单独的选型、查询和环境诊断无需发起整板评审。
+6. **汇报**：工程路径、板框尺寸、摘要里的结果（网表一致、直连条数、过孔、DRC、丝印隐藏的位号）、评审发现与复核结果、未接受的评审发现及理由、未解决的问题；提醒用户下单前人工复查关键网络
    （晶振、USB 差分、大电流回路，见 [references/routing-guide.md](references/routing-guide.md) 第 3.5 节）。
-   能看图就看运行目录的 `pcb_routed.png`、`schematic.png`；不能看图读 `routing.md`、`schematic_preview.md`。
+   能看图就看运行目录的 `pcb_routed.png` 和原理图（多页为 `schematic_png/*.png`，单页为 `schematic.png`）；不能看图读 `routing.md`、`schematic_preview.md`。
 
 规则细节（排布、布线、铺铜、过孔）见 [references/layout-rules.md](references/layout-rules.md)，需要时再读。
 
@@ -129,8 +148,7 @@ description: >
 - 不要直接用编辑器命令行的 `session close` 关会话（包括「先 session list 再全部关掉」的清理脚本）：它不知道会话属于哪个运行，
   会把另一个正在跑的运行的会话关掉，对方中途报 `SESSION_CLOSED`。清理只用 `easyboard doctor --fix`（只关运行已结束的遗留会话）。
   同一工程同一时间只跑一个 `build` / `modify`；中途报 `SESSION_CLOSED` 时先查是否有别的程序在跑同一工程，等它结束后重跑，不要去关它的会话。
-- 也不要用编辑器命令行直接 `open --path` 打开工程查看结果：它开出的无头会话没有登记，不会自动关闭，之后的运行会报 `PROJECT_BUSY`（来源不明）或「PCB 未能加载」。看 PCB 用 `easyboard inspect`（只读，用完即关），看原理图 / 布线图读运行目录里的 `schematic.png`、`pcb_routed.png` 与 `report.md`。
+- 也不要用编辑器命令行直接 `open --path` 打开工程查看结果：它开出的无头会话没有登记，不会自动关闭，之后的运行会报 `PROJECT_BUSY`（来源不明）或「PCB 未能加载」。看 PCB 用 `easyboard inspect`（只读，用完即关），看原理图 / 布线图读运行目录里的 `schematic_png/*.png`（单页为 `schematic.png`）、`pcb_routed.png` 与 `report.md`。
 - 编辑器的恢复顺序：`easyboard doctor --fix`（启动客户端、新开窗口、关闭运行已结束的遗留会话）→ 客户端在跑却没有窗口（点程序坞图标没反应）时 `easyboard window` → 仍卡死，征得用户同意后 `easyboard doctor --restart`。`PROJECT_BUSY` 里写着「另一个 EasyBoard 运行正在用」时，那是正在跑的运行（提示里有它的命令与已运行时间），等它结束，不是遗留会话。
 - 报 `ENV_BLOCKED`（沙箱或客户端数据目录权限，如 macOS「文稿」权限）时，把提示原样告诉用户并停止，不要反复重试：每次启动编辑器 CLI 都会让客户端弹「文件权限不足」。需要用户让命令在沙箱外运行，或按提示放行数据目录权限。
 - 不编造料号、引脚号或测试结果；拿不准的参数标为待确认。
-- 独立审查（可选）：easyeda-schematic-review skill。

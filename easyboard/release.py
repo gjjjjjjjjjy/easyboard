@@ -22,9 +22,12 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 import zipfile
 from pathlib import Path
+
+from .design.stackup import routing_stack
 
 MM_PER_MIL = 0.0254
 
@@ -197,12 +200,29 @@ def _check_gerber(layers: list[dict], expect: dict, items: list[dict]) -> dict:
     missing = [f"{GERBER_ROLES[e]}（.{e}）" for e in REQUIRED if e not in by_ext]
     if missing:
         items.append(err("error", "R01", f"Gerber 缺必需层：{'、'.join(missing)}"))
-    for e in REQUIRED:
+    inner_files = {ext for ext in by_ext if re.fullmatch(r"G\d+", ext)}
+    count = expect["copperLayers"]
+    last_inner = len(inner_files) if count is None else count - 2
+    inner = tuple(f"G{i}" for i in range(1, last_inner + 1))
+    for ext in ("GTL", *inner, "GBL"):
+        amount = len(by_ext.get(ext, []))
+        if amount > 1 or (ext in inner and amount == 0):
+            items.append(err("error", "R01", f"Gerber .{ext} 应有且仅有一份铜层文件"))
+    unexpected = sorted(inner_files.difference(inner))
+    if unexpected:
+        items.append(err("error", "R01", f"Gerber 包含额外内层铜文件：{', '.join(unexpected)}"))
+    info["copperLayers"] = [e for e in ("GTL", *inner, "GBL") if e in by_ext]
+    ground_inner = expect["groundPlaneFiles"]
+    for e in (*REQUIRED, *inner):
         for ly in by_ext.get(e, []):
             st = gerber_stats(ly["text"])
             if not (st["hasFS"] and st["hasMO"] and st["hasM02"]):
                 items.append(err("error", "R02", f"{ly['name']} 格式不完整（缺 {'%FS ' if not st['hasFS'] else ''}{'%MO ' if not st['hasMO'] else ''}{'M02' if not st['hasM02'] else ''}），文件可能被截断"))
             if st["ops"]:
+                continue
+            if e in inner:
+                if e in ground_inner:
+                    items.append(err("error", "R01", f"{ly['name']} 的内层参考地没有铜皮"))
                 continue
             need = {"GTL": True, "GBL": True, "GKO": True, "GTS": expect["topSmd"], "GBS": expect["bottomParts"], "GTO": expect["parts"] > 0}[e]
             items.append(err("error" if need else "info", "R01", f"{ly['name']}（{ly['role']}）没有任何内容"
@@ -411,6 +431,17 @@ def check(files: dict[str, bytes], spec=None, pcb: dict | None = None, part_clas
     bottom = any(c["layer"].upper() in ("B", "BOTTOM") for c in cpl)
     has_holes = bool(pcb and (pcb.get("vias") or any(q.get("tht") for c in pcb.get("pads", {}).values() for q in c["pads"]))) if pcb else True
     expect = {"topSmd": top_smd, "bottomParts": bottom, "parts": len(want_parts) or len(cpl), "holes": has_holes, "outlineMm": outline}
+    actual = len(pcb["copper"]) if pcb and "copper" in pcb else None
+    count = spec.copper_layers if spec is not None else actual
+    if spec is not None and actual is not None and actual != count:
+        items.append(err("error", "R01", f"PCB 有 {actual} 个铜层，规格要求 {count} 层"))
+    expect["copperLayers"] = count
+    expect["groundPlaneFiles"] = set()
+    if spec is not None and count > 2:
+        stack = routing_stack(count)
+        expect["groundPlaneFiles"] = {f"G{stack['copper'].index(layer)}" for layer in stack["groundPlanes"]}
+    if count is not None and count > 2 and "gerber" not in files:
+        items.append(err("error", "R01", f"{count} 层板缺少 Gerber 压缩包，无法核对内层铜"))
     extent = None
     if "gerber" in files:
         try:
@@ -444,6 +475,51 @@ def check(files: dict[str, bytes], spec=None, pcb: dict | None = None, part_clas
         stats["viaInPad"] = {"vias": v["vias"], "overlaps": len(v["overlaps"]), "thermal": len(v["thermal"])}
         items += lint_items(v, "R40")
     return {"items": items, "ok": not any(i["level"] == "error" for i in items), "stats": stats, "extended": ext}
+
+
+def provenance(run_dir: Path, report: dict, pcb_uuid: str, board: str, spec_sha: str | None) -> tuple[dict, list[dict]]:
+    """下单文件出自哪一次运行、哪一版规格。build 末尾的发版核对就是本次运行；单独的 release 命令在同一运行记录目录里
+    找最近一次改过这块板（pcbUuid 相同；旧记录没有 ids 时按工程名 + 板名匹配 modify）的 build / modify 运行，
+    比对规格指纹（DesignSpec.fingerprint）。返回 (记录, 核对项)。"""
+    info = {"board": board, "pcbUuid": pcb_uuid, "specSha256": spec_sha, "buildRun": None, "buildOk": None,
+            "buildSpecSha256": None, "specMatchesBuild": None}
+    items: list[dict] = []
+    found = None
+    if (report.get("ids") or {}).get("pcbUuid") == pcb_uuid:
+        found = report
+        info.update(buildRun=str(run_dir), buildOk=True)
+    else:
+        for d in sorted((x for x in run_dir.parent.iterdir() if x.is_dir() and x != run_dir), key=lambda x: x.name, reverse=True):
+            try:
+                r = json.loads((d / "report.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            ids = r.get("ids") or {}
+            if ids.get("pcbUuid") == pcb_uuid or (not ids and r.get("targetMode") == "modify" and r.get("board") == board
+                                                   and r.get("project") == report.get("project")):
+                found = r
+                info.update(buildRun=str(d), buildOk=bool(r.get("ok")))
+                break
+    if found is None:
+        items.append(err("warn", "R91", f"运行记录目录 {run_dir.parent} 里找不到改过板子「{board}」的 build / modify 记录，"
+                                        "无法确认下单文件出自哪一版规格；用构建时的 --runs 目录重跑 release"))
+        return info, items
+    info["buildSpecSha256"] = found.get("specSha256")
+    run_name = Path(info["buildRun"]).name
+    if not info["buildOk"]:
+        items.append(err("warn", "R93", f"最近一次改这块板的运行 {run_name} 没有完成（{found.get('error') or '未通过'}），"
+                                        "板子可能停在中间状态；修好后重跑，再导出下单文件"))
+    if spec_sha is None:
+        items.append(err("info", "R92", f"未给 --spec：这块板最近一次由 {run_name} 生成（规格指纹 {info['buildSpecSha256'] or '未记录'}），"
+                                        "无法确认与手上的规格一致"))
+    elif not info["buildSpecSha256"]:
+        items.append(err("warn", "R92", f"{run_name} 早于规格指纹记录，无法确认给定规格就是生成这块板的那一版"))
+    else:
+        info["specMatchesBuild"] = info["buildSpecSha256"] == spec_sha
+        if not info["specMatchesBuild"]:
+            items.append(err("error", "R92", f"给定规格（指纹 {spec_sha}）与最近一次生成这块板的 {run_name}（指纹 {info['buildSpecSha256']}）不同："
+                                             "下单文件不是这份规格的产物；先用这份规格原位重跑（--target modify），再导出"))
+    return info, items
 
 
 def summarize(res: dict) -> str:
@@ -498,6 +574,11 @@ def render_md(name: str, res: dict, written: list[str]) -> str:
     order = {"error": 0, "warn": 1, "info": 2}
     for i in sorted(res["items"], key=lambda i: (order[i["level"]], i["code"])):
         lines.append(f"| {i['level']} | {i['code']} | {i['message'].replace('|', '/')} |")
+    pv = res.get("provenance") or {}
+    if pv.get("buildRun"):
+        lines += ["", f"来源：板子 {pv['board']}（PCB {pv['pcbUuid']}）由运行 `{Path(pv['buildRun']).name}` 生成，"
+                      f"规格指纹 {pv.get('buildSpecSha256') or '未记录'}"
+                      + ("，与给定规格一致" if pv.get("specMatchesBuild") else "，与给定规格不同" if pv.get("specMatchesBuild") is False else "")]
     if written:
         lines += ["", "下单文件（同目录）：", ""] + [f"- {w}" for w in written]
     lines += ["", "说明：Gerber 与钻孔来自编辑器一键导出的默认设置；BOM 与坐标文件的原始文件是 UTF-16，`.utf8.csv` 为同内容的 UTF-8 副本。"

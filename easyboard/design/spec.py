@@ -5,18 +5,23 @@
 
 {
   "project": {"name": "demo2", "description": "..."},
-  "board": {"auto": true, "marginMm": 1.5},     # 或固定尺寸 {"widthMm": 45, "heightMm": 35}
+  "board": {"auto": true, "marginMm": 1.5, "layers": 2},     # 或固定尺寸 {"widthMm": 45, "heightMm": 35}
   "parts": [{"ref": "U1", "lcsc": "C8734", "at": [300, 300]}, ...],
   "nets": {"3V3": ["U1.1", "C1.1"], "GND": ["U1.8", "C1.2"]},
-  "pinNames": {"U1": {"1": "VBAT"}}          # 可选：按手册核对符号引脚名
+  "pinNames": {"U1": {"1": "VBAT"}},         # 可选：按手册核对符号引脚名
+  "noConnect": ["J1.A6", "U1.7"]             # 有意不接的引脚；其余未接的引脚由 floating_pins 步骤报出
 }
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .stackup import COPPER_LAYERS, USB2_OUTER_GEOMETRY, routing_stack
 
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9-]+$")
 
@@ -33,6 +38,16 @@ class Part:
     lcsc: str
     at: tuple[float, float] | None = None
     rotation: int = 0
+
+
+@dataclass(frozen=True)
+class DifferentialPair:
+    name: str
+    positive: str
+    negative: str
+    max_skew_mm: float
+    start_layer: str | None = None
+    end_layer: str | None = None
 
 
 @dataclass
@@ -52,6 +67,16 @@ class DesignSpec:
     routing: dict = field(default_factory=dict)  # pcb.routing：{style}
     net_props: dict[str, dict] = field(default_factory=dict)  # netProps：网络电气属性，见 design/netclass.py
     power: dict = field(default_factory=dict)  # pcb.power：{pour: auto|off, ambientC, tjLimitC}，见 design/power.py
+
+    copper_layers: int = 2
+    stackup_name: str | None = None
+    differential_pairs: list[DifferentialPair] = field(default_factory=list)
+    no_connect: set[str] = field(default_factory=set)  # noConnect：有意不接的引脚「位号.引脚号」
+    fingerprint: str = ""  # 规格内容的指纹（sha256 前 16 位）：运行记录与发版核对据此判断下单文件出自哪一版规格
+
+    @property
+    def differential_nets(self) -> set[str]:
+        return {n for pair in self.differential_pairs for n in (pair.positive, pair.negative)}
 
     def validate_placement_frame(self) -> None:
         if self.board_auto:
@@ -75,6 +100,19 @@ class DesignSpec:
             except (KeyError, TypeError, ValueError):
                 problems.append("board.widthMm / board.heightMm 缺失或不是数字（或改用 \"auto\": true 按器件自动定尺寸）")
         board_margin = float(board.get("marginMm", 1.5))
+        copper_layers = board.get("layers", 2)
+        if type(copper_layers) is not int or copper_layers not in COPPER_LAYERS:
+            problems.append("board.layers 应为整数 2、4 或 6")
+
+        stackup_name = board.get("stackup")
+        if stackup_name is not None:
+            if not isinstance(stackup_name, str) or not stackup_name:
+                problems.append("board.stackup 需要填写板厂叠层名称")
+            elif not problems:
+                try:
+                    routing_stack(copper_layers, stackup_name)
+                except ValueError as exc:
+                    problems.append(str(exc))
 
         parts, refs = [], set()
         for i, p in enumerate(d.get("parts") or []):
@@ -107,6 +145,17 @@ class DesignSpec:
                 seen[e] = net
                 nets[net].append(e)
 
+        no_connect = set()
+        for e in d.get("noConnect") or []:
+            m = re.fullmatch(r"([A-Za-z_][\w]*)\.(\w+)", str(e))
+            if not m or m[1] not in refs:
+                problems.append(f"noConnect 的「{e}」应写成 已有位号.引脚号")
+            elif e in seen:
+                problems.append(f"引脚 {e} 写在 noConnect 里，却又属于网络 {seen[e]}")
+            no_connect.add(str(e))
+
+        routing = dict((d.get("pcb") or {}).get("routing") or {})
+        pairs = parse_differential_pairs(routing.get("differentialPairs", []), nets, stackup_name, problems)
         pin_names = {r: {str(k): str(v) for k, v in m.items()} for r, m in (d.get("pinNames") or {}).items()}
 
         blocks, in_block = [], {}
@@ -136,9 +185,11 @@ class DesignSpec:
         if problems:
             raise SpecError(problems)
         spec = cls(name, str(proj.get("description", "")), board_mm, parts, nets, pin_names, blocks, layout, placement,
-                   board_auto, board_margin, str(proj.get("board", "")), dict((d.get("pcb") or {}).get("routing") or {}),
+                   board_auto, board_margin, str(proj.get("board", "")), routing,
                    {str(k): dict(v) for k, v in (d.get("netProps") or {}).items()},
-                   dict((d.get("pcb") or {}).get("power") or {}))
+                   dict((d.get("pcb") or {}).get("power") or {}), copper_layers=copper_layers,
+                   stackup_name=stackup_name, differential_pairs=pairs, no_connect=no_connect,
+                   fingerprint=spec_fingerprint(d))
         spec.validate_placement_frame()
         return spec
 
@@ -164,3 +215,44 @@ class DesignSpec:
                 pos[p.ref] = (600 + (k % 6) * 60, 600 - (k // 6) * 60)
                 k += 1
         return pos
+
+
+def spec_fingerprint(d: dict) -> str:
+    """规格内容的指纹：键排序后的 JSON 取 sha256 前 16 位，与缩进、键顺序无关。"""
+    text = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems: list[str]) -> list[DifferentialPair]:
+    if not isinstance(raw, list):
+        problems.append("pcb.routing.differentialPairs 需要填写数组")
+        return []
+    if raw and (not isinstance(stackup_name, str) or stackup_name not in USB2_OUTER_GEOMETRY):
+        problems.append("USB 2.0 高速差分对需要明确的 board.stackup（JLC04161H-7628 或 JLC06161H-3313）")
+    pairs, names, used = [], set(), set()
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            problems.append(f"differentialPairs[{index}] 需要填写对象")
+            continue
+        name, p, n = (item.get(key) for key in ("name", "positive", "negative"))
+        skew = item.get("maxSkewMm", 1.0)
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name) or name in names:
+            problems.append(f"differentialPairs[{index}] 需要唯一的字母、数字、下划线或中划线名称")
+            continue
+        if not all(isinstance(net, str) and len(nets.get(net, [])) == 2 for net in (p, n)) or p == n:
+            problems.append(f"差分对 {name} 需要两个不同的点对点网络，每个网络恰有两个端点")
+            continue
+        if p in used or n in used:
+            problems.append(f"差分对 {name} 引用了已属于其他差分对的网络")
+            continue
+        if type(skew) not in (int, float) or not math.isfinite(skew) or skew <= 0:
+            problems.append(f"差分对 {name} 的 maxSkewMm 需要为正数")
+            continue
+        start, end = item.get("startLayer"), item.get("endLayer")
+        if any(layer not in (None, "top", "bottom") for layer in (start, end)):
+            problems.append(f"差分对 {name} 的 startLayer/endLayer 应为 top 或 bottom")
+            continue
+        pairs.append(DifferentialPair(name, p, n, float(skew), start, end))
+        names.add(name)
+        used.update((p, n))
+    return pairs

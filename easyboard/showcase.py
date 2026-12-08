@@ -486,14 +486,9 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     boards = write_board_svgs(run_dir, out)
-    schematic_files = list(run_dir.glob("schematic.png")) + sorted(
-        (run_dir / "schematic_png").glob("*.png"),
-        key=lambda p: [int(part) if part.isdecimal() else part for part in re.split(r"(\d+)", p.name)],
-    )
+    from .digest import schematic_images
     schematics = []
-    for index, src in enumerate(schematic_files, start=1):
-        name = "schematic.png" if len(schematic_files) == 1 else f"schematic-{index}.png"
-        caption = "原理图" if len(schematic_files) == 1 else f"原理图第 {index} 页"
+    for src, name, caption in schematic_images(run_dir):
         shutil.copy2(src, out / name)
         schematics.append((name, caption))
     imgs = []

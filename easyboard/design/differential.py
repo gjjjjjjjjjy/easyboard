@@ -1,0 +1,386 @@
+"""已经验证的 USB 2.0 外层差分微带。几何单位 mil，长度报告用 mm。"""
+from __future__ import annotations
+
+from collections import defaultdict
+from itertools import product
+import math
+
+from .clearance import DRC_BASE
+from .direct_route import Obstacles
+from .ground import VIA_DIA, _pad_box, _pt_seg
+from ..fab import profile
+from .netclass import reference_ground
+from .stackup import USB2_OUTER_GEOMETRY, routing_stack
+from .stitching import Copper, EDGE_IN, MM, _hulls, _inside, parse_rings
+
+WIDTH_TOL = 0.05
+GAP_TOL = 1.0  # 极速引擎网格与 EDA 读回的几何量化余量
+SAMPLE = 0.05 * MM
+VIA_ESCAPE = 1.2 * MM
+PAD_ESCAPE = 2 * MM
+PAD_ANTIPAD_MARGIN = 0.4 * MM  # 正片参考层的通孔焊盘避空，仅限焊盘自身邻域
+RETURN_LIMIT = 200.0  # TI SLLA414A 3.5，信号孔至回流孔的中心距
+MIRROR_TOL = 0.5 * MM
+COPLANAR_CLEAR = 16.0  # 专项估算中，同层铜距 ≥ 16 mil 对长直段的影响小于 0.5 Ω
+
+
+def plan_pairs(spec, pads: dict, stack: dict, ground: str | None) -> tuple[dict, ...]:
+    if not spec.differential_pairs:
+        return ()
+    width, gap = USB2_OUTER_GEOMETRY[spec.stackup_name]
+    references = dict(zip((stack["copper"][0], stack["copper"][-1]), stack["groundPlanes"]))
+    by_pin = {f"{ref}.{p['num']}": p for ref, comp in pads.items() for p in comp["pads"]}
+    result = []
+    for pair in spec.differential_pairs:
+        endpoints = [spec.nets[n] for n in (pair.positive, pair.negative)]
+        lands = [[by_pin.get(pin) for pin in ends] for ends in endpoints]
+        if any(None in terminals for terminals in lands):
+            raise ValueError(f"{pair.name} 的端点焊盘缺失：{endpoints}")
+        nets = [[pad["net"] for pad in terminals] for terminals in lands]
+        if any(not a or a != b or a == ground for a, b in nets) or nets[0][0] == nets[1][0]:
+            raise ValueError(f"{pair.name} 的 PCB 网络未正确导入：{nets}")
+        result.append({"name": pair.name, "positive": nets[0][0], "negative": nets[1][0], "pads": lands,
+                       "widthMil": width, "gapMil": gap, "maxSkewMm": pair.max_skew_mm,
+                       "references": references, "targetOhm": 90, "endpoints": endpoints,
+                       "terminalLayers": (pair.start_layer, pair.end_layer)})
+    return tuple(result)
+
+
+def _point(v: dict) -> tuple[float, float]:
+    return v["x"], v["y"]
+
+
+def _ends(line: dict) -> tuple[tuple[float, float], tuple[float, float]]:
+    return (line["x0"], line["y0"]), (line["x1"], line["y1"])
+
+
+def _path(net: str, pads: list[dict], lines: list[dict], vias: list[dict], layers: tuple[int, ...]) -> tuple[list[dict], list[dict]]:
+    """沿实际铜线端点和通孔遍历一条完整路径，保留两端至换层点的顺序。"""
+    graph = defaultdict(list)
+    tracks = [line for line in lines if line["net"] == net]
+    holes = [v for v in vias if v["net"] == net]
+
+    def join(a, b, kind, item):
+        graph[a].append((b, kind, item))
+        graph[b].append((a, kind, item))
+
+    def node(layer, xy):
+        return layer, round(xy[0], 1), round(xy[1], 1)
+
+    for t in tracks:
+        a, b = _ends(t)
+        join(node(t["layer"], a), node(t["layer"], b), "track", t)
+    for v in holes:
+        if v["type"] != 0:
+            raise ValueError(f"{net} 使用了未验证的盲埋孔")
+        join(*(node(layer, _point(v)) for layer in layers), "via", v)
+    ends = [nd for nd, neighbours in graph.items() if len(neighbours) == 1]
+    if len(ends) != 2 or any(len(neighbours) > 2 for neighbours in graph.values()):
+        raise ValueError(f"{net} 需要从两个端点形成一条连续且无分支的路径")
+
+    def reaches(nd, pad):
+        x0, y0, x1, y1 = _pad_box(pad)
+        layer, x, y = nd
+        return (pad["tht"] or pad["layer"] == layer) and x0 - 0.1 <= x <= x1 + 0.1 and y0 - 0.1 <= y <= y1 + 0.1
+
+    start, end = ends if reaches(ends[0], pads[0]) else ends[::-1]
+    if not reaches(start, pads[0]) or not reaches(end, pads[1]):
+        raise ValueError(f"{net} 的走线路径未到达指定焊盘")
+    prev, current = None, start
+    ordered_tracks, ordered_vias = [], []
+    while current != end:
+        nxt, kind, item = next(edge for edge in graph[current] if edge[0] != prev)
+        (ordered_tracks if kind == "track" else ordered_vias).append(item)
+        prev, current = current, nxt
+    if len(ordered_tracks) != len(tracks) or len(ordered_vias) != len(holes):
+        raise ValueError(f"{net} 存在额外铜线或过孔")
+    return ordered_tracks, ordered_vias
+
+
+def _stations(pair: dict, geometry: dict):
+    sides = [pair["positive"], pair["negative"]]
+    paths = [_path(n, p, geometry["lines"], geometry["vias"], tuple(pair["references"])) for n, p in zip(sides, pair["pads"])]
+    vias = [path[1] for path in paths]
+    if len(vias[0]) != len(vias[1]):
+        raise ValueError(f"{pair['name']} 两线换层次数不相同：{len(vias[0])}/{len(vias[1])}")
+    stations = [(_point(a), _point(b)) for a, b in zip(*vias)]
+    if any(not 0 < math.dist(a, b) <= RETURN_LIMIT for a, b in stations):
+        raise ValueError(f"{pair['name']} 两线的同次换层点相距过远")
+    return paths, stations
+
+
+def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[list[dict], list[dict]]:
+    """对向端点先成对扇出，再保持固定中心距。需要换层时，两根线在同一处对称过孔。"""
+    tracks, vias = [], []
+    for pair in pairs:
+        layers = list(pair["references"])
+        layer_for = {"top": layers[0], "bottom": layers[1]}
+        allowed = []
+        for terminals, requested in zip(zip(*pair["pads"]), pair["terminalLayers"]):
+            choices = [ly for ly in layers if all(p["tht"] or p.get("layer", 1) == ly for p in terminals)]
+            if requested is not None:
+                choices = [ly for ly in choices if ly == layer_for[requested]]
+            if not choices:
+                raise ValueError(f"{pair['name']} 的两端焊盘需成对位于已建模的外层")
+            allowed.append(choices)
+        start_layer, end_layer = min(product(*allowed), key=lambda pair: pair[0] != pair[1])
+
+        start_pads, end_pads = [list(map(_point, terminals)) for terminals in zip(*pair["pads"])]
+        center = lambda pp: ((pp[0][0]+pp[1][0])/2, (pp[0][1]+pp[1][1])/2)
+        a, b = center(start_pads), center(end_pads)
+        length = math.dist(a,b)
+        if length <= 0:
+            raise ValueError(f"{pair['name']} 的两组焊盘中心重合")
+        ux, uy = (b[0]-a[0])/length, (b[1]-a[1])/length
+        nx, ny = -uy, ux
+
+        def offset(p, c):
+            return (p[0]-c[0])*nx + (p[1]-c[1])*ny
+
+        if any(abs((p[0]-c[0])*ux + (p[1]-c[1])*uy) > 0.5
+               for pp,c in ((start_pads,a),(end_pads,b)) for p in pp) or offset(start_pads[0],a)*offset(end_pads[0],b) <= 0:
+            raise ValueError(f"{pair['name']} 需要对向、同序的差分焊盘，请调整接口朝向和排布")
+
+        pitch = pair["widthMil"] + pair["gapMil"]
+        via_pitch = max(pitch, 1.0*MM, VIA_DIA+DRC_BASE)
+        crosses = start_layer != end_layer
+        via_fan = (via_pitch-pitch)/2
+        leads = [abs(abs(offset(pp[0], c))-pitch/2) for pp,c in ((start_pads,a),(end_pads,b))]
+        if length <= sum(leads) or (
+            crosses and length/2 <= max(leads)+via_fan):
+            raise ValueError(f"{pair['name']} 两端间距不足以完成差分扇出")
+
+        def xy(x,y):
+            return round(a[0]+x*ux+y*nx,3), round(a[1]+x*uy+y*ny,3)
+
+        pair_tracks, pair_vias = [], []
+        for index,n in enumerate((pair["positive"],pair["negative"])):
+            sign = math.copysign(1,offset(start_pads[index],a))
+            y = sign*pitch/2
+            start = [start_pads[index], xy(leads[0],y)]
+            end = [xy(length-leads[1],y), end_pads[index]]
+            groups = [(start_layer,start+end)]
+            if crosses:
+                m = length/2
+                v = xy(m,sign*via_pitch/2)
+                groups = [(start_layer,start+[xy(m-via_fan,y),v]), (end_layer,[v,xy(m+via_fan,y)]+end)]
+                pair_vias.append({"net":n,"x":v[0],"y":v[1],"d":VIA_DIA})
+            for ly, points in groups:
+                clean = [points[0]] + [p for i,p in enumerate(points[1:]) if math.dist(p,points[i]) > 0.01]
+                pair_tracks.append({"net":n,"layer":ly,"points":clean,"width":pair["widthMil"],
+                                    "shape":"差分并行","from":pair["endpoints"][index][0],
+                                    "to":pair["endpoints"][index][1],
+                                    "lengthMil":sum(math.dist(x,y) for x,y in zip(clean,clean[1:]))})
+
+        for layer in layers:
+            layer_pads = {r: {"pads":[p for p in v["pads"] if p["tht"] or p.get("layer",1)==layer]} for r,v in pads.items()}
+            old = [t for t in existing if t.get("layer",1)==layer] + track_segments(tracks, layer)
+            obs = Obstacles(layer_pads, board, [], None, existing=old, existing_vias=existing_vias+vias, slots=slots)
+            for t in pair_tracks:
+                if t["layer"] == layer:
+                    blocked = obs.clear(t["net"], t["points"], t["width"])
+                    if blocked:
+                        raise ValueError(f"{pair['name']} 的差分走线通道受阻：{blocked}")
+        tracks.extend(pair_tracks)
+        vias.extend(pair_vias)
+    return tracks, vias
+
+
+def track_segments(tracks: list[dict], layer: int | None = None) -> list[dict]:
+    return [{"x0":a[0],"y0":a[1],"x1":b[0],"y1":b[1],"layer":t["layer"],"width":t["width"],"net":t["net"]}
+            for t in tracks if layer is None or t["layer"] == layer for a,b in zip(t["points"],t["points"][1:])]
+
+
+def _return_pair(a, b, candidates):
+    mid = ((a[0]+b[0])/2, (a[1]+b[1])/2)
+
+    def outward(p, end, other):
+        return (p[0]-end[0])*(end[0]-other[0]) + (p[1]-end[1])*(end[1]-other[1]) > 0
+
+    side_a = [p for p in candidates if math.dist(a, p) <= RETURN_LIMIT and outward(p, a, b)]
+    side_b = [p for p in candidates if math.dist(b, p) <= RETURN_LIMIT and outward(p, b, a)]
+    return next(((p, q) for p, q in product(side_a, side_b)
+                 if math.dist((2*mid[0]-p[0], 2*mid[1]-p[1]), q) <= MIRROR_TOL), None)
+
+
+def plan_return_vias(pairs, geometry: dict, ground: str, pads: dict, board: tuple, slots: list) -> list[dict]:
+    if not pairs:
+        return []
+    copper = Copper(pads, geometry["lines"], geometry["vias"], _hulls(pads), slots)
+    existing = [_point(v) for v in geometry["vias"] if v["net"] == ground and v["type"] == 0]
+    result = []
+    for pair in pairs:
+        # 路径结构错误由验收报告逐对列出，结构无效的走线没有可用的换层站点。
+        try:
+            _, stations = _stations(pair, geometry)
+        except ValueError:
+            continue
+        for a, b in stations:
+            if _return_pair(a, b, existing):
+                continue
+            d = math.dist(a, b)
+            ux, uy = (a[0]-b[0])/d, (a[1]-b[1])/d
+            for offset in (1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0):
+                p = (a[0]+ux*offset*MM, a[1]+uy*offset*MM)
+                q = (b[0]-ux*offset*MM, b[1]-uy*offset*MM)
+                if all(EDGE_IN <= x <= board[0]-EDGE_IN and EDGE_IN <= y <= board[1]-EDGE_IN
+                       and copper.ok((x,y), ground) for x,y in (p,q)):
+                    for x,y in (p,q):
+                        xy = (round(x,2), round(y,2))
+                        result.append({"x": xy[0], "y": xy[1]})
+                        copper.add_via(xy, ground)
+                        existing.append(xy)
+                    break
+    return result
+
+
+def check_board(spec, pcb: dict) -> dict:
+    stack = routing_stack(spec.copper_layers, spec.stackup_name)
+    ground = reference_ground(spec)
+    pairs = plan_pairs(spec, pcb["pads"], stack, ground)
+    fab_stack = profile(spec.copper_layers)["stackups"][spec.stackup_name]
+    result = check_pairs(pairs, pcb, ground, fab_stack["thicknessMm"])
+    problems, warnings = [], []
+    if set(pcb["copper"]) != set(stack["copper"]):
+        problems.append("PCB 启用的铜层与板厂叠层不一致")
+    physical = pcb["physicalStackup"]
+    copper = [ly["layerId"] for ly in physical["layers"] if ly["kind"] == "copper"]
+    dielectrics = [ly for ly in physical["layers"] if ly["kind"] == "dielectric"]
+    complete = copper == stack["copper"] and len(dielectrics) == len(copper) - 1
+    if complete:
+        mm = 1/MM if physical["unit"] == "mil" else 1.0
+        expected = [t for name,t in fab_stack["layers"] if "铜" not in name]
+        if any(abs(ly["thickness"]*mm - t) > 0.003 for ly,t in zip(dielectrics, expected)):
+            warnings.append(f"编辑器物理介质厚度与 {spec.stackup_name} 不同，下单时按指定板厂叠层确认")
+    else:
+        warnings.append(f"编辑器物理层表未完整读回，下单时按 {spec.stackup_name} 确认叠层")
+    result.update(ok=result["ok"] and not problems, problems=problems, warnings=warnings, stackup=spec.stackup_name,
+                  layers=stack["copper"], thicknessMm=fab_stack["thicknessMm"],
+                  editorPhysicalCopper=copper, editorPhysicalStackupComplete=complete)
+    return result
+
+
+def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict:
+    fills = defaultdict(list)
+    for row in geometry["fills"]:
+        rings = parse_rings(row["polygon"])
+        if rings:
+            fills[row["layer"], row["net"]].append(rings)
+
+    def solid(layer, net, p):
+        return any(_inside(p, shape[0]) and not any(_inside(p, h) for h in shape[1:])
+                   for shape in fills[layer, net])
+
+    def launch_apertures(terminals, layer):
+        """允许含端点焊盘、轮廓完整落在同一组焊盘邻域内的制造避空。"""
+        plated = [p for p in terminals if p["tht"]]
+        result = []
+        for shape in fills[layer, ground]:
+            for hole in shape[1:]:
+                boxes = [_pad_box(p) for p in plated if _inside(_point(p), hole)]
+                if not boxes:
+                    continue
+                x0 = min(b[0] for b in boxes) - PAD_ANTIPAD_MARGIN
+                y0 = min(b[1] for b in boxes) - PAD_ANTIPAD_MARGIN
+                x1 = max(b[2] for b in boxes) + PAD_ANTIPAD_MARGIN
+                y1 = max(b[3] for b in boxes) + PAD_ANTIPAD_MARGIN
+                if all(x0 <= x <= x1 and y0 <= y <= y1 for x,y in hole):
+                    result.append(hole)
+        return result
+
+    def check(pair):
+        problems = []
+        out = {"name": pair["name"], "targetOhm": pair["targetOhm"], "widthMil": pair["widthMil"],
+               "gapMil": pair["gapMil"], "maxSkewMm": pair["maxSkewMm"], "problems": problems}
+        if set(geometry["arcNets"]) & {pair["positive"], pair["negative"]}:
+            problems.append("差分走线存在未纳入几何测量的圆弧")
+            return out
+        try:
+            paths, stations = _stations(pair, geometry)
+        except ValueError as exc:
+            problems.append(str(exc))
+            return out
+        refs = pair["references"]
+        if any(t["layer"] not in refs for tracks, _ in paths for t in tracks):
+            problems.append("走线占用了未给出阻抗截面的层")
+            return out
+        lengths = [sum(math.dist(*_ends(t)) for t in tracks)/MM + len(vs)*thickness_mm for tracks, vs in paths]
+        out["lengthsMm"] = [round(v, 4) for v in lengths]
+        out["skewMm"] = round(abs(lengths[0]-lengths[1]), 4)
+        if abs(lengths[0]-lengths[1]) > pair["maxSkewMm"]:
+            problems.append(f'对内长度差 {out["skewMm"]} mm 超过规格')
+        out["viaCounts"] = [len(vs) for _, vs in paths]
+        out["widthsMil"] = sorted({round(t["width"], 3) for tracks, _ in paths for t in tracks})
+        if any(abs(w - pair["widthMil"]) > WIDTH_TOL for w in out["widthsMil"]):
+            problems.append(f'线宽读回 {out["widthsMil"]} mil 与叠层参数不一致')
+
+        apertures = {ref: [hole for terminals in zip(*pair["pads"]) for hole in launch_apertures(terminals, ref)]
+                     for ref in refs.values()}
+        gaps, reference_misses, missing_peer, nearby = [], [], 0, 0
+        for index, (tracks, vias) in enumerate(paths):
+            peer = paths[1-index][0]
+            pads = pair["pads"][index]
+            for t in tracks:
+                a, b = _ends(t)
+                length = math.dist(a, b)
+                if not length:
+                    continue
+                count = math.ceil(length / SAMPLE)
+                normal = (a[1]-b[1])/length, (b[0]-a[0])/length
+                layer = t["layer"]
+                other = [q for q in peer if q["layer"] == layer]
+                side_nets = [n for ly,n in fills if ly == layer]
+                for i in range(count):
+                    f = (i+0.5)/count
+                    p = (a[0]+f*(b[0]-a[0]), a[1]+f*(b[1]-a[1]))
+                    near_via = any(math.dist(p, _point(v)) <= VIA_ESCAPE for v in vias)
+                    near_pad = any(math.dist(p, _point(pad)) <= PAD_ESCAPE for pad in pads)
+                    edges = [(p[0]+sign*normal[0]*t["width"]/2, p[1]+sign*normal[1]*t["width"]/2) for sign in (-1,1)]
+                    ref = refs[layer]
+                    if not near_via and not all(solid(ref, ground, q) or any(_inside(q,hole) for hole in apertures[ref])
+                                                for q in (*edges,p)):
+                        reference_misses.append({"net": t["net"], "layer": ref, "xyMm": [round(v/MM, 3) for v in p]})
+                    if near_via or near_pad:
+                        continue
+                    if other:
+                        gaps.append(min(_pt_seg(p, *_ends(q))-(t["width"]+q["width"])/2 for q in other))
+                    else:
+                        missing_peer += 1
+                    if any(solid(layer,n,(p[0]+sign*normal[0]*(t["width"]/2+d),
+                                          p[1]+sign*normal[1]*(t["width"]/2+d)))
+                           for n,sign,d in product(side_nets,(-1,1),range(2,17,2))):
+                        nearby += 1
+        out["referenceMisses"] = len(reference_misses)
+        if reference_misses:
+            out["referenceMissAt"] = reference_misses[:8]
+        out["gapRangeMil"] = [round(min(gaps), 3), round(max(gaps), 3)] if gaps else []
+        if reference_misses:
+            problems.append(f"{len(reference_misses)} 处采样缺少连续参考地")
+        if missing_peer:
+            problems.append(f"{missing_peer} 处采样缺少同层伴线")
+        if not gaps or any(abs(g-pair["gapMil"]) > GAP_TOL for g in gaps):
+            problems.append(f'线距读回 {out["gapRangeMil"]} mil 与叠层参数不一致，或有效并行段不足')
+        if nearby:
+            problems.append(f"{nearby} 处有邻近的同层覆铜，改变了非共面微带截面")
+
+        candidates = []
+        for v in geometry["vias"]:
+            if v["net"] != ground or v["type"] != 0:
+                continue
+            x,y = _point(v)
+            r = v["d"]*0.4
+            ring = [(x+r*math.cos(i*math.pi/4),y+r*math.sin(i*math.pi/4)) for i in range(8)]
+            if all(any(solid(ref, ground, p) for p in ring) for ref in refs.values()):
+                candidates.append((x,y))
+        out["transitions"] = []
+        for a,b in stations:
+            hit = _return_pair(a,b,candidates)
+            distances = [round(math.dist(p,q)/MM,3) for p,q in zip((a,b),hit)] if hit else []
+            out["transitions"].append({"signalMm": [[round(v/MM,3) for v in p] for p in (a,b)],
+                                       "groundDistanceMm": distances})
+            if not hit:
+                problems.append(f"换层点 {out['transitions'][-1]['signalMm']} 附近缺少跨接两参考面的对称地孔")
+        return out
+
+    reports = [check(pair) for pair in pairs]
+    return {"ok": all(not p["problems"] for p in reports), "pairs": reports}

@@ -31,6 +31,15 @@ def ipc2221_width(current_ma: float, rise_c: float = 10, copper_oz: float = 1, e
     return area / (1.378 * copper_oz)
 
 
+def reference_ground(spec: DesignSpec) -> str | None:
+    if spec.copper_layers == 2:
+        return next((net for net in spec.nets if is_ground(net)), None)
+    grounds = [net for net in spec.nets if is_ground(net)]
+    if len(grounds) == 1:
+        return grounds[0]
+    return next((net for net in grounds if net == "GND"), None)
+
+
 def net_props(spec: DesignSpec, signal_width: float | None = None) -> dict[str, dict]:
     """每个网络的属性：kind、currentMa、widthMil、pour、domain、依据。"""
     out = {}

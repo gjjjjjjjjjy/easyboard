@@ -142,7 +142,7 @@ def plan_stitching(pads: dict, board_mil: tuple[float, float], ground: str | Non
     top = [q["rect"] for q in pours if q["net"] == ground and q["layer"] == 1]
     bottom = [q["rect"] for q in pours if q["net"] == ground and q["layer"] == 2]
     if not top or not bottom:
-        notes.append("顶层没有地覆铜（电源分域占满），不打地缝合过孔：顶层信号以底层整板地为回流面")
+        notes.append("顶底未形成配对地覆铜，网格规则不打地缝合过孔")
         return out
     t, b = top[0], bottom[0]
     w, h = board_mil

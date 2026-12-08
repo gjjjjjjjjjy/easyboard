@@ -9,9 +9,10 @@ import unittest
 from pathlib import Path
 
 from easyboard.design.lint import lint
+from easyboard.design.netclass import reference_ground
 from easyboard.design.pcb_place import MIL, check_pcb, pads_from_plan, plan_pcb
 from easyboard.design.route_plan import load_footprints, plan_offline
-from easyboard.design.spec import DesignSpec
+from easyboard.design.spec import DesignSpec, SpecError
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ("stm32-min", "stm32-ldo", "ch340-usb-serial")
@@ -43,6 +44,41 @@ class GoldenTest(unittest.TestCase):
             want = json.loads((ROOT / f"tests/golden/{name}.plan.json").read_text(encoding="utf-8"))
             diff = close(got, want)
             self.assertEqual(diff, [], f"{name}: 与存档不一致（前 10 处）{diff[:10]}")
+
+    def test_multilayer_plan_reserves_internal_ground_planes(self):
+        data = json.loads((ROOT / "examples/stm32-min/spec.json").read_text(encoding="utf-8"))
+        fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-min.footprints.json")
+        for layers, reference, signals in ((4, [15, 16], [1, 2]), (6, [15, 18], [1, 16, 17, 2])):
+            with self.subTest(layers=layers):
+                data["board"]["layers"] = layers
+                plan = plan_offline(DesignSpec.from_dict(data), fps, direction)
+                stack = plan["layerStack"]
+                self.assertEqual(stack["groundPlanes"], reference)
+                self.assertEqual(stack["signal"], signals)
+                config = plan["routing"]["engine"]["config"]
+                self.assertEqual([layer["id"] for layer in config["layers"]], signals)
+                self.assertTrue(config["classes"])
+                self.assertTrue(all(net_class["layers"] == signals for net_class in config["classes"]))
+                self.assertEqual(config["pairClasses"][0]["layers"], signals)
+                self.assertEqual([q["layer"] for q in plan["pours"]["pours"] if q["role"] == "内层整板参考地"], reference)
+                self.assertTrue(all(track["layer"] in signals for track in plan["routing"]["direct"]["tracks"]))
+
+    def test_multilayer_reference_ground_is_independent_of_net_order(self):
+        data = json.loads((ROOT / "examples/stm32-min/spec.json").read_text(encoding="utf-8"))
+        data["board"]["layers"] = 4
+        data["nets"] = {"AGND": [], **data["nets"]}
+        self.assertEqual(reference_ground(DesignSpec.from_dict(data)), "GND")
+        data["nets"]["DGND"] = data["nets"].pop("GND")
+        spec = DesignSpec.from_dict(data)
+        self.assertIsNone(reference_ground(spec))
+        self.assertIn("L17", {item["code"] for item in lint(spec)})
+
+    def test_layers_are_optional_and_typed(self):
+        data = {"project": {"name": "stackup"}, "parts": [{"ref": "R1", "lcsc": "C1"}]}
+        self.assertEqual(DesignSpec.from_dict(data).copper_layers, 2)
+        for invalid in (3, 8, 4.0, True, "4"):
+            with self.subTest(value=invalid), self.assertRaisesRegex(SpecError, "board.layers"):
+                DesignSpec.from_dict({**data, "board": {"layers": invalid}})
 
     def test_plan_is_repeatable(self):
         spec = DesignSpec.load(ROOT / "examples/stm32-ldo/spec.json")

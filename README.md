@@ -18,7 +18,7 @@
 
 **当前进度**　硬件设计与发版闭环已经实跑验证。**软件编写、固件编译与烧录处于开发中**，计划接入构建、烧录和相关错误的自动调试。
 
-当前面向以 MCU 为核心的中小型板卡，包括控制板、传感器与采集板、USB 转接与调试工具、电源模块和物联网节点。四层及六层板的叠层与布线、DDR、射频和高速差分的专项规则列在路线图中。 [路线图](docs/design.md#13-路线图)
+当前面向以 MCU 为核心的中小型板卡，包括控制板、传感器与采集板、USB 转接与调试工具、电源模块和物联网节点。板卡规格支持双层、四层与六层，四层和六层的信号层、参考地与制造文件按铜层核对。DDR、射频和高速差分的专项规则列在路线图中。 [多层板设计](docs/design.md#多层板设计) · [路线图](docs/design.md#13-路线图)
 
 ## 工作流程
 
@@ -94,7 +94,7 @@ easyboard skills install --host all
 
 `all` 安装到 Claude Code（`~/.claude/skills`）和 Codex（`~/.agents/skills`）的 Skill 目录，OpenCode 也读取这两处。可用 `--host claude-code`、`--host codex` 或 `--host opencode` 单独安装。`--scope project` 将 Skill 安装到当前项目的宿主目录。EasyBoard Skill 随包附带嘉立创官方的 `easyeda-cli` 和 `easyeda-schematic-review`。 [第三方 Skill 声明](easyboard/skills/third_party/NOTICE.md)
 
-在宿主里直接描述想要的功能、接口、供电和机械约束。
+在宿主里直接描述想要的功能、接口、供电和机械约束。原理图或 PCB 生成并回读后，EasyBoard Skill 会通过宿主派遣独立子 Agent，从电气、PCB 和验证三个方面审查实际产物。缺少子 Agent 工具时，结果标为「待独立评审」。 [独立设计评审](easyboard/skills/easyboard/references/design-review.md)
 
 > 请设计一块 5 V 供电的双层传感器板，预留 I²C 和调试接口，优先用立创基础库器件。确认会影响选型与尺寸的条件后，完成设计、检查和发版。
 
@@ -192,7 +192,7 @@ easyboard evidence
 easyboard showcase "runs/运行目录名" --meta meta.json
 ```
 
-`selftest` 在不开编辑器的情况下跑测试和规格检查。规则有意变更时用 `golden` 更新已有的回归存档。`evidence` 汇集已通过的示例运行结果，`showcase` 使用指定的运行目录与元数据生成展示页。 [在线展示](https://gjjjjjjjjjy.github.io/easyboard/)
+`selftest` 在不开编辑器的情况下跑测试和规格检查。规则有意变更时用 `golden` 更新已有的回归存档。`evidence` 按示例规格中的工程名和板名查找最近一次通过的设计运行，汇总到 `docs/evidence/<示例目录名>/`。`showcase` 使用指定的运行目录与元数据生成展示页。 [在线展示](https://gjjjjjjjjjy.github.io/easyboard/)
 
 ## 设计规格与验证
 
@@ -214,7 +214,7 @@ easyboard showcase "runs/运行目录名" --meta meta.json
 | --- | --- |
 | `report.md`、`report.json`、`steps/NN_<步骤>.json` | 步骤状态、输入输出、耗时、失败原因 |
 | `netlist.enet` | 从编辑器导出的网表 |
-| `schematic.png`、`pcb_preview.png` | 原理图与器件排布图 |
+| `schematic.png`（多页时为 `schematic_png/` 下各页）、`pcb_preview.png` | 原理图与器件排布图 |
 | `schematic_preview.md`、`pcb_preview.md` | 纯文本模型可读的字符示意图和器件连接摘要 |
 | `pcb_routed.png`、`routing.md` | 布线图和文字版本，显示顶层、底层、过孔、直连与读回结果 |
 | `routing_plan.json`、`pcb_rules.json` | 电源树、直连、线宽及依据、铺铜、过孔与布线参数 |

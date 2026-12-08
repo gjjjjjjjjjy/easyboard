@@ -10,7 +10,9 @@
   芯片：Current - Supply（如 CH340C 7 mA）→ 电源脚上的电流负载；没有该参数时按该路电源的 typicalMa / currentMa 分摊（偏保守）；
         Voltage - Supply 范围 → 核对所接电源电压
   来源连接器：按电源网络电压的电压源，串 0.1 Ω（线缆与接触电阻）
-  LED 支路的驱动引脚（经电阻接到 LED 的芯片引脚）按「点亮」建模：LED 阳极接电源时引脚输出低，否则输出高，内阻 25 Ω
+  LED 支路的驱动引脚（经电阻接到 LED 的芯片 / 晶体管引脚）按「点亮」建模：接在阴极一侧的输出低（灌电流，如低边 MOS），
+  接在阳极一侧的输出高；内阻取 RDS(on)（分立 MOS），没有时按 25 Ω；同一引脚带多颗 LED 时共用一个源
+  ngspice 输出里有 Error、或跑通但 0 项可核对时判为失败（不能写成「全部通过」）
 主地为 0 节点。只做直流工作点（电源侧核对）；信号与时序不在此范围。
 ngspice 查找顺序：环境变量 EASYBOARD_NGSPICE → PATH（Windows 优先 ngspice_con 控制台版）→ Windows 默认安装目录。
 """
@@ -139,10 +141,12 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
             lines += [f"D{ref} {node(a)} {node(b)} D{ref.lower()}", f".model D{ref.lower()} D(IS={is_:.3e} N=2)"]
             leds.append(ref)
             meta.setdefault("leds", []).append({"ref": ref, "vf": vf, "irated": i_rated, "pmax": (parse_values(p.get("Power(Watts)")) or [None])[0]})
-    # LED 支路的驱动引脚：从 LED 两端沿两端点网络经电阻走到芯片引脚
+    # LED 支路的驱动引脚：从 LED 两端沿两端点网络经电阻走到芯片 / 晶体管引脚。
+    # 从阴极一侧走到的引脚灌电流（输出低，如低边 MOS 的漏极），从阳极一侧走到的拉电流（输出高）。
+    # 同一引脚带多颗 LED 时只建一个源（ngspice 不允许重名器件）。
     two_pin = {r for r, ps in pins.items() if len(ps) == 2}
+    drivers: dict = {}
     for led in leds:
-        anode_net = pins[led].get("1")
         for start_pin in ("1", "2"):
             net, prev, seen = pins[led][start_pin], led, {led}
             for _ in range(4):
@@ -151,11 +155,8 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
                 hits = [(r, k) for r, ps in pins.items() for k, v in ps.items() if v == net and r not in seen]
                 ic = [(r, k) for r, k in hits if r not in two_pin and not conn(r)]
                 if ic:
-                    r, k = ic[0]
-                    supply = next((v for v in pins[r].values() if is_power(v)), None)
-                    level = 0.0 if is_power(anode_net) else (voltage_of(supply, spec.net_props) or 3.3)
-                    lines += [f"Vdrv_{r}_{k} drv_{r.lower()}_{k} 0 DC {level:g}", f"Rdrv_{r}_{k} drv_{r.lower()}_{k} {node(net)} {DRIVE_R:g}"]
-                    assumptions.append(f"{r}.{k} 驱动 {led}：按点亮建模（输出{'低' if level == 0 else '高'}，内阻 {DRIVE_R:g} Ω）")
+                    d = drivers.setdefault(ic[0], {"net": net, "sink": start_pin == "2", "leds": []})
+                    d["leds"].append(led)
                     break
                 nxt = [(r, k) for r, k in hits if r in two_pin]
                 if not nxt:
@@ -163,6 +164,14 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
                 r, k = nxt[0]
                 seen.add(r)
                 net = next(v for kk, v in pins[r].items() if kk != k)
+    for (r, k), d in drivers.items():
+        supply = next((v for v in pins[r].values() if is_power(v)), None)
+        level = 0.0 if d["sink"] else (voltage_of(supply, spec.net_props) or 3.3)
+        rds = (parse_values(par(r).get("RDS(on)")) or [None])[0]   # 分立 MOS 用导通电阻，芯片引脚按 25 Ω
+        rdrv = rds or DRIVE_R
+        lines += [f"Vdrv_{r}_{k} drv_{r.lower()}_{k} 0 DC {level:g}", f"Rdrv_{r}_{k} drv_{r.lower()}_{k} {node(d['net'])} {rdrv:g}"]
+        assumptions.append(f"{r}.{k} 驱动 {'、'.join(d['leds'])}：按点亮建模（输出{'低' if d['sink'] else '高'}，"
+                           f"内阻 {rdrv:g} Ω{'，取 RDS(on)' if rds else ''}）")
     # 芯片负载
     for n, r in sorted(rails.items()):
         ics = [x for x in r["loads"] if x not in two_pin and not conn(x) and x not in regs]
@@ -199,7 +208,21 @@ def run_ngspice(cir: Path, exe: str | None = None, timeout: int = 60) -> dict:
         m = re.match(r"^\s*([@\w()#\[\].]+)\s*=\s*([-+0-9.eE]+)\s*$", line)
         if m:
             vals[m.group(1).lower()] = float(m.group(2))
-    return {"ok": r.returncode == 0 and bool(vals), "values": vals, "log": (r.stdout or "") + (r.stderr or ""), "exe": exe}
+    log = (r.stdout or "") + (r.stderr or "")
+    # 网表有错时 ngspice 批处理仍可能返回 0（如重名器件：「device already exists, bail out」），按输出里的 Error 判失败
+    err = ngspice_error(log)
+    if not err and not (r.returncode == 0 and vals):
+        err = f"ngspice 退出码 {r.returncode}，输出里没有数值"
+    return {"ok": not err, "values": vals, "log": log, "exe": exe, **({"error": f"ngspice 运行失败：{err}"} if err else {})}
+
+
+def ngspice_error(log: str) -> str | None:
+    """ngspice 输出里第一处错误，连同其后两行（出错的网表行与原因）压成一行。"""
+    rows = [x.strip() for x in log.splitlines() if x.strip()]
+    for i, x in enumerate(rows):
+        if re.match(r"^(Error\b|.*\bbail out\b|.*no simulations run)", x, re.I):
+            return " ".join(rows[i:i + 3]) if x.lower().startswith("error on line") else x
+    return None
 
 
 def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
@@ -255,10 +278,14 @@ def simulate(spec: DesignSpec, parts: dict, out_dir: Path) -> dict:
     cir.write_text(model["netlist"], encoding="utf-8")
     r = run_ngspice(cir)
     (out_dir / "sim.log").write_text(r.get("log", r.get("error", "")), encoding="utf-8")
+    checks = check(model, r["values"], spec) if r["ok"] else []
+    if r["ok"] and not checks:  # 跑通但一项都核对不了（打印的量全缺）也不能算通过
+        r = {**r, "ok": False, "error": "ngspice 输出里没有可核对的电压 / 电流（0 项），模型或打印语句有误"}
+    md = ["# 电源网络仿真（ngspice 直流工作点）", "", f"引擎：{r.get('exe') or '未找到'}", ""]
     if not r["ok"]:
-        return {"ok": False, "skipped": "error" in r and not r.get("log"), "error": r.get("error") or "ngspice 运行失败，见 sim.log", "checks": []}
-    checks = check(model, r["values"], spec)
-    md = ["# 电源网络仿真（ngspice 直流工作点）", "", f"引擎：{r['exe']}", ""]
+        md += [f"**仿真失败，没有核对任何一项**：{r['error']}", "", "模型见 sim.cir，ngspice 输出见 sim.log。"]
+        (out_dir / "sim.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+        return {"ok": False, "skipped": not r.get("log"), "error": r["error"], "checks": [], "assumptions": model["assumptions"]}
     md += [("- ✓ " if c["ok"] else "- ✗ ") + f"{c['item']}：{c['message']}" for c in checks]
     md += ["", "## 建模假设", ""] + [f"- {a}" for a in model["assumptions"]] + ["", "模型见 sim.cir，ngspice 输出见 sim.log。"]
     (out_dir / "sim.md").write_text("\n".join(md) + "\n", encoding="utf-8")
@@ -267,8 +294,8 @@ def simulate(spec: DesignSpec, parts: dict, out_dir: Path) -> dict:
 
 def brief(res: dict) -> list[str]:
     """紧凑结果：电源、稳压器、LED 逐项；电阻 / 电容 / 供电只给通过数与不通过项。"""
-    if res.get("error"):
-        return [res["error"]]
+    if res.get("error"):  # 以 ✗ 开头：调用方按 ✗ 统计不通过项，失败不能被算成「全部通过（0 项）」
+        return ["✗ " + res["error"]]
     out, groups = [], {}
     for c in res["checks"]:
         key = next((k for k in ("功耗", "耐压", "供电") if c["item"].endswith(k) and not c["item"].startswith("U")), None)

@@ -47,7 +47,10 @@ def check_layout(components: list[dict], board_mil: tuple[float, float], spec: D
 def summarize_sch_drc(drc) -> dict:
     if not isinstance(drc, list):
         return {"raw": drc}
-    c = Counter(f"{e.get('type')}:{e.get('rule')}" for e in drc)
+    # 按涉及的图元计数：编辑器把同一规则的全部悬空引脚放在一条里（primitives 为引脚列表），按条数计会把 19 个悬空引脚显示成 1
+    c = Counter()
+    for e in drc:
+        c[f"{e.get('type')}:{e.get('rule')}"] += len(e.get("primitives") or [1])
     return {"items": sum(len(e.get("primitives") or [1]) for e in drc), "byTypeRule": dict(c),
             "errors": sum(1 for e in drc if e.get("type") in ("error", "fatalError"))}
 

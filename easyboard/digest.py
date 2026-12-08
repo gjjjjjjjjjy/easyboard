@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 WIDTH = 110
@@ -13,6 +14,18 @@ WIDTH = 110
 def _cut(s: str, n: int = WIDTH) -> str:
     s = " ".join(str(s).split())
     return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def schematic_images(run_dir: Path) -> list[tuple[Path, str, str]]:
+    """运行目录里的原理图图片：单页为 schematic.png，多页为 schematic_png/ 下按页序排列的各页。
+    返回 [(源文件, 对外文件名, 说明)]：只有一页时叫 schematic.png，多页时叫 schematic-1.png、schematic-2.png …"""
+    files = list(run_dir.glob("schematic.png")) + sorted(
+        (run_dir / "schematic_png").glob("*.png"),
+        key=lambda p: [int(part) if part.isdecimal() else part for part in re.split(r"(\d+)", p.name)],
+    )
+    if len(files) == 1:
+        return [(files[0], "schematic.png", "原理图")]
+    return [(src, f"schematic-{i}.png", f"原理图第 {i} 页") for i, src in enumerate(files, start=1)]
 
 
 def latest_run(root: Path, board: str | None = None) -> Path | None:
@@ -110,5 +123,5 @@ def digest(run: Path) -> str:
         lines.append(f"失败步骤 {s['name']}：")
         lines += _details(run, s)
         lines.append(f"  详情：{_step_file(run, s['name'])}")
-    lines.append("文件：report.md（全部步骤）、routing.md（布线文字版）、sim/sim.md（仿真）、pcb_routed.png / schematic.png（图）")
+    lines.append("文件：report.md（全部步骤）、routing.md（布线文字版）、sim/sim.md（仿真）、pcb_routed.png / schematic.png 或 schematic_png/（多页原理图）（图）")
     return "\n".join(lines)

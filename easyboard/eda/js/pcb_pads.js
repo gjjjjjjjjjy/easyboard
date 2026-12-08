@@ -31,7 +31,24 @@ for (const pl of await eda.pcb_PrimitivePolyline.getAll()) {
     box = [Math.min(box[0], nums[i]), Math.min(box[1], nums[i + 1]), Math.max(box[2], nums[i]), Math.max(box[3], nums[i + 1])];
   }
 }
-const vias = (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') }));
-const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => st(l, 'Layer') === 1 || st(l, 'Layer') === 2).map((l) => ({
+const vias = (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter'), type: st(v, 'ViaType') }));
+const copper = (await eda.pcb_Layer.getAllLayers())
+  .filter((l) => l.layerStatus === 1 && ['SIGNAL', 'PLANE'].includes(l.type)).map((l) => l.id);
+const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({
   net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') }));
-return { pads, outline: box, vias, lines };
+const result = { pads, outline: box, vias, lines, copper };
+if (__CLI__.args.signalIntegrity) {
+  result.physicalStackup = await eda.pcb_Layer.getStackup();
+  const owners = new Map((await eda.pcb_PrimitivePour.getAll()).map(p =>
+    [st(p, 'PrimitiveId'), { net: st(p, 'Net'), layer: st(p, 'Layer') }]));
+  result.fills = [];
+  for (const pour of await eda.pcb_PrimitivePoured.getAll()) {
+    const owner = owners.get(st(pour, 'PourPrimitiveId'));
+    if (!owner) throw new Error('覆铜读回缺少所属图层和网络');
+    for (const fill of st(pour, 'PourFills')) {
+      result.fills.push({ ...owner, polygon: fill.path.complexPolygon });
+    }
+  }
+  result.arcNets = [...new Set((await eda.pcb_PrimitiveArc.getAll()).map(a => st(a, 'Net')))];
+}
+return result;

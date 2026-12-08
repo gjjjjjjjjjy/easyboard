@@ -9,6 +9,8 @@
 //         engine: { kind: 'ultra', config } | { kind: 'regular', cornerStyle, ignoreNets },
 //         fallbackEngine：主引擎跳过了靠覆铜连接的电源网络时给出；布线后 DRC 报「未连接」才用它补线, timeoutMs }
 const a = __CLI__.args;
+const { copper, signal, groundPlanes } = a.layerStack;
+const multi = copper.length > 2;
 const steps = [];
 const sleep = (ms) => new Promise((r) => eda.sys_Timer.setTimeoutTimer('easyboard-' + Math.random(), ms, r));
 const step = async (name, fn) => { const t0 = Date.now(); try { const v = await fn(); steps.push({ name, ok: true, ms: Date.now() - t0, value: v }); return v; } catch (e) { steps.push({ name, ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) }); } };
@@ -18,6 +20,15 @@ const tdIds = [];                      // 本次创建的泪滴填充 ID（验�
 const teardropLoop = { created: 0, removedByDrc: 0 };
 const pourIds = [];
 
+if (multi && a.createGround === false) {
+  const pours = await eda.pcb_PrimitivePour.getAll();
+  for (const layer of groundPlanes) {
+    const refs = pours.filter((p) => st(p, 'Layer') === layer && st(p, 'Net') === a.pourNet);
+    if (!refs.length) throw new Error(`EDA 图层 ID ${layer} 缺少 ${a.pourNet} 参考地覆铜，请先按规格重建覆铜`);
+    pourIds.push(...refs.map((p) => ({ id: st(p, 'PrimitiveId'), net: a.pourNet, layer })));
+  }
+}
+
 if (a.clearSignal) {
   await step('clearSignal', async () => {
     let n = 0;
@@ -26,7 +37,7 @@ if (a.clearSignal) {
       if (ids.length) { await cls.delete(ids); n += ids.length; }
     }
     // 上次生成的泪滴（顶 / 底层、带信号网络的实心填充）一并删除，否则重布后重复
-    const fills = ((await eda.pcb_PrimitiveFill.getAll()) || []).filter((p) => st(p, 'Net') && !keep.has(st(p, 'Net')) && [1, 2].includes(st(p, 'Layer')));
+    const fills = ((await eda.pcb_PrimitiveFill.getAll()) || []).filter((p) => st(p, 'Net') && !keep.has(st(p, 'Net')) && signal.includes(st(p, 'Layer')));
     if (fills.length) { await eda.pcb_PrimitiveFill.delete(fills.map((p) => st(p, 'PrimitiveId'))); n += fills.length; }
     return n;
   });
@@ -94,7 +105,11 @@ if ((a.pours || []).length || a.pourNet) await step('fillPour', async () => { aw
 const route = async (e, tag) => {
   let job = await step(`startAutoRouting:${tag}:${e.kind}`, () => (e.kind === 'ultra'
     ? eda.pcb_Document.startAutoRouting({ optimization: 2, existingPrimitiveMode: 'keep', engineConfig: e.config })  // 2 = ULTRA_FAST
-    : eda.pcb_Document.startAutoRouting({ optimization: 1, cornerStyle: e.cornerStyle, layers: [1, 2], existingPrimitiveMode: 'keep', ignoreNets: e.ignoreNets || [] })));
+    : eda.pcb_Document.startAutoRouting({ optimization: 1, cornerStyle: e.cornerStyle, layers: signal, existingPrimitiveMode: 'keep', ignoreNets: e.ignoreNets })));
+  if (!job && multi) {
+    const failure = steps[steps.length - 1];
+    throw new Error(`多层板启动 ${e.kind} 布线失败：${failure.error ?? '未返回作业号'}`);
+  }
   if (!job && e.kind === 'ultra') { // 极速引擎拒绝参数时退回常规引擎 90°
     job = await step(`fallback:regular90:${tag}`, () => eda.pcb_Document.startAutoRouting({ optimization: 1, cornerStyle: 1, layers: [1, 2], existingPrimitiveMode: 'keep', ignoreNets: [...keep] }));
   }
@@ -107,6 +122,10 @@ const route = async (e, tag) => {
       if (!s || ['completed', 'failed', 'cancelled', 'canceled', 'error'].includes(String(s.state).toLowerCase())) break;
     }
     steps.push({ name: `routeStatus:${tag}`, ok: !!s && String(s.state).toLowerCase() === 'completed', ms: Date.now() - t0, value: s });
+  }
+  if (multi && String(s?.state).toLowerCase() !== 'completed') {
+    const detail = job?.jobId ? await eda.pcb_Document.getAutoJobLog(job.jobId) : null;
+    throw new Error(`多层板 ${e.kind} 布线未完成：${JSON.stringify({ status: s, log: detail })}`);
   }
   return s;
 };
@@ -125,7 +144,7 @@ const noConnection = async () => {
   } catch (err) { return null; }
 };
 
-let status = await route(a.engine || { kind: 'regular', cornerStyle: 1, ignoreNets: [...keep] }, 'main');
+let status = await route(a.engine, 'main');
 await refill('main');
 // 电源分域时，主引擎不布电源网络（由各自的电源覆铜连接）；DRC 报「未连接」时再用补线引擎布全部剩余连接
 let powerByPour = null;
@@ -166,6 +185,9 @@ let drc, drcError = null;
 try { drc = await eda.pcb_Drc.check(true, false, true); } catch (err) { drcError = String((err && err.message) || err); }
 if (!drcError && !Array.isArray(drc)) drcError = 'PCB 布线后的 DRC 未返回检查结果';
 // 走线统计：非地网络的直线段按方向分类（横 / 竖 / 斜），另计圆弧
+const emptyPlanes = groundPlanes.filter((layer) => !fills.some((fill) =>
+  fill.layer === layer && fill.net === a.pourNet && fill.fillCount > 0));
+if (emptyPlanes.length) throw new Error(`参考地未铺出铜皮，EDA 图层 ID：${emptyPlanes.join('/')}`);
 const lines = await eda.pcb_PrimitiveLine.getAll();
 const vias = await eda.pcb_PrimitiveVia.getAll();
 if (!Array.isArray(lines)) throw new Error('PCB 布线后未返回走线列表');
@@ -178,15 +200,19 @@ for (const l of lines) {
   stats.segments += 1;
   if (dx < 0.5 || dy < 0.5) stats.orthoMil += len; else stats.diagMil += len;
 }
-stats.arcs = (await eda.pcb_PrimitiveArc.getAll()).filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
+const arcs = await eda.pcb_PrimitiveArc.getAll();
+stats.arcs = arcs.filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
+const invalidLayers = [...new Set([...lines, ...arcs]
+  .filter((x) => st(x, 'Net') && groundPlanes.includes(st(x, 'Layer'))).map((x) => st(x, 'Layer')))];
+if (invalidLayers.length) throw new Error(`布线占用了整板参考地层，EDA 图层 ID：${invalidLayers.join('/')}`);
 stats.vias = vias.filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
 stats.orthoRatio = +(stats.orthoMil / Math.max(1, stats.orthoMil + stats.diagMil)).toFixed(3);
 
 // 读回最终走线与过孔（核对直连是否被保留、生成布线预览图）
 const routed = {
-  lines: lines.filter((l) => st(l, 'Layer') === 1 || st(l, 'Layer') === 2).map((l) => ({
+  lines: lines.filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({
     net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') })),
-  vias: vias.map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') })),
+  vias: vias.map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter'), type: st(v, 'ViaType') })),
 };
 const saved = await eda.pcb_Document.save();
 if (drcError) throw new Error(`${drcError}（布线结果已保存：${saved}）`);

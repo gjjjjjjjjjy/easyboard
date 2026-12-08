@@ -12,14 +12,15 @@
 """
 from __future__ import annotations
 
+from .differential import plan_pairs, route_pairs, track_segments
 from .direct_route import plan_direct, plan_ground_links
 from .ground import VIA_DIA, VIA_HOLE, plan_ground_vias
-from .netclass import net_props, pcb_net_props, width_classes
+from .netclass import net_props, pcb_net_props, reference_ground, width_classes
 from .pours import plan_pours
 from .power import plan_power_regions, power_needs, power_tree, width_capacity_ma
 from .routing import engine_params
-from .sch_layout import is_ground
 from .spec import DesignSpec
+from .stackup import routing_stack
 
 
 def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], route_style: str,
@@ -29,9 +30,16 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     """pads：位号 → {pads: [{num, x, y, w, h, rot, net}]}，坐标以板框左下角为原点。
     make_ground：新建地过孔（原位重布时地过孔已存在，传 False，并把已有地走线 / 过孔作为 existing_* 障碍）。
     slots：封装里的槽孔 / 定位孔（design/slots.py，与 pads 同一坐标系），直连、地过孔、缝合过孔都避开。"""
-    ground = next((n for n in spec.nets if is_ground(n)), None)
+    stack = routing_stack(spec.copper_layers, spec.stackup_name)
+    ground = reference_ground(spec)
+    if stack["groundPlanes"] and ground is None:
+        raise ValueError("四层和六层板需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
     props = net_props(spec, signal_width)
     pprops = pcb_net_props(spec, pads, props)
+    pairs = plan_pairs(spec, pads, stack, ground)
+    pair_widths = {n: pair["widthMil"] for pair in pairs for n in (pair["positive"], pair["negative"])}
+    for net, width in pair_widths.items():
+        pprops[net]["widthMil"] = width
     grounds = {n for n, p in pprops.items() if p["kind"] == "ground"} | ({ground} if ground else set())
     tree = power_tree(spec)
     from .pcb_place import CONNECTOR_PREFIX
@@ -44,8 +52,15 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
                    "width": t["width"], "net": ground} for t in links for i in range(len(t["points"]) - 1)]
     gv_conn = (plan_ground_vias(pads, board_mil, ground, tracks=links, connectors=conns, slots=slots, only=conns, skip_pads=linked)
                if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
-    direct = plan_direct(pads, board_mil, pprops, ground, gv_conn["vias"], existing=(existing_lines or []) + link_lines,
-                         existing_vias=existing_vias, trunk=tree["trunk"], slots=slots)
+    occupied = list(existing_lines or []) + link_lines
+    used_vias = list(existing_vias or [])
+    pair_tracks, pair_vias = route_pairs(pairs, pads, board_mil, occupied, used_vias + [
+        {**v, "net": ground} for v in gv_conn["vias"]], slots)
+    direct = plan_direct(pads, board_mil, {n: p for n, p in pprops.items() if n not in pair_widths}, ground, gv_conn["vias"],
+                         existing=occupied + track_segments(pair_tracks), existing_vias=used_vias + pair_vias,
+                         trunk=tree["trunk"], slots=slots)
+    direct["tracks"] = pair_tracks + direct["tracks"]
+    direct["vias"] = pair_vias + direct["vias"]
     bridge_as_vias = [{"ref": "bridge", "pin": f"{v['x']},{v['y']}", "x": v["x"], "y": v["y"], "fromX": v["x"], "fromY": v["y"]}
                       for v in direct.get("vias", [])]
     gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"] + links, connectors=conns, slots=slots, skip=conns,
@@ -68,14 +83,15 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     classes = width_classes(pprops, grounds)
     power = power_needs(spec, pprops, pads)
     regions = plan_power_regions(power["needs"], pads, board_mil)
-    pours = plan_pours(pprops, pads, board_mil, ground, regions)
+    pours = plan_pours(pprops, pads, board_mil, ground, regions, reference_layers=tuple(stack["groundPlanes"]),
+                       outer_ground=not pairs)
     pours["notes"] = power["notes"] + pours["notes"]
     pours["thermal"] = power["thermal"]
     # 电源网络的全部焊盘都在本网络铜皮内时，由覆铜连通、引擎不布；布线后 DRC 报「未连接」再由补线引擎补上
     by_pour = sorted(n for n, r in pours["regions"].items() if not r["padsOutside"] and len(r["padsInside"]) >= 2)
-    done_nets = set(direct.get("completeNets") or [])          # 脚本已连通的网络，引擎跳过
-    engine = engine_params(route_style, sorted(grounds | set(by_pour) | done_nets), classes)
-    fallback = engine_params(route_style, sorted(grounds | done_nets), classes) if by_pour else None
+    done_nets = set(direct.get("completeNets") or []) | set(pair_widths)  # 脚本已连通的网络，引擎跳过
+    engine = engine_params(route_style, sorted(grounds | set(by_pour) | done_nets), classes, stack)
+    fallback = engine_params(route_style, sorted(grounds | done_nets), classes, stack) if by_pour else None
     # 电源主干瓶颈：每路电源主干上最窄的线（直连按实际线宽；交给引擎的按网络线宽）与它能承载的电流
     for n, r in tree["rails"].items():
         nets = {k for k, v in pprops.items() if (v.get("specNet") or k) == n}
@@ -89,7 +105,7 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     return {"style": route_style, "signalWidthMil": signal_width, "groundNet": ground, "boardMil": list(board_mil),
             "netProps": pprops, "widthClasses": classes, "direct": direct, "groundVias": gv, "pours": pours,
             "powerByPour": by_pour, "engine": engine, "fallbackEngine": fallback, "powerTree": tree,
-            "teardrops": teardrops, "teardropSkipped": td_skipped,
+            "teardrops": teardrops, "teardropSkipped": td_skipped, "layerStack": stack, "differentialPairs": pairs,
             "slots": [{**sh, "c": list(sh["c"])} if sh["kind"] == "circle" else {**sh, "pts": [list(q) for q in sh["pts"]]}
                       for sh in (slots or [])]}
 
@@ -151,7 +167,8 @@ def plan_offline(spec: DesignSpec, fps: dict, direction: str, route_style: str =
     board = tuple(pplan["boardMil"])
     chk = check_pcb(pads, board, spec, pplan)
     rp = plan_routing(spec, pads, board, route_style, signal_width)
-    return {"placement": {k: pplan[k] for k in ("placements", "decapPairs", "main", "notes", "boardMil")},
+    stack = {"layerStack": rp["layerStack"]} if spec.copper_layers > 2 else {}
+    return {**stack, "placement": {k: pplan[k] for k in ("placements", "decapPairs", "main", "notes", "boardMil")},
             "rules": [{k: r[k] for k in ("id", "rule", "ok")} for r in chk["rules"]],
             "routing": {k: rp[k] for k in ("style", "signalWidthMil", "groundNet", "widthClasses", "direct", "groundVias",
                                            "powerByPour", "engine", "fallbackEngine")},
@@ -161,7 +178,14 @@ def plan_offline(spec: DesignSpec, fps: dict, direction: str, route_style: str =
 def render_routing_md(rp: dict, result: dict | None = None, kept: dict | None = None) -> str:
     """布线结果的文字版，给无图像能力的模型与人工审查。result：编辑器脚本 pcb_route 的返回。"""
     d = rp["direct"]
-    lines = [f"# 布线结果（风格 {rp['style']}，信号线宽 {rp['signalWidthMil']} mil）", "",
+    stack = rp["layerStack"]
+    stack_lines = []
+    layer_number = {layer: i for i, layer in enumerate(stack["copper"], 1)}
+    if stack["groundPlanes"]:
+        roles = [f"L{i} {'参考地' if layer in stack['groundPlanes'] else '信号 / 电源走线'}"
+                 for i, layer in enumerate(stack["copper"], 1)]
+        stack_lines = [" / ".join(roles), f"板厂参考叠层 {stack['fabReference']}，下单时按实际厚度核对。", ""]
+    lines = [f"# 布线结果（风格 {rp['style']}，信号线宽 {rp['signalWidthMil']} mil）", "", *stack_lines,
              f"直连 {d['stats']['direct']}/{d['stats']['connections']} 条：" + "、".join(f"{k} {v}" for k, v in d["stats"]["byShape"].items())
              + f"；交给布线引擎 {d['stats']['toEngine']} 条。", "",
              "## 固定脚本直连（R1–R6）", "", "| 网络 | 从 | 到 | 形状 | 线宽 mil | 长度 mm |", "| --- | --- | --- | --- | --- | --- |"]
@@ -176,7 +200,7 @@ def render_routing_md(rp: dict, result: dict | None = None, kept: dict | None = 
     lines += ["", "## 线宽", "", "| 线宽 mil | 网络 |", "| --- | --- |"]
     lines += [f"| {c['width']:g} | {', '.join(c['nets'])} |" for c in rp["widthClasses"]]
     lines += ["", "## 铺铜与地", ""]
-    lines += [f"- {q['net']} / L{q['layer']}：{q['role']}，区域 {[round(v * 0.0254, 1) for v in q['rect']]} mm" for q in rp["pours"]["pours"]]
+    lines += [f"- {q['net']} / L{layer_number[q['layer']]}：{q['role']}，区域 {[round(v * 0.0254, 1) for v in q['rect']]} mm" for q in rp["pours"]["pours"]]
     lines += [f"- {n}" for n in rp["pours"]["notes"]]
     gv = rp["groundVias"]
     lines.append(f"- 地焊盘过孔 {len(gv['vias'])} 个" + (f"，未能打孔 {gv['skipped']}" if gv.get("skipped") else ""))

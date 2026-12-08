@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from .stackup import routing_stack
+
 STYLES = {
     "chamfer45": "（默认）直线加 45° 倒角：按层优先横 / 竖走，拐角处走 45°，避免整段长斜线",
     "orthogonal": "直线加 90° 拐角：顶层优先横走、底层优先竖走，尽量少走斜线",
@@ -41,7 +43,8 @@ def describe_styles() -> str:
     return "\n".join(f"  {i} {k:11} {STYLES[k]}\n                影响：{IMPACT[k]}" for i, k in enumerate(STYLES, 1))
 
 
-def engine_params(style: str, skip_nets: list[str], classes: list[dict]) -> dict:
+def engine_params(style: str, skip_nets: list[str], classes: list[dict],
+                  stack: dict | None = None) -> dict:
     """classes：按线宽分组的网络类（design/netclass.width_classes）。常规引擎不接受线宽，线宽只在极速引擎生效。"""
     if style not in STYLES:
         raise ValueError(f"未知布线风格「{style}」，可选：{', '.join(STYLES)}")
@@ -49,13 +52,20 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict]) -> dict
         return {"kind": "regular", "cornerStyle": 0 if style == "free45" else 1, "ignoreNets": skip_nets}
     directional = {"orthogonal": {"bias": 4, "turn45": 20, "chamfer": 0},
                    "chamfer45": {"bias": 2, "turn45": 2, "chamfer": 8}}[style]
-    return {"kind": "ultra", "config": {
-        "layers": [{"id": 1, "use": "signal", "dir": "H", "bias": directional["bias"]},
-                   {"id": 2, "use": "signal", "dir": "V", "bias": directional["bias"]}],
+    stack = routing_stack(2) if stack is None else stack
+    signal = stack["signal"]
+    config = {
+        "layers": [{"id": layer, "use": "signal", "dir": ("H", "V")[i % 2], "bias": directional["bias"]}
+                   for i, layer in enumerate(signal)],
         "cost": {"turn45": directional["turn45"]},
         "corner": {"chamfer": directional["chamfer"]},
         "rules": engine_rules(),
         "classes": classes,
         "skipNets": skip_nets,
         "keepExisting": True,
-    }}
+    }
+    if stack["groundPlanes"]:
+        # 引擎的层方向设置会继承未列出的层；按网络类限定可走线层与地覆铜互相独立。
+        config["classes"] = [{**net_class, "layers": signal} for net_class in classes]
+        config["pairClasses"] = [{"name": "Signal layers", "pairs": ["*"], "layers": signal}]
+    return {"kind": "ultra", "config": config}

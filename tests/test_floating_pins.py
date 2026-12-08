@@ -1,0 +1,107 @@
+"""未接引脚核对（lint L14 / floating_pins L15、L16、规格 noConnect）与原理图 DRC 计数。不需要 EDA 客户端。
+
+来源：一块 Type-C 充电板的规格写了 CC 下拉电阻却没写进 nets，CC1 / CC2 与 USB 座的 GND 脚都悬空，
+网表核对（只比对规格里写了的连接）与 DRC 全过，编辑器的 19 个悬空引脚警告被汇总成「CHECKFLOATPIN: 1」。"""
+import copy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import MagicMock, patch
+
+from easyboard import pipeline
+from easyboard.design.lint import floating_pins, lint
+from easyboard.design.spec import DesignSpec, SpecError
+from easyboard.verify.layout import summarize_sch_drc
+
+BASE = {
+    "project": {"name": "usbc-test"},
+    "board": {"widthMm": 30, "heightMm": 20},
+    "parts": [{"ref": "J1", "lcsc": "C165948"}, {"ref": "R6", "lcsc": "C25905"}, {"ref": "R7", "lcsc": "C25905"},
+              {"ref": "C4", "lcsc": "C52923"}],
+    "nets": {"5V": ["J1.A4B9", "J1.B4A9", "C4.1"], "GND": ["J1.1", "C4.2"]},
+    "netProps": {"5V": {"kind": "power", "currentMa": 300}},
+}
+USBC = [("A1B12", "GND"), ("A4B9", "VBUS"), ("A5", "CC1"), ("A6", "DP1"), ("B5", "CC2"), ("B4A9", "VBUS"), ("B1A12", "GND"), ("1", "EH")]
+GEOM = {"J1": {"pins": [{"pinNumber": n, "pinName": m} for n, m in USBC]},
+        "R6": {"pins": [{"pinNumber": "1", "pinName": "1"}, {"pinNumber": "2", "pinName": "2"}]},
+        "R7": {"pins": [{"pinNumber": "1", "pinName": "1"}, {"pinNumber": "2", "pinName": "2"}]},
+        "C4": {"pins": [{"pinNumber": "1", "pinName": "1"}, {"pinNumber": "2", "pinName": "2"}]}}
+
+
+class FloatingPinsTest(unittest.TestCase):
+    def test_part_without_any_net_is_lint_error(self):
+        items = lint(DesignSpec.from_dict(BASE))
+        l14 = [i for i in items if i["code"] == "L14"]
+        self.assertEqual([i["level"] for i in l14], ["error"])
+        self.assertIn("R6、R7", l14[0]["message"])
+
+    def test_missing_cc_and_ground_pins_are_errors(self):
+        items = floating_pins(DesignSpec.from_dict(BASE), GEOM)
+        err = next(i for i in items if i["code"] == "L15")
+        self.assertEqual(err["level"], "error")
+        self.assertEqual(err["pins"], ["J1.A1B12（GND）", "J1.A5（CC1）", "J1.B5（CC2）", "J1.B1A12（GND）",
+                                       "R6.1", "R6.2", "R7.1", "R7.2"])
+        warn = next(i for i in items if i["code"] == "L16")
+        self.assertEqual((warn["level"], warn["pins"]), ("warn", ["J1.A6（DP1）"]))
+
+    def test_new_build_checks_required_pins_before_creating_project_or_board(self):
+        data = copy.deepcopy(BASE)
+        data["nets"]["GND"] += ["R6.2", "R7.2"]
+        symbols = {part["lcsc"]: GEOM[part["ref"]] for part in data["parts"]}
+        for target, layers in (("new-project", 4), ("new-board", 6)):
+            with self.subTest(target=target, layers=layers), TemporaryDirectory() as temporary:
+                data["board"]["layers"] = layers
+                spec = DesignSpec.from_dict(data)
+                root = Path(temporary)
+                if target == "new-board":
+                    project = root / spec.name
+                    project.mkdir()
+                    (project / f"{spec.name}.eprj3").touch()
+                cli = MagicMock()
+                cli.executable = "lceda"
+                cli.version.return_value = "4.1.126"
+                cli.doctor.return_value = {}
+                cli.run.return_value = {"mode": "HALF_OFFLINE"}
+                session = cli.session.return_value.__enter__.return_value
+                session.id = "test-session"
+                read_only = {"resolve_parts": {c: {} for c in symbols}, "symbol_geometry": symbols}
+                session.invoke.side_effect = lambda name, args, *timeout: read_only[name]
+                with patch.object(pipeline, "default_project_root", return_value=root):
+                    report = pipeline.build(spec, cli, root / "runs", target_mode=target)
+                self.assertFalse(report["ok"])
+                self.assertIn("L15", report["error"])
+                self.assertTrue(any(item["code"] == "L15" for item in report["floatingPins"]))
+                self.assertEqual([call.args[0] for call in session.invoke.call_args_list],
+                                 ["resolve_parts", "symbol_geometry"])
+                self.assertNotIn("ids", report)
+
+    def test_fixed_spec_with_no_connect_is_clean(self):
+        d = copy.deepcopy(BASE)
+        d["nets"].update({"CC1": ["J1.A5", "R6.1"], "CC2": ["J1.B5", "R7.1"]})
+        d["nets"]["GND"] += ["J1.A1B12", "J1.B1A12", "R6.2", "R7.2"]
+        d["noConnect"] = ["J1.A6"]
+        spec = DesignSpec.from_dict(d)
+        self.assertEqual(floating_pins(spec, GEOM), [])
+        self.assertFalse([i for i in lint(spec) if i["code"] == "L14"])
+
+    def test_no_connect_must_not_overlap_nets(self):
+        d = copy.deepcopy(BASE)
+        d["noConnect"] = ["J1.A4B9", "X9.1"]
+        with self.assertRaises(SpecError) as cm:
+            DesignSpec.from_dict(d)
+        self.assertEqual(len(cm.exception.problems), 2)
+
+    def test_power_pin_name_variants(self):
+        from easyboard.design.lint import MUST_CONNECT
+        for name in ("GND", "AGND", "VSS_1", "VDD", "VDDA", "VCC2", "VBUS", "CC1", "CC"):
+            self.assertTrue(MUST_CONNECT.match(name), name)
+        for name in ("DP1", "SBU1", "CHRG#", "EH", "NC", "VT", "CE", "1"):
+            self.assertIsNone(MUST_CONNECT.match(name), name)
+
+    def test_sch_drc_counts_each_floating_pin(self):
+        drc = [{"type": "warn", "rule": "CHECKFLOATPIN", "primitives": [f"p{i}" for i in range(19)]}]
+        self.assertEqual(summarize_sch_drc(drc)["byTypeRule"], {"warn:CHECKFLOATPIN": 19})
+
+
+if __name__ == "__main__":
+    unittest.main()

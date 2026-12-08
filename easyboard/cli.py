@@ -416,38 +416,62 @@ def cmd_golden(a) -> int:
 
 
 def cmd_evidence(a) -> int:
-    """把每块示例板最近一次通过的运行结果拷到 docs/evidence/<板子>/（验收材料）。"""
-    import shutil
-    from .digest import latest_run
+    """按工程和板名找最近一次通过的设计运行，保存到 docs/evidence/<示例>/。"""
     root = Path(__file__).resolve().parents[1]
-    runs = Path(a.runs)
-    names = ("report.md", "routing.md", "pcb_routed.png", "pcb_preview.png", "pcb_preview.md", "schematic_preview.md", "routing_plan.json",
-             "schematic.png", "sim/sim.md", "sim/sim.cir")
-    for spec in sorted((root / "examples").glob("*/spec.json")):
-        board = DesignSpec.load(spec).board_name
-        cand = sorted((p for p in runs.iterdir() if (p / "report.json").exists()), reverse=True) if runs.exists() else []
-        import json as _json
-        run = next((p for p in cand if (lambda r: r.get("ok") and board in (r.get("board"), (r.get("ids") or {}).get("boardName")))(
-            _json.loads((p / "report.json").read_text(encoding="utf-8")))), None)
-        if not run:
-            print(f"{board}：没有通过的运行记录")
+    latest: dict[tuple[str, str], Path] = {}
+    for path in sorted(Path(a.runs).glob("*/report.json"), reverse=True):
+        run = path.parent
+        # release 命令也写运行报告，只有设计闭环包含原理图回读网表。
+        if not (run / "netlist.enet").is_file():
             continue
-        dst = root / "docs" / "evidence" / board
-        dst.mkdir(parents=True, exist_ok=True)
-        n = 0
-        for f in names:
-            if (run / f).exists():
-                shutil.copy2(run / f, dst / Path(f).name)
-                n += 1
-        # 公开材料里不带本机用户目录
-        home = str(Path.home())
-        for f in dst.iterdir():
-            if f.suffix in (".md", ".json", ".cir"):
-                t = f.read_text(encoding="utf-8")
-                if home in t:
-                    f.write_text(t.replace(home, "~"), encoding="utf-8")
-        print(f"{board}：{run.name} → docs/evidence/{board}（{n} 个文件）")
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if report["ok"]:
+            board = report["board"] if "board" in report else report["ids"]["boardName"]
+            latest.setdefault((report["project"], board), run)
+
+    for path in sorted((root / "examples").glob("*/spec.json")):
+        spec = DesignSpec.load(path)
+        example = path.parent.name
+        run = latest.get((spec.name, spec.board_name))
+        if run is None:
+            print(f"{example}（{spec.name}/{spec.board_name}）：没有通过的设计运行记录")
+            continue
+        dest = root / "docs" / "evidence" / example
+        n = copy_evidence(run, dest)
+        print(f"{example}：{run.name} → {dest.relative_to(root)}（{n} 个文件）")
     return 0
+
+
+EVIDENCE_FILES = ("report.md", "routing.md", "pcb_routed.png", "pcb_preview.png", "pcb_preview.md", "schematic_preview.md",
+                  "routing_plan.json", "sim/sim.md", "sim/sim.cir")
+
+
+def copy_evidence(run: Path, dst: Path) -> int:
+    """把一次运行的验收材料拷到 dst，返回文件数。原理图单页为 schematic.png，多页为 schematic-1.png、schematic-2.png …
+    （与 showcase 同名）；先删掉 dst 里上次留下的原理图图片，避免页数变化后留下旧页。"""
+    import re
+    import shutil
+    from .digest import schematic_images
+    dst.mkdir(parents=True, exist_ok=True)
+    for old in dst.glob("schematic*.png"):
+        if re.fullmatch(r"schematic(-\d+)?\.png", old.name):
+            old.unlink()
+    n = 0
+    for f in EVIDENCE_FILES:
+        if (run / f).exists():
+            shutil.copy2(run / f, dst / Path(f).name)
+            n += 1
+    for src, name, _ in schematic_images(run):
+        shutil.copy2(src, dst / name)
+        n += 1
+    # 公开材料里不带本机用户目录
+    home = str(Path.home())
+    for f in dst.iterdir():
+        if f.suffix in (".md", ".json", ".cir"):
+            t = f.read_text(encoding="utf-8")
+            if home in t:
+                f.write_text(t.replace(home, "~"), encoding="utf-8")
+    return n
 
 
 DEFAULTS = {"target_existing": "new-board", "route_style": "chamfer45", "signal_width": 8.0}
@@ -644,7 +668,9 @@ def ask_route_style(style: str | None) -> str | None:
 
 def cmd_reroute(a) -> int:
     """原位重新布线：只替换已有板子上非地网络的走线与过孔，器件位置、覆铜、地过孔不变。"""
+    from .design.differential import check_board
     from .design.routing import engine_params
+    from .design.stackup import COPPER_LAYERS, routing_stack
     from .verify.layout import summarize_pcb_drc
     spec_for = DesignSpec.load(a.spec) if a.spec else DesignSpec.from_dict(
         {"project": {"name": a.project}, "board": {"auto": True}, "parts": [{"ref": "X1", "lcsc": "C1"}], "nets": {}})
@@ -661,31 +687,53 @@ def cmd_reroute(a) -> int:
     reuse = cli.claim(str(path))   # 复用用户窗口；清理本程序遗留的僵尸会话；工程被别的运行占用时报 PROJECT_BUSY
     with cli.session(path=str(path), headless=not a.show, keep_open=a.show or bool(reuse), reuse_id=reuse) as sess:
         info = sess.invoke("open_board_pcb", {"board": a.board}, 120000)
+        args = {"pcbUuid": info["pcbUuid"]}
+        if a.spec:
+            args["expected"] = COPPER_LAYERS[spec_for.copper_layers]
+        copper = sess.invoke("pcb_stackup", args)["copper"]
+        if tuple(copper) not in COPPER_LAYERS.values():
+            raise EdaError("UNSUPPORTED_STACKUP", f"重布线支持 2、4、6 层板，当前铜层 ID 为 {copper}")
+        if len(copper) > 2 and not a.spec:
+            raise EdaError("MISSING_SPEC", "多层板重布线请提供 --spec，确认参考地层和信号层")
+        stack = routing_stack(len(copper))
+        route_in = {"pourNet": a.ground, "createGround": False, "clearSignal": True, "layerStack": stack}
         plan_stats = None
         if a.spec:  # 有规格：按固定方案（直连 + 引擎）重布，与 build 相同
             from .design.direct_route import shift
             from .design.route_plan import plan_routing
+            from .design.netclass import reference_ground
+            ground = reference_ground(spec_for)
             pp = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"]}, 120000)
             box = pp["outline"]
             pads = {r_: {**c, "pads": [{**q, "x": q["x"] - box[0], "y": q["y"] - box[1]} for q in c["pads"]]} for r_, c in pp["pads"].items()}
             lines = [{**l, "x0": l["x0"] - box[0], "y0": l["y0"] - box[1], "x1": l["x1"] - box[0], "y1": l["y1"] - box[1]}
-                     for l in pp["lines"] if l["net"] == a.ground]
-            vias = [{**v, "x": v["x"] - box[0], "y": v["y"] - box[1]} for v in pp["vias"] if v["net"] == a.ground]
-            rp = plan_routing(DesignSpec.load(a.spec), pads, (box[2] - box[0], box[3] - box[1]), style, ch["width"],
+                     for l in pp["lines"] if l["net"] == ground]
+            vias = [{**v, "x": v["x"] - box[0], "y": v["y"] - box[1]} for v in pp["vias"] if v["net"] == ground]
+            rp = plan_routing(spec_for, pads, (box[2] - box[0], box[3] - box[1]), style, ch["width"],
                               make_ground=False, existing_lines=lines, existing_vias=vias)
             shift(rp["direct"], box[0], box[1])
-            engine, tracks = rp["engine"], [{k: t[k] for k in ("net", "layer", "width", "points")} for t in rp["direct"]["tracks"]]
-            fallback = rp["fallbackEngine"]
+            route_in.update({
+                "pourNet": rp["groundNet"], "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"],
+                "tracks": [{k: t[k] for k in ("net", "layer", "width", "points")} for t in rp["direct"]["tracks"]],
+                "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"]["vias"]],
+                "holeMil": rp["groundVias"]["holeMil"], "diameterMil": rp["groundVias"]["diameterMil"],
+            })
             plan_stats = rp["direct"]["stats"]
         else:
             print("未给 --spec：只按网络名推断地网络，所有连接交给布线引擎，线宽用引擎默认值", file=sys.stderr)
-            engine, tracks, fallback = engine_params(style, [a.ground], []), [], None
-        r = sess.invoke("pcb_route", {"pourNet": a.ground, "createGround": False, "clearSignal": True, "engine": engine,
-                                      "fallbackEngine": fallback, "tracks": tracks}, 420000)
+            route_in["engine"] = engine_params(style, [a.ground], [])
+        r = sess.invoke("pcb_route", route_in, 420000)
+        si = None
+        if spec_for.differential_pairs:
+            pcb = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"], "signalIntegrity": True}, 120000)
+            si = check_board(spec_for, pcb)
     drc = summarize_pcb_drc(r.get("drc"))
-    _print({"board": info, "style": style, "steps": [{k: x.get(k) for k in ("name", "ok", "ms", "error")} for x in r["steps"]],
-            "direct": plan_stats, "stats": r.get("stats"), "drc": drc, "saved": r.get("saved")})
-    return 0 if not (drc.get("byCategory") or {}) else 1
+    result = {"board": info, "style": style, "steps": [{k: x.get(k) for k in ("name", "ok", "ms", "error")} for x in r["steps"]],
+              "direct": plan_stats, "stats": r.get("stats"), "drc": drc, "saved": r.get("saved")}
+    if si is not None:
+        result["signalIntegrity"] = si
+    _print(result)
+    return int(bool(drc.get("byCategory")) or (si is not None and not si["ok"]))
 
 
 def _utf8_console() -> None:

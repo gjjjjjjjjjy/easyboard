@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 from easyboard import release
@@ -143,6 +144,26 @@ class CplTest(unittest.TestCase):
 
 
 class GerberTest(unittest.TestCase):
+    def test_six_layer_release_checks_all_inner_layers(self):
+        files = load()
+        spec = replace(SPEC, copper_layers=6)
+        pcb = {**PCB, "copper": [1, 15, 16, 17, 18, 2]}
+        source = next(layer["text"] for layer in release.gerber_layers(files["gerber"]) if layer["ext"] == "GTL")
+        empty = "%FSLAX46Y46*%\n%MOMM*%\nM02*\n"
+        buffer = io.BytesIO(files["gerber"])
+        with zipfile.ZipFile(buffer, "a") as dst:
+            for i in range(1, 5):
+                dst.writestr(f"Gerber_InnerLayer{i}.G{i}", source if i in (1, 4) else empty)
+        files["gerber"] = buffer.getvalue()
+        result = release.check(files, spec, pcb)
+        self.assertTrue(result["ok"], result["items"])
+        self.assertEqual(result["stats"]["gerber"]["copperLayers"], ["GTL", "G1", "G2", "G3", "G4", "GBL"])
+        bad = edit_zip(files["gerber"], lambda name, text: None if name.endswith(".G3") else empty if name.endswith(".G4") else text)
+        result = release.check({**files, "gerber": bad}, spec, pcb)
+        errors = [item["message"] for item in result["items"] if item["level"] == "error"]
+        self.assertTrue(any(".G3" in message for message in errors), errors)
+        self.assertTrue(any(".G4" in message and "没有铜皮" in message for message in errors), errors)
+
     def run_gerber(self, fn):
         files = load()
         files["gerber"] = edit_zip(files["gerber"], fn)
@@ -285,6 +306,74 @@ class WriteTest(unittest.TestCase):
         md = release.render_md("stm32-min", res, ["x"])
         self.assertIn("结果：通过", md)
         self.assertIn("R30", md)
+
+
+class ProvenanceTest(unittest.TestCase):
+    """下单文件出自哪一次运行、哪一版规格：单独的 release 在运行记录目录里找最近一次改这块板的 build / modify。"""
+
+    def runs(self, root: Path, name: str, report: dict) -> Path:
+        d = root / name
+        (d / "steps").mkdir(parents=True)
+        (d / "report.json").write_text(json.dumps(report), encoding="utf-8")
+        return d
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.runs(self.root, "20261201-100000-demo", {"project": "demo", "ok": True, "specSha256": "a" * 16,
+                                                     "ids": {"pcbUuid": "P1", "boardName": "Board1"}})
+        self.runs(self.root, "20261202-100000-demo-modify", {"project": "demo", "ok": True, "specSha256": "b" * 16,
+                                                            "targetMode": "modify", "board": "Board1",
+                                                            "ids": {"pcbUuid": "P1", "boardName": "Board1"}})
+        self.runs(self.root, "20261203-100000-demo", {"project": "demo", "ok": True, "specSha256": "c" * 16,
+                                                     "ids": {"pcbUuid": "P2", "boardName": "Board2"}})
+        self.rel = self.runs(self.root, "20261204-100000-Board1-release", {})
+        self.report = {"project": "demo", "board": "Board1"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_release_inside_build_is_this_run(self):
+        info, items = release.provenance(self.rel, {"ids": {"pcbUuid": "P1"}, "specSha256": "d" * 16}, "P1", "Board1", "d" * 16)
+        self.assertEqual((info["buildRun"], info["specMatchesBuild"], items), (str(self.rel), True, []))
+
+    def test_latest_modify_of_same_board_and_spec_match(self):
+        info, items = release.provenance(self.rel, self.report, "P1", "Board1", "b" * 16)
+        self.assertEqual(Path(info["buildRun"]).name, "20261202-100000-demo-modify")
+        self.assertTrue(info["specMatchesBuild"])
+        self.assertEqual(items, [])
+
+    def test_older_spec_is_error(self):
+        info, items = release.provenance(self.rel, self.report, "P1", "Board1", "a" * 16)
+        self.assertFalse(info["specMatchesBuild"])
+        self.assertEqual(codes({"items": items}, "error"), ["R92"])
+
+    def test_failed_latest_run_warns(self):
+        self.runs(self.root, "20261203-120000-demo-modify", {"project": "demo", "ok": False, "error": "KeyError '1'",
+                                                            "specSha256": "b" * 16, "ids": {"pcbUuid": "P1"}})
+        _, items = release.provenance(self.rel, self.report, "P1", "Board1", "b" * 16)
+        self.assertEqual(codes({"items": items}), ["R93"])
+
+    def test_old_modify_without_ids_matches_by_project_and_board(self):
+        self.runs(self.root, "20261203-130000-demo-modify", {"project": "demo", "ok": True, "targetMode": "modify", "board": "Board1"})
+        info, items = release.provenance(self.rel, self.report, "P1", "Board1", "b" * 16)
+        self.assertEqual(Path(info["buildRun"]).name, "20261203-130000-demo-modify")
+        self.assertEqual(codes({"items": items}, "warn"), ["R92"])
+
+    def test_without_spec_or_record(self):
+        _, items = release.provenance(self.rel, self.report, "P1", "Board1", None)
+        self.assertEqual(codes({"items": items}, "info"), ["R92"])
+        _, items = release.provenance(self.rel, self.report, "P9", "Board9", "b" * 16)
+        self.assertEqual(codes({"items": items}, "warn"), ["R91"])
+
+    def test_spec_fingerprint_ignores_key_order_only(self):
+        d = json.loads((ROOT / "examples" / "stm32-min" / "spec.json").read_text(encoding="utf-8"))
+        same = json.loads(json.dumps(dict(reversed(list(d.items())))))
+        self.assertEqual(DesignSpec.from_dict(d).fingerprint, DesignSpec.from_dict(same).fingerprint)
+        changed = json.loads(json.dumps(d))
+        net = next(iter(changed["nets"]))
+        changed["nets"][net] = changed["nets"][net][:-1]
+        self.assertNotEqual(DesignSpec.from_dict(d).fingerprint, DesignSpec.from_dict(changed).fingerprint)
 
 
 if __name__ == "__main__":

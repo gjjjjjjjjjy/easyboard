@@ -27,7 +27,8 @@ def _region(pads: dict, net: str, board_mil: tuple[float, float], margin: float,
 
 
 def plan_pours(props: dict[str, dict], pads: dict, board_mil: tuple[float, float], main_ground: str | None,
-               regions: list[dict] | None = None, margin: float = 40, inset: float = 12) -> dict:
+               regions: list[dict] | None = None, margin: float = 40, inset: float = 12,
+               reference_layers: tuple[int, ...] = (), outer_ground: bool = True) -> dict:
     """regions：design/power.plan_power_regions 的结果（局部电源铺铜）。"""
     w, h = board_mil
     full = [inset, inset, w - inset, h - inset]
@@ -45,8 +46,13 @@ def plan_pours(props: dict[str, dict], pads: dict, board_mil: tuple[float, float
         notes.append(f"{reg['net']} 局部铺铜约 {reg.get('areaMm2Actual')} mm²（{reg['reason']}）；区域外的焊盘 {outside} 走线连接" if outside
                      else f"{reg['net']} 局部铺铜约 {reg.get('areaMm2Actual')} mm²（{reg['reason']}）")
     if main_ground:
-        pours.append({"net": main_ground, "layer": BOTTOM, "rect": full, "priority": 9, "role": "主地平面（底层整板）"})
-        pours.append({"net": main_ground, "layer": TOP, "rect": full, "priority": 9, "role": "顶层空余处铺地"})
+        if outer_ground:
+            pours.append({"net": main_ground, "layer": BOTTOM, "rect": full, "priority": 9, "role": "主地平面（底层整板）"})
+            pours.append({"net": main_ground, "layer": TOP, "rect": full, "priority": 9, "role": "顶层空余处铺地"})
+        else:
+            notes.append("差分线使用外层非共面微带，主地整板覆铜位于内层")
+        for layer in reference_layers:
+            pours.append({"net": main_ground, "layer": layer, "rect": full, "priority": 9, "role": "内层整板参考地"})
     for net, p in props.items():
         if p["kind"] == "ground" and net != main_ground:
             r = _region(pads, net, board_mil, margin, inset)

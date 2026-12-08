@@ -8,6 +8,7 @@
   "parts": [ { "ref": "U1", "lcsc": "C8734" }, { "ref": "C1", "lcsc": "C1525" } ],
   "pinNames": { "U1": { "24": "VDD_1", "23": "VSS_1" } },
   "nets": { "3V3": ["U1.24", "C1.1"], "GND": ["U1.23", "C1.2"] },
+  "noConnect": ["U1.7"],
   "netProps": { "3V3": { "kind": "power", "currentMa": 300, "typicalMa": 60 } },
   "pcb": { "placement": { "H1": { "edge": "top" } }, "power": { "pour": "auto", "ambientC": 25 } }
 }
@@ -17,11 +18,15 @@
 | --- | --- |
 | `project.name` | 工程名，仅字母、数字、中划线；也是工程目录名 |
 | `project.board` | 板子名（在已有工程中新建板子或原位修改时用） |
+| `board.layers` | 铜层数，整数 2、4 或 6，省略为 2。四层的 L2/L3、六层的 L2/L5 给同一个主地网络做整板参考面。有多个地网络时，将板级参考地命名为 GND。其他层走信号和电源，用通孔换层。 |
+| `board.stackup` | 生产采用的板厂叠层名。USB 2.0 高速差分填写四层 `JLC04161H-7628` 或六层 `JLC06161H-3313`。 |
+| `pcb.routing.differentialPairs` | USB 2.0 90 Ω 外层差分对，每项填唯一 `name`、规格里的 `positive`/ `negative` 网络名，可填 `maxSkewMm`（默认 1.0）。每个网络恰有两个端点，两组焊盘要对向、同序。默认优先同层。需要强制换层时用 `startLayer`/`endLayer` 指明 `top` 或 `bottom`，顺序对应 `nets` 中的两个端点。 |
 | `board.auto` / `marginMm` | 板框按器件占用自动确定，四周留边（默认 1.5 mm）；或给 `widthMm` / `heightMm` 固定尺寸 |
 | `blocks` | 功能块（中文名写用途），滤波电容与它的芯片同块；原理图按块分区 |
 | `parts[].ref` / `lcsc` | 位号（唯一）/ 立创 C 编号（先用 `easyboard parts` 核对） |
 | `pinNames` | 芯片引脚名，**按数据手册写**；程序与编辑器符号逐脚核对 |
 | `nets` | 网络名 → `位号.引脚号`；一个引脚只属于一个网络；未列出的引脚悬空。引脚号用 `easyboard pins` 查 |
+| `noConnect` | 有意不接的引脚 `位号.引脚号`（如只取电的 USB 座的 D+ / D− / SBU、不用的 GPIO、开漏状态脚）。`floating_pins` 步骤按符号逐脚核对：两端器件的引脚、名为 GND / VSS / VCC / VDD / VBUS / VIN / CC1 / CC2 的引脚未接即停止（L15，不能写进 noConnect 了事，要补连接）；其余未接又没写进 noConnect 的列为 L16 提示。parts 里的器件一个引脚都没接时 lint 报 L14 |
 | `netProps.<网>.kind` | power / ground / signal；缺省按名字判断（5V、3V3、VCC…为电源，GND、VSS…为地） |
 | `netProps.<网>.currentMa` | 设计（最大）电流，决定线宽；电源网络必写 |
 | `netProps.<网>.typicalMa` | 持续电流，用于稳压器功耗与散热判断；不写时按 `currentMa`（偏保守） |
@@ -36,3 +41,12 @@
 
 引脚号写封装引脚号（如 LQFP48 的 1–48，Type-C 的 A4B9）；两脚器件写 `1`、`2`，LED 以 `easyboard pins` 为准
 （KT-0603R：1 = 阳极，2 = 阴极）。完整示例见 `examples/*/spec.json`。
+
+## 从功能推导网络
+
+先沿用户要求的工作状态想一遍电路。对每个功能块，从供电入口或信号来源走到负载或输出，带上使能、默认状态和回流。
+把手册中对应型号与封装的引脚表、应用图和接口定义转换为简短的预期连接描述，然后写入 `nets`。
+复核时以原始依据为起点，逐项在 `nets` 内找到完整电气路径。这样可以查到整条网络漏写的情况。
+
+例如「读一个外接 I²C 传感器」需要对照器件与接口资料，确认主控与连接器各自的 SCL、SDA 脚号、
+双方的供电与共地、上拉所连接的电压和地址配置。复核时从这些要求逐项追到 `nets`，再将关键连接与编辑器实际导出的网表对照。

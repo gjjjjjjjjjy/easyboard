@@ -5,6 +5,9 @@
 """
 from __future__ import annotations
 
+import re
+
+from .netclass import reference_ground
 from .sch_layout import is_ground, is_power
 from .spec import DesignSpec
 
@@ -21,6 +24,14 @@ def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
     for net, ends in spec.nets.items():
         if len(ends) < 2:
             add("error", "L01", f"网络 {net} 只有 {len(ends)} 个端点，连不成线；检查是否漏写或引脚号写错")
+    lonely = [p.ref for p in spec.parts if not pins.get(p.ref)]
+    if lonely:
+        add("error", "L14", f"{'、'.join(lonely)} 在 parts 里，但没有一个引脚写进 nets（会被贴到板上却不接线）；补上连接或删掉该器件")
+    for net in sorted(spec.differential_nets):
+        if is_power(net) or is_ground(net) or spec.net_props.get(net, {}).get("kind") in ("power", "ground"):
+            add("error", "L18", f"差分对使用了电源或地网络 {net}")
+    if spec.copper_layers > 2 and reference_ground(spec) is None:
+        add("error", "L17", "四层和六层板需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
     power = [n for n in spec.nets if is_power(n) or spec.net_props.get(n, {}).get("kind") == "power"]
     for n in power:
         if not spec.net_props.get(n, {}).get("currentMa"):
@@ -99,6 +110,35 @@ def _check_described_pinouts(spec: DesignSpec, pins: dict) -> list[dict]:
             if [norm(t) for t in toks] != [norm(n) for n in actual]:
                 fixed = "、".join(f"{k} {n}" for k, n in connector_pinout(ps))
                 out.append({"level": "warn", "code": "L13", "message": f"描述里的 {ref} 线序「{seq}」与网络不符，按脚号实际为：{fixed}；请改描述（以 nets 为准）"})
+    return out
+
+
+MUST_CONNECT = re.compile(r"^(?:[ADP]?(?:GND|VSS|VCC|VDD|VBUS|VIN)(?:[A-Z]{0,2}|[_\-]?\d+[A-Z]?|[_\-].*)?|CC[12]?)$", re.I)
+
+
+def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
+    """符号上有、规格 nets 里没写、也没写进 noConnect 的引脚（画图前用符号几何核对，编辑器的悬空引脚警告与此一致）。
+    L15 error：两端器件（电阻、电容、LED 等）的引脚，或名为 GND / VSS / VCC / VDD / VBUS / VIN / CC1 / CC2 的引脚，必须接；
+    L16 warn：其余未接引脚逐个列出，确认是有意不接的写进 noConnect。geom：位号 → symbol_geometry 结果。"""
+    used = {e for ends in spec.nets.values() for e in ends} | spec.no_connect
+    bad, rest = [], []
+    for p in spec.parts:
+        sym = [q for q in (geom.get(p.ref) or {}).get("pins") or []]
+        for q in sym:
+            pin = f"{p.ref}.{q['pinNumber']}"
+            if pin in used:
+                continue
+            name = str(q.get("pinName") or "")
+            label = f"{pin}（{name}）" if name and name != str(q["pinNumber"]) else pin
+            (bad if len(sym) == 2 or MUST_CONNECT.match(name) else rest).append(label)
+    out = []
+    if bad:
+        out.append({"level": "error", "code": "L15", "pins": bad,
+                    "message": f"必须接的引脚没有写进 nets：{'、'.join(bad)}（两端器件的引脚、电源 / 地 / CC 引脚）"})
+    if rest:
+        out.append({"level": "warn", "code": "L16", "pins": rest,
+                    "message": f"未接的引脚 {len(rest)} 个：{'、'.join(rest[:12])}{' 等' if len(rest) > 12 else ''}"
+                               "；有意不接的写进 noConnect，否则补上连接（完整列表见本步输出 pins）"})
     return out
 
 

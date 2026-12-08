@@ -64,12 +64,13 @@ class Planner:
         for n, es in spec.nets.items():
             self.ends[n] = es
         self.done_pins: set[str] = set()
+        self.differential_nets = spec.differential_nets
 
     # ---- 网络分类
     def local2(self, net: str) -> bool:
         es = self.ends.get(net, [])
         return len(es) == 2 and all(self.block_of.get(e.split(".")[0]) == self.d.name for e in es) \
-            and not (is_power(net) or is_ground(net))
+            and net not in self.differential_nets and not (is_power(net) or is_ground(net))
 
     def other_end(self, net: str, me: str) -> str | None:
         return next((e for e in self.ends.get(net, []) if e != me), None)

@@ -1,0 +1,92 @@
+import copy
+import unittest
+
+from easyboard.design.differential import check_pairs, plan_pairs, plan_return_vias, route_pairs, track_segments
+from easyboard.design.spec import DesignSpec, SpecError
+from easyboard.design.stackup import routing_stack
+
+
+def fixture(layers=4):
+    stack = {4: "JLC04161H-7628", 6: "JLC06161H-3313"}[layers]
+    spec = {
+        "project": {"name": "differential-test"},
+        "board": {"layers": layers, "stackup": stack},
+        "parts": [{"ref": ref, "lcsc": "C492401"} for ref in ("H1", "H2")],
+        "nets": {"P": ["H1.1", "H2.1"], "N": ["H1.2", "H2.2"]},
+        "pcb": {"routing": {"differentialPairs": [
+            {"name": "USB", "positive": "P", "negative": "N", "startLayer": "top", "endLayer": "bottom"}
+        ]}},
+    }
+    pads = {ref: {"pads": [
+        {"num": str(i), "net": net, "x": x, "y": y, "w": 50, "h": 50, "layer": 12, "tht": True}
+        for i, net, y in ((1, "P", 450), (2, "N", 350))
+    ]} for ref, x in (("H1", 150), ("H2", 1050))}
+    return spec, pads
+
+
+def rect(x0, y0, x1, y1):
+    return [x0/10, y0/10, "L", x1/10, y0/10, x1/10, y1/10, x0/10, y1/10]
+
+
+class DifferentialTest(unittest.TestCase):
+    def geometry(self, count):
+        raw, pads = fixture(count)
+        spec = DesignSpec.from_dict(raw)
+        pairs = plan_pairs(spec, pads, routing_stack(count, spec.stackup_name), "GND")
+        board = (1200, 800)
+        tracks, vias = route_pairs(pairs, pads, board, [], [], [])
+        shape = rect(12, 12, 1188, 788)
+        geometry = {"lines": track_segments(tracks), "vias": [{**v, "type": 0} for v in vias], "arcNets": [],
+                    "fills": [{"layer": ly, "net": "GND", "polygon": [shape]} for ly in pairs[0]["references"].values()]}
+        returns = plan_return_vias(pairs, geometry, "GND", pads, board, [])
+        self.assertEqual(len(returns), 2)
+        geometry["vias"].extend({**v, "net": "GND", "type": 0, "d": 23.62} for v in returns)
+        return pairs, geometry
+
+    def test_selected_stack_changes_geometry_and_both_validate_with_a_return_pair(self):
+        for layers, width, gap in ((4, 11, 8), (6, 6.7, 12)):
+            with self.subTest(layers=layers):
+                pairs, geometry = self.geometry(layers)
+                outcome = check_pairs(pairs, geometry, "GND", 1.6)
+                self.assertTrue(outcome["ok"], outcome)
+                pair = outcome["pairs"][0]
+                self.assertEqual(pair["widthsMil"], [width])
+                self.assertEqual(pair["gapRangeMil"], [gap, gap])
+                self.assertEqual(pair["skewMm"], 0)
+                self.assertEqual(pair["viaCounts"], [1, 1])
+                self.assertEqual(len(pair["transitions"][0]["groundDistanceMm"]), 2)
+
+    def test_plane_cut_missing_return_and_skew_are_visible(self):
+        pairs, baseline = self.geometry(4)
+        broken = copy.deepcopy(baseline)
+        broken["fills"][0]["polygon"].append(rect(370, 200, 500, 600))
+        self.assertGreater(check_pairs(pairs, broken, "GND", 1.6)["pairs"][0]["referenceMisses"], 0)
+
+        broken = copy.deepcopy(baseline)
+        broken["vias"] = [v for v in broken["vias"] if v["net"] != "GND"]
+        self.assertIn("对称地孔", " ".join(check_pairs(pairs, broken, "GND", 1.6)["pairs"][0]["problems"]))
+
+        broken = copy.deepcopy(baseline)
+        line = next(t for t in broken["lines"] if t["net"] == "P" and t["layer"] == 1 and t["x1"] - t["x0"] > 200)
+        broken["lines"].remove(line)
+        x,y = (line["x0"]+line["x1"])/2, line["y0"]+130
+        broken["lines"].extend([{**line, "x1":x, "y1":y}, {**line, "x0":x, "y0":y}])
+        self.assertIn("长度差", " ".join(check_pairs(pairs, broken, "GND", 1.6)["pairs"][0]["problems"]))
+
+    def test_merged_plated_pad_antipad_differs_from_a_plane_cut(self):
+        pairs, geometry = self.geometry(6)
+        geometry["fills"][0]["polygon"].append(rect(113, 313, 187, 487))
+        self.assertTrue(check_pairs(pairs, geometry, "GND", 1.6)["ok"])
+        geometry["fills"][0]["polygon"][-1] = rect(113, 313, 250, 487)
+        result = check_pairs(pairs, geometry, "GND", 1.6)
+        self.assertFalse(result["ok"])
+        self.assertGreater(result["pairs"][0]["referenceMisses"], 0)
+
+    def test_pair_rejects_a_missing_or_wrong_production_stackup(self):
+        raw, _ = fixture(4)
+        raw["board"].pop("stackup")
+        with self.assertRaisesRegex(SpecError, "board.stackup"):
+            DesignSpec.from_dict(raw)
+        raw["board"]["stackup"] = "JLC06161H-3313"
+        with self.assertRaisesRegex(SpecError, "不适用于 4 层板"):
+            DesignSpec.from_dict(raw)
