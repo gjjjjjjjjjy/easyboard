@@ -48,12 +48,17 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict],
     """classes：按线宽分组的网络类（design/netclass.width_classes）。常规引擎不接受线宽，线宽只在极速引擎生效。"""
     if style not in STYLES:
         raise ValueError(f"未知布线风格「{style}」，可选：{', '.join(STYLES)}")
+    stack = routing_stack(2) if stack is None else stack
+    outer_only = sorted({n for c in classes if c.get("outerOnly") for n in c["nets"]} - set(skip_nets))
     if style in ("free45", "free90"):
+        if outer_only and stack.get("innerSignal"):
+            raise ValueError(f"{'、'.join(outer_only)} 的电流超过内层铜能承载的范围，须只走外层；常规引擎（{style}）不能按网络限定走线层，"
+                             "六层、八层板请改用 chamfer45 或 orthogonal")
         return {"kind": "regular", "cornerStyle": 0 if style == "free45" else 1, "ignoreNets": skip_nets}
     directional = {"orthogonal": {"bias": 4, "turn45": 20, "chamfer": 0},
                    "chamfer45": {"bias": 2, "turn45": 2, "chamfer": 8}}[style]
-    stack = routing_stack(2) if stack is None else stack
     signal = stack["signal"]
+    outer = stack.get("outerSignal") or [signal[0], signal[-1]]
     config = {
         "layers": [{"id": layer, "use": "signal", "dir": ("H", "V")[i % 2], "bias": directional["bias"]}
                    for i, layer in enumerate(signal)],
@@ -66,6 +71,7 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict],
     }
     if stack["groundPlanes"]:
         # 引擎的层方向设置会继承未列出的层；按网络类限定可走线层与地覆铜互相独立。
-        config["classes"] = [{**net_class, "layers": signal} for net_class in classes]
+        config["classes"] = [{**{k: v for k, v in net_class.items() if k != "outerOnly"},
+                              "layers": outer if net_class.get("outerOnly") else signal} for net_class in classes]
         config["pairClasses"] = [{"name": "Signal layers", "pairs": ["*"], "layers": signal}]
     return {"kind": "ultra", "config": config}

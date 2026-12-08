@@ -164,6 +164,24 @@ class GerberTest(unittest.TestCase):
         self.assertTrue(any(".G3" in message for message in errors), errors)
         self.assertTrue(any(".G4" in message and "没有铜皮" in message for message in errors), errors)
 
+    def test_eight_layer_release_requires_four_inner_ground_planes(self):
+        files = load()
+        spec = replace(SPEC, copper_layers=8)
+        pcb = {**PCB, "copper": [1, 15, 16, 17, 18, 19, 20, 2]}
+        source = next(layer["text"] for layer in release.gerber_layers(files["gerber"]) if layer["ext"] == "GTL")
+        empty = "%FSLAX46Y46*%\n%MOMM*%\nM02*\n"
+        buffer = io.BytesIO(files["gerber"])
+        with zipfile.ZipFile(buffer, "a") as dst:
+            for i in range(1, 7):   # G1 / G3 / G4 / G6 是 L2 / L4 / L5 / L7 参考地；G2 / G5 内层信号可以为空
+                dst.writestr(f"Gerber_InnerLayer{i}.G{i}", source if i in (1, 3, 4, 6) else empty)
+        files["gerber"] = buffer.getvalue()
+        result = release.check(files, spec, pcb)
+        self.assertTrue(result["ok"], result["items"])
+        self.assertEqual(result["stats"]["gerber"]["copperLayers"], ["GTL", "G1", "G2", "G3", "G4", "G5", "G6", "GBL"])
+        bad = edit_zip(files["gerber"], lambda name, text: empty if name.endswith(".G3") else text)
+        errors = [i["message"] for i in release.check({**files, "gerber": bad}, spec, pcb)["items"] if i["level"] == "error"]
+        self.assertTrue(any(".G3" in m and "没有铜皮" in m for m in errors), errors)
+
     def run_gerber(self, fn):
         files = load()
         files["gerber"] = edit_zip(files["gerber"], fn)

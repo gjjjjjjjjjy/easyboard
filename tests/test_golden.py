@@ -76,7 +76,7 @@ class GoldenTest(unittest.TestCase):
     def test_layers_are_optional_and_typed(self):
         data = {"project": {"name": "stackup"}, "parts": [{"ref": "R1", "lcsc": "C1"}]}
         self.assertEqual(DesignSpec.from_dict(data).copper_layers, 2)
-        for invalid in (3, 8, 4.0, True, "4"):
+        for invalid in (3, 10, 4.0, True, "4"):
             with self.subTest(value=invalid), self.assertRaisesRegex(SpecError, "board.layers"):
                 DesignSpec.from_dict({**data, "board": {"layers": invalid}})
 

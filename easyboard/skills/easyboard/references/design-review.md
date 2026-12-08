@@ -31,7 +31,7 @@
 | 数据手册 | 主 Agent 先用 `easyboard datasheet <C编号>` 下载，再把本地路径（`~/.cache/easyboard/datasheets/<C编号>.pdf`）逐个交给评审。手册只在本机解析，不上传在线服务 |
 | PCB 读回 | `steps/` 下 `pcb_route`（原位修改时为 `pcb_reroute` / `pcb_repour`）步骤输出的 `routed`、`drc`、`drcSummary`；`pcb_stitch`、`pcb_silk` 步骤输出；`pcb_routed.png`、`routing.md` |
 | PCB 计划（不是读回） | `pcb_plan.json`、`routing_plan.json`、`pcb_rules.json` |
-| 叠层读回（四层、六层） | `steps/` 下 `pcb_stackup` 与 `differential_check` 步骤输出 |
+| 叠层读回（四层及以上） | `steps/` 下 `pcb_stackup` 与 `differential_check` 步骤输出 |
 | 仿真 | `sim/sim.md`、`sim/sim.cir`、`sim/sim.log` |
 | 制造文件 | `easyboard release` 运行目录的 `release/`：Gerber、BOM、坐标、`.356a`，以及 `release.json` 的 `provenance` |
 

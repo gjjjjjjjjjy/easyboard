@@ -28,7 +28,7 @@ def plan_pairs(spec, pads: dict, stack: dict, ground: str | None) -> tuple[dict,
     if not spec.differential_pairs:
         return ()
     width, gap = USB2_OUTER_GEOMETRY[spec.stackup_name]
-    references = dict(zip((stack["copper"][0], stack["copper"][-1]), stack["groundPlanes"]))
+    references = {stack["copper"][0]: stack["groundPlanes"][0], stack["copper"][-1]: stack["groundPlanes"][-1]}
     by_pin = {f"{ref}.{p['num']}": p for ref, comp in pads.items() for p in comp["pads"]}
     result = []
     for pair in spec.differential_pairs:

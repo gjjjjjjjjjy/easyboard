@@ -5,7 +5,7 @@
 
 {
   "project": {"name": "demo2", "description": "..."},
-  "board": {"auto": true, "marginMm": 1.5, "layers": 2},     # 或固定尺寸 {"widthMm": 45, "heightMm": 35}
+  "board": {"auto": true, "marginMm": 1.5, "layers": 2},     # layers：2 / 4 / 6 / 8；或固定尺寸 {"widthMm": 45, "heightMm": 35}
   "parts": [{"ref": "U1", "lcsc": "C8734", "at": [300, 300]}, ...],
   "nets": {"3V3": ["U1.1", "C1.1"], "GND": ["U1.8", "C1.2"]},
   "pinNames": {"U1": {"1": "VBAT"}},         # 可选：按手册核对符号引脚名
@@ -102,7 +102,7 @@ class DesignSpec:
         board_margin = float(board.get("marginMm", 1.5))
         copper_layers = board.get("layers", 2)
         if type(copper_layers) is not int or copper_layers not in COPPER_LAYERS:
-            problems.append("board.layers 应为整数 2、4 或 6")
+            problems.append("board.layers 应为整数 2、4、6 或 8")
 
         stackup_name = board.get("stackup")
         if stackup_name is not None:
@@ -228,7 +228,7 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
         problems.append("pcb.routing.differentialPairs 需要填写数组")
         return []
     if raw and (not isinstance(stackup_name, str) or stackup_name not in USB2_OUTER_GEOMETRY):
-        problems.append("USB 2.0 高速差分对需要明确的 board.stackup（JLC04161H-7628 或 JLC06161H-3313）")
+        problems.append("USB 2.0 高速差分对需要明确的 board.stackup（四层 JLC04161H-7628 或六层 JLC06161H-3313；八层没有收录板厂公开叠层，暂不支持）")
     pairs, names, used = [], set(), set()
     for index, item in enumerate(raw):
         if not isinstance(item, dict):

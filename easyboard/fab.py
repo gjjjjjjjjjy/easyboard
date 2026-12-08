@@ -1,4 +1,4 @@
-"""嘉立创工艺取值（两层 / 四层 / 六层）：data/fab_jlc.json 的读取与简要输出。
+"""嘉立创工艺取值（两层 / 四层 / 六层 / 八层）：data/fab_jlc.json 的读取与简要输出。
 
 drc：编辑器内置规则（DRC 实际按它检查，设计以它为准）；fab：官网加工能力（工厂极限，仅作说明）；
 design：EasyBoard 在 drc 上留余量后的取值（与 design/clearance.py 一致，测试保证二者不冲突）。
@@ -40,4 +40,10 @@ def summary(layers: int) -> list[str]:
         st = p["stackups"][p["stackupDefault"]]
         lines.append(f"  默认叠层 {p['stackupDefault']}：" + " / ".join(f"{n} {t}" for n, t in st["layers"])
                      + f"（Er：PP {p['dielectric']['prepregEr']}，芯板 {p['dielectric']['coreEr']}）")
+    elif layers > 2:
+        lines.append(f"  叠层：{p.get('stackupNote') or '没有收录板厂公开的标准叠层'}")
+    if p.get("layerUse"):
+        lines.append(f"  EasyBoard 层分配：{p['layerUse']}")
+    if p.get("drcNote"):
+        lines.append(f"  说明：{p['drcNote']}")
     return lines

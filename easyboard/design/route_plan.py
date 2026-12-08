@@ -15,7 +15,7 @@ from __future__ import annotations
 from .differential import plan_pairs, route_pairs, track_segments
 from .direct_route import plan_direct, plan_ground_links
 from .ground import VIA_DIA, VIA_HOLE, plan_ground_vias
-from .netclass import net_props, pcb_net_props, reference_ground, width_classes
+from .netclass import mark_outer_only, net_props, pcb_net_props, reference_ground, width_classes
 from .pours import plan_pours
 from .power import plan_power_regions, power_needs, power_tree, width_capacity_ma
 from .routing import engine_params
@@ -33,9 +33,10 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     stack = routing_stack(spec.copper_layers, spec.stackup_name)
     ground = reference_ground(spec)
     if stack["groundPlanes"] and ground is None:
-        raise ValueError("四层和六层板需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
+        raise ValueError("四层及以上的板子需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
     props = net_props(spec, signal_width)
     pprops = pcb_net_props(spec, pads, props)
+    mark_outer_only(pprops, stack)
     pairs = plan_pairs(spec, pads, stack, ground)
     pair_widths = {n: pair["widthMil"] for pair in pairs for n in (pair["positive"], pair["negative"])}
     for net, width in pair_widths.items():
@@ -184,7 +185,9 @@ def render_routing_md(rp: dict, result: dict | None = None, kept: dict | None = 
     if stack["groundPlanes"]:
         roles = [f"L{i} {'参考地' if layer in stack['groundPlanes'] else '信号 / 电源走线'}"
                  for i, layer in enumerate(stack["copper"], 1)]
-        stack_lines = [" / ".join(roles), f"板厂参考叠层 {stack['fabReference']}，下单时按实际厚度核对。", ""]
+        stack_lines = [" / ".join(roles),
+                       (f"板厂参考叠层 {stack['fabReference']}，下单时按实际厚度核对。" if stack.get("fabReference")
+                        else "没有收录板厂公开的标准叠层，下单时与板厂确认叠层与铜厚。"), ""]
     lines = [f"# 布线结果（风格 {rp['style']}，信号线宽 {rp['signalWidthMil']} mil）", "", *stack_lines,
              f"直连 {d['stats']['direct']}/{d['stats']['connections']} 条：" + "、".join(f"{k} {v}" for k, v in d["stats"]["byShape"].items())
              + f"；交给布线引擎 {d['stats']['toEngine']} 条。", "",
@@ -198,7 +201,9 @@ def render_routing_md(rp: dict, result: dict | None = None, kept: dict | None = 
               for l in d["left"]] or ["| — | | | | |"]
     lines += ["", "## 电源树（从电源侧开始）", ""] + [f"- {x}" for x in power_lines(rp)]
     lines += ["", "## 线宽", "", "| 线宽 mil | 网络 |", "| --- | --- |"]
-    lines += [f"| {c['width']:g} | {', '.join(c['nets'])} |" for c in rp["widthClasses"]]
+    lines += [f"| {c['width']:g}{'（只走外层）' if c.get('outerOnly') else ''} | {', '.join(c['nets'])} |" for c in rp["widthClasses"]]
+    if any(c.get("outerOnly") for c in rp["widthClasses"]):
+        lines.append(f"\n只走外层：按线宽放在内层（成品铜约 {stack.get('innerCopperOz'):g} oz、IPC-2221 内层系数减半）承载不了该网络电流。")
     lines += ["", "## 铺铜与地", ""]
     lines += [f"- {q['net']} / L{layer_number[q['layer']]}：{q['role']}，区域 {[round(v * 0.0254, 1) for v in q['rect']]} mm" for q in rp["pours"]["pours"]]
     lines += [f"- {n}" for n in rp["pours"]["notes"]]

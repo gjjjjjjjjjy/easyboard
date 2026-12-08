@@ -73,17 +73,40 @@ def net_props(spec: DesignSpec, signal_width: float | None = None) -> dict[str, 
 
 
 def width_classes(props: dict[str, dict], skip: set[str]) -> list[dict]:
-    """把线宽相同的网络合并成布线引擎的网络类，宽的先布。"""
-    by_w: dict[float, list[str]] = {}
+    """把线宽相同的网络合并成布线引擎的网络类，宽的先布。标了 outerOnly 的网络（内层铜承载不了它的电流）单独成类，只走外层。"""
+    by_w: dict[tuple[float, bool], list[str]] = {}
     for n, p in props.items():
         if n in skip or p["kind"] == "ground" and n in skip:
             continue
         if "widthMil" in p:
-            by_w.setdefault(p["widthMil"], []).append(n)
+            by_w.setdefault((p["widthMil"], bool(p.get("outerOnly"))), []).append(n)
     classes = []
-    for i, (w, nets) in enumerate(sorted(by_w.items(), key=lambda kv: -kv[0])):
-        classes.append({"name": f"W{w:g}", "nets": sorted(nets), "width": w, "priority": 100 - i})
+    for i, ((w, outer), nets) in enumerate(sorted(by_w.items(), key=lambda kv: (-kv[0][0], not kv[0][1]))):
+        c = {"name": f"W{w:g}" + ("-outer" if outer else ""), "nets": sorted(nets), "width": w, "priority": 100 - i}
+        if outer:
+            c["outerOnly"] = True
+        classes.append(c)
     return classes
+
+
+def mark_outer_only(props: dict[str, dict], stack: dict) -> list[str]:
+    """有内层信号层（六层、八层）时：写了 currentMa 的网络，若按它的线宽放在内层承载不了该电流（内层铜薄、散热差，
+    IPC-2221 内层 k 减半），标 outerOnly，布线引擎只让它走外层。返回被限定的网络。四层板内层都是整板地，不受影响。"""
+    from .power import width_capacity_ma
+    if not stack.get("innerSignal"):
+        return []
+    oz = stack.get("innerCopperOz") or 0.5
+    out = []
+    for n, p in props.items():
+        cur, w = p.get("currentMa"), p.get("widthMil")
+        if p.get("kind") == "ground" or not cur or not w:
+            continue
+        cap = width_capacity_ma(w, copper_oz=oz, external=False)
+        if cap < float(cur):
+            p["outerOnly"] = True
+            p["basis"] = (p.get("basis") or "") + f"；放在内层（{oz:g} oz）只能承载约 {cap:.0f} mA，限走外层"
+            out.append(n)
+    return sorted(out)
 
 
 def pcb_net_props(spec: DesignSpec | None, pads: dict, props: dict[str, dict], signal_width: float = MIN_WIDTH["signal"]) -> dict[str, dict]:

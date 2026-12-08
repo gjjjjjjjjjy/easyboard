@@ -31,7 +31,7 @@ def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
         if is_power(net) or is_ground(net) or spec.net_props.get(net, {}).get("kind") in ("power", "ground"):
             add("error", "L18", f"差分对使用了电源或地网络 {net}")
     if spec.copper_layers > 2 and reference_ground(spec) is None:
-        add("error", "L17", "四层和六层板需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
+        add("error", "L17", "四层及以上的板子需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
     power = [n for n in spec.nets if is_power(n) or spec.net_props.get(n, {}).get("kind") == "power"]
     for n in power:
         if not spec.net_props.get(n, {}).get("currentMa"):

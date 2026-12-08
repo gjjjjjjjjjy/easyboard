@@ -92,9 +92,9 @@ def cmd_common(a) -> int:
 
 
 def cmd_fab(a) -> int:
-    """嘉立创工艺取值（两层 / 四层 / 六层）。"""
+    """嘉立创工艺取值（两层 / 四层 / 六层 / 八层）。"""
     from .fab import summary
-    for layers in ([a.layers] if a.layers else [2, 4, 6]):
+    for layers in ([a.layers] if a.layers else [2, 4, 6, 8]):
         for line in summary(layers):
             print(line)
     return 0
@@ -692,10 +692,10 @@ def cmd_reroute(a) -> int:
             args["expected"] = COPPER_LAYERS[spec_for.copper_layers]
         copper = sess.invoke("pcb_stackup", args)["copper"]
         if tuple(copper) not in COPPER_LAYERS.values():
-            raise EdaError("UNSUPPORTED_STACKUP", f"重布线支持 2、4、6 层板，当前铜层 ID 为 {copper}")
+            raise EdaError("UNSUPPORTED_STACKUP", f"重布线支持 2、4、6、8 层板，当前铜层 ID 为 {copper}")
         if len(copper) > 2 and not a.spec:
             raise EdaError("MISSING_SPEC", "多层板重布线请提供 --spec，确认参考地层和信号层")
-        stack = routing_stack(len(copper))
+        stack = routing_stack(len(copper), spec_for.stackup_name if a.spec else None)
         route_in = {"pourNet": a.ground, "createGround": False, "clearSignal": True, "layerStack": stack}
         plan_stats = None
         if a.spec:  # 有规格：按固定方案（直连 + 引擎）重布，与 build 相同
@@ -782,8 +782,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_common)
 
-    p = sub.add_parser("fab", help="嘉立创工艺取值：两层 / 四层 / 六层的 DRC 规则、加工能力、EasyBoard 取值与默认叠层")
-    p.add_argument("layers", nargs="?", type=int, choices=(2, 4, 6))
+    p = sub.add_parser("fab", help="嘉立创工艺取值：两层 / 四层 / 六层 / 八层的 DRC 规则、加工能力、EasyBoard 取值与默认叠层")
+    p.add_argument("layers", nargs="?", type=int, choices=(2, 4, 6, 8))
     p.set_defaults(fn=cmd_fab)
 
     p = sub.add_parser("pins", help="查器件符号的引脚号与引脚名（写规格用；pinNames 以手册为准）")

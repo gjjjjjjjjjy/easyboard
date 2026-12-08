@@ -18,7 +18,7 @@
 
 **当前进度**　硬件设计与发版闭环已经实跑验证。**软件编写、固件编译与烧录处于开发中**，计划接入构建、烧录和相关错误的自动调试。
 
-当前面向以 MCU 为核心的中小型板卡，包括控制板、传感器与采集板、USB 转接与调试工具、电源模块和物联网节点。板卡规格支持双层、四层与六层，四层和六层的信号层、参考地与制造文件按铜层核对。DDR、射频和高速差分的专项规则列在路线图中。 [多层板设计](docs/design.md#多层板设计) · [路线图](docs/design.md#13-路线图)
+当前面向以 MCU 为核心的中小型板卡，包括控制板、传感器与采集板、USB 转接与调试工具、电源模块和物联网节点。板卡规格支持双层、四层、六层与八层，多层板的信号层、参考地、内层载流与制造文件按铜层核对。DDR、射频和高速差分的专项规则列在路线图中。 [多层板设计](docs/design.md#多层板设计) · [路线图](docs/design.md#13-路线图)
 
 ## 工作流程
 
@@ -166,7 +166,7 @@ easyboard circuit power vin=5 vin_min=4.4 vout=3.3 current_ma=300
 easyboard calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n
 ```
 
-`fab` 查询两层、四层或六层的工艺取值与默认叠层。`calc` 也支持 `derate`、`ecap-life`、`deadtime`、`i2c-pullup` 和 `adc-source`。
+`fab` 查询两层、四层、六层或八层的工艺取值与默认叠层。`calc` 也支持 `derate`、`ecap-life`、`deadtime`、`i2c-pullup` 和 `adc-source`。
 
 ### 验证、复现与发版
 

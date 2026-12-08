@@ -1,4 +1,4 @@
-"""工艺取值文件：三档齐全；EasyBoard 设计取值不低于编辑器 DRC 规则；叠层厚度合理。"""
+"""工艺取值文件：两层到八层齐全；EasyBoard 设计取值不低于编辑器 DRC 规则；叠层厚度合理。"""
 import unittest
 
 from easyboard import fab
@@ -8,8 +8,8 @@ MIL = 1 / 0.0254
 
 
 class FabTest(unittest.TestCase):
-    def test_three_profiles(self):
-        for n in (2, 4, 6):
+    def test_profiles(self):
+        for n in (2, 4, 6, 8):
             p = fab.profile(n)
             self.assertEqual(p["layers"], n)
             self.assertIn("JLCPCB Capability", p["drc"]["ruleName"])
@@ -17,7 +17,7 @@ class FabTest(unittest.TestCase):
         self.assertTrue(fab.profile(4)["fab"]["impedanceControl"])
 
     def test_design_values_not_below_drc(self):
-        for n in (2, 4, 6):
+        for n in (2, 4, 6, 8):
             d = fab.profile(n)["drc"]
             self.assertGreaterEqual(C.TRACK_CLEAR, d["trackToPad"] * MIL, n)        # 8 mil ≥ 0.152 mm
             self.assertGreaterEqual(C.TRACK_CLEAR, d["viaToTrack"] * MIL, n)

@@ -237,11 +237,12 @@ def plan_power_regions(needs: list[dict], pads: dict, board_mil: tuple[float, fl
 
 # ---------------------------------------------------------------- 电源树：从电源侧开始设计 ----
 
-def width_capacity_ma(width_mil: float, rise_c: float = 10, copper_oz: float = 1) -> float:
-    """线宽能承载的电流（mA）：取「1 mm/A 经验值」与「IPC-2221 外层 / 1.5 余量」中较小者，与 netclass 的线宽规则互逆。"""
+def width_capacity_ma(width_mil: float, rise_c: float = 10, copper_oz: float = 1, external: bool = True) -> float:
+    """线宽能承载的电流（mA）：取「1 mm/A 经验值」与「IPC-2221 / 1.5 余量」中较小者，与 netclass 的线宽规则互逆。
+    外层 k = 0.048；内层（external=False）k = 0.024，铜厚按实际叠层（六层、八层板内层成品约 0.43 oz）。"""
     rule = width_mil * 0.0254 * 1000
     area = width_mil / 1.5 * 1.378 * copper_oz
-    ipc = 0.048 * rise_c ** 0.44 * area ** 0.725 * 1000
+    ipc = (0.048 if external else 0.024) * rise_c ** 0.44 * area ** 0.725 * 1000
     return min(rule, ipc)
 
 
