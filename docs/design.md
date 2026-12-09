@@ -320,7 +320,7 @@ U2（AMS1117）在 25 °C 下不需要散热铺铜，散热片为 3V3 网络，�
 | 电容 | Value、Voltage Rating | C | 额定电压 ≥ 工作电压 × 1.5 |
 | LED | Voltage - Forward(Vf) 范围、Forward Current | 二极管，Vf 中值在额定电流处拟合 IS（N = 2）；引脚 1 阳极 | 点亮电流 1 mA ~ 额定 |
 | 线性稳压器 | Output Voltage、Voltage Dropout、Output Current | Vout = min(Vin − 压差, 额定)，输入电流 = 输出电流 | 压差余量、输出电流、功耗 |
-| 芯片 | Current - Supply、Voltage - Supply | 电源脚电流负载（无参数时按该路电源电流分摊） | 供电电压在范围内 |
+| 芯片 | Current - Supply、Voltage - Supply | 电源脚电流负载（无参数时按该路电源电流分摊；同一路电源上还有对外供电的接口时，整路合计一个负载，不记到芯片头上） | 供电电压在范围内 |
 | 来源连接器 | — | 电压源串 0.1 Ω | — |
 
 驱动 LED 的芯片 / 晶体管引脚按「点亮」建模：接在 LED 阴极一侧的输出低（灌电流，如低边 MOS 的漏极），接在阳极一侧的输出高；
@@ -510,7 +510,7 @@ ngspice 在 Windows 上用控制台版 `ngspice_con.exe`，Linux 用发行版包
 | `pcb_preview.md` | 同上 | 字符图（1 字符 ≈ 1 mm）+ 器件坐标与排布依据 + 规则检查表 |
 | `schematic.png` | 有图像能力的模型 | 编辑器导出的原理图（多页时为各页 PNG） |
 | `pcb_preview.png` | 同上 | 程序绘制：焊盘按电源 / 地 / 信号着色，灰线为飞线 |
-| `pcb_routed.png` | 同上 | 布线后：顶层红、底层蓝、过孔绿，黑色虚线为固定脚本的直连，点线框为覆铜区 |
+| `pcb_routed.png` | 同上 | 布线后：顶层红、底层蓝、过孔绿，多层板内层各一种颜色并附图例，黑色虚线为固定脚本的直连，点线框为覆铜区 |
 | `routing.md` | 无图像能力的模型 | 布线结果文字版：每条直连的两端、形状、线宽；交给引擎的连接及原因；铺铜、过孔、连通与 DRC |
 | `routing_plan.json` | 人与程序 | 完整布线计划：网络线宽、直连走线、地过孔、铺铜、引擎参数 |
 

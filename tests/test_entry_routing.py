@@ -18,6 +18,13 @@ class SlotTest(unittest.TestCase):
         self.assertEqual(sh[1]["kind"], "poly")
         self.assertEqual(len(sh[1]["pts"]), 4)
 
+    def test_parse_unnested_single_shape(self):
+        """封装源码里单个形状的 path 可以不嵌套（滑动开关 MSK12C02 的定位孔），不能读成空。"""
+        self.assertEqual(parse_path(["CIRCLE", 59.06, -21.655, 17.717]), [{"kind": "circle", "c": (59.06, -21.655), "r": 17.717}])
+        poly = parse_path([7.876, -78.74, "L", 59.057, -78.74, 59.057, -141.732, 7.876, -141.732, 7.876, -78.74])
+        self.assertEqual(poly[0]["kind"], "poly")
+        self.assertEqual(len(poly[0]["pts"]), 5)
+
     def test_fit_recovers_rotation_and_mirror(self):
         fp = [(0, 0), (100, 0), (0, 50)]
         for ang, mirror in ((0, False), (90, False), (270, False), (90, True)):

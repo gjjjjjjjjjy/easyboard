@@ -33,7 +33,17 @@ STEP_LABELS = {
     "pcb_repour": "重新铺铜", "pcb_stitch": "缝合过孔与 DRC", "pcb_silk": "丝印位号", "via_in_pad": "过孔压焊盘检查", "release": "发版核对（Gerber / BOM / 坐标）",
 }
 IMAGES = [("pcb_preview.png", "PCB 排布（规则排布，不用编辑器自动布局）"),
-          ("pcb_routed.png", "PCB 布线（红：顶层，蓝：底层，绿：过孔；虚线为固定脚本直连）")]
+          ("pcb_routed.png", "PCB 布线（{routed}）")]
+LAYERS_ZH = {2: "两层板", 4: "四层板", 6: "六层板", 8: "八层板"}
+
+
+def layer_count(report: dict) -> int:
+    """铜层数：多层板的构建与原位修改都记录了编辑器读回的叠层（report.stackup.copper）；没有记录的是两层板。"""
+    return len((report.get("stackup") or {}).get("copper") or []) or 2
+
+
+def layers_zh(n: int) -> str:
+    return LAYERS_ZH.get(n, f"{n} 层板")
 
 
 def tidy(text: str) -> str:
@@ -95,7 +105,8 @@ def load_run(run_dir: Path, release_run: Path | None = None) -> dict:
     except (OSError, ValueError):
         pass
     pinned = sum(1 for x in placed if str(x.get("rule", "")).startswith(("P0", "P1 提示坐标")))
-    return {"report": report, "steps": steps, "by": by, "bom": bom, "relDir": rel_dir, "releaseSteps": release_steps, "pinned": pinned, "placed": len(placed)}
+    return {"report": report, "steps": steps, "by": by, "bom": bom, "relDir": rel_dir, "releaseSteps": release_steps, "pinned": pinned,
+            "placed": len(placed), "layers": layer_count(report)}
 
 
 def _facts(run: dict) -> list[tuple[str, str, str]]:
@@ -111,7 +122,7 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
     cats = (r.get("pcbDrc") or {}).get("byCategory")
     if cats is not None:
         n = sum(cats.values()) if isinstance(cats, dict) else 0
-        out.append(("PCB DRC", "0 个错误" if not n else f"{n} 个", "嘉立创两层板工艺规则"))
+        out.append(("PCB DRC", "0 个错误" if not n else f"{n} 个", f"嘉立创{layers_zh(run.get('layers', 2))}工艺规则"))
     if "verify_netlist" in by:
         m = re.search(r"连接 (\d+)/(\d+) 一致", by["verify_netlist"]["summary"])
         out.append(("网表核对", f"{m.group(1)}/{m.group(2)}" if m else ("通过" if by["verify_netlist"]["ok"] else "未通过"), "回读编辑器网表，逐脚与规格比对"))
@@ -401,12 +412,12 @@ def _page(title: str, hero: str, body: str, depth: int, desc: str = "") -> str:
 """
 
 
-def _reply(facts: list[tuple[str, str, str]]) -> str:
+def _reply(facts: list[tuple[str, str, str]], layers: int = 2) -> str:
     """Agent 的回复气泡：只用运行结果拼出来，不编造。"""
     f = {k: v for k, v, _ in facts}
     parts = []
     if f.get("板框"):
-        parts.append(f"两层板 {f['板框']}")
+        parts.append(f"{layers_zh(layers)} {f['板框']}")
     if f.get("PCB DRC"):
         parts.append(f"DRC {f['PCB DRC']}")
     if f.get("网表核对"):
@@ -492,10 +503,12 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         shutil.copy2(src, out / name)
         schematics.append((name, caption))
     imgs = []
+    from .design.pcb_render import routed_caption
+    layers = run["layers"]
     for name, cap in IMAGES:
         if (run_dir / name).exists():
             shutil.copy2(run_dir / name, out / name)
-            imgs.append((name, cap))
+            imgs.append((name, cap.format(routed=routed_caption(layers))))
     shots = []
     for i, sh in enumerate(meta.get("screenshots") or []):
         src = (meta_path.parent / sh["path"]).resolve()
@@ -516,12 +529,12 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
 
     # 首屏：标题、对话、板子
     chips = "".join(f'<span class="chip{c}">{_e(t)}</span>' for t, c in [
-        (meta.get("model", "") + (f" · {meta['effort']}" if meta.get("effort") else ""), " cu"), ("两层板", ""),
+        (meta.get("model", "") + (f" · {meta['effort']}" if meta.get("effort") else ""), " cu"), (layers_zh(layers), ""),
         (f"{r['boardMm'][0]:g} × {r['boardMm'][1]:g} mm" if r.get("boardMm") else "", ""), (meta.get("date", ""), "")] if t)
     views = []
     if meta.get("showRoutedFirst"):
         routed_name = next(name for name, _ in imgs if name == "pcb_routed.png")
-        views.append((routed_name, "布线总览", "本次工程的布线图。红色为顶层，蓝色为底层，绿色为过孔。"))
+        views.append((routed_name, "布线总览", f"本次工程的布线图。{routed_caption(layers)}。"))
     if boards:
         views.extend([
             ("board_top.svg", "顶层示意", "顶层焊盘、走线、地铜与丝印的示意图。"),
@@ -542,7 +555,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
             f'<div class="chat"><div class="msg user"><small>{_e(meta.get("wishLabel") or "用户")}</small>{_e(meta["wish"])}</div>'
             + "".join(f'<div class="msg {"user" if d.get("role") == "user" else "bot"}"><small>{_e("用户" if d.get("role") == "user" else (meta.get("model") or "Agent"))}</small>'
                       f'{_e(d["text"])}</div>' for d in meta.get("dialog") or [])
-            + f'<div class="msg bot"><small>EasyBoard 运行摘要</small>{_e(_reply(facts))}</div></div></div>'
+            + f'<div class="msg bot"><small>EasyBoard 运行摘要</small>{_e(_reply(facts, layers))}</div></div></div>'
             f'{viewer}</div>')
 
     kpis = "".join(f'<div class="kpi{" good" if good(v) else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div>'
@@ -630,7 +643,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     page = _page(f"{meta['title']} · EasyBoard", hero, body, 2, meta["wish"][:120])
     (out / "index.html").write_text(page, encoding="utf-8")
     entry = {"slug": slug, "title": meta["title"], "model": meta.get("model"), "date": meta.get("date"), "wish": meta["wish"],
-             "boardMm": r.get("boardMm"), "facts": facts, "steps": len(run["steps"]),
+             "boardMm": r.get("boardMm"), "layers": layers, "facts": facts, "steps": len(run["steps"]),
              "thumb": views[0][0] if views else ("pcb_routed.png" if (out / "pcb_routed.png").exists() else None),
              "order": meta.get("order", 0)}
     (out / "entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -663,7 +676,7 @@ def build_index(site: Path) -> Path:
     if feat:
         f = {k: v for k, v, _ in feat.get("facts") or []}
         band = [("需求", "一句话", "说出功能、供电、接口与尺寸"), ("闭环步骤", f.get("闭环步骤", "—"), "设计运行的实际记录"),
-                ("PCB DRC", f.get("PCB DRC", "—"), "嘉立创两层板工艺规则"), ("板框", f.get("板框", "—"), "编辑器读回的 PCB 板框")]
+                ("PCB DRC", f.get("PCB DRC", "—"), f"嘉立创{layers_zh(feat.get('layers') or 2)}工艺规则"), ("板框", f.get("板框", "—"), "编辑器读回的 PCB 板框")]
         body += ('<div class="wrap band"><div class="grid">' + "".join(
             f'<div class="kpi{" good" if "0 个错误" in v else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div><div class="d">{_e(d)}</div></div>'
             for k, v, d in band) + "</div></div>")
@@ -679,7 +692,7 @@ def build_index(site: Path) -> Path:
         img = f'<div class="pic"><img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])}" loading="lazy"></div>' if e.get("thumb") else ""
         mchip = f'<span class="chip cu">{_e(e["model"])}</span>' if e.get("model") else ""
         cards += (f'<a class="card" href="showcase/{e["slug"]}/index.html">{img}<div class="body">'
-                  f'<div>{mchip}<span class="chip">两层板</span></div>'
+                  f'<div>{mchip}<span class="chip">{layers_zh(e.get("layers") or 2)}</span></div>'
                   f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
                   f'<div class="w">“{_e(e["wish"])}”</div></div></a>')
     body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">查看每块板的设计需求、模型、运行记录和下单文件。</p>'

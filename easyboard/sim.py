@@ -8,6 +8,7 @@
   线性稳压器：Output Voltage、Voltage Dropout、Output Current → Vout = min(Vin − 压差, 额定输出)，输入电流 = 输出电流；
              核对压差余量、输出电流 ≤ 额定、功耗与散热（见 design/power.py）
   芯片：Current - Supply（如 CH340C 7 mA）→ 电源脚上的电流负载；没有该参数时按该路电源的 typicalMa / currentMa 分摊（偏保守）；
+        这路电源上还有对外供电的接口（电池座、排针）时，网络电流里含经接口流出的部分，改为整路合计一个负载，不记到芯片头上；
         Voltage - Supply 范围 → 核对所接电源电压
   来源连接器：按电源网络电压的电压源，串 0.1 Ω（线缆与接触电阻）
   LED 支路的驱动引脚（经电阻接到 LED 的芯片 / 晶体管引脚）按「点亮」建模：接在阴极一侧的输出低（灌电流，如低边 MOS），
@@ -177,12 +178,23 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
         ics = [x for x in r["loads"] if x not in two_pin and not conn(x) and x not in regs]
         unknown = [x for x in ics if not parse_values(par(x).get("Current - Supply"))]
         budget = r["typicalMa"] or r["currentMa"]
+        kind = "持续" if r["typicalMa"] else "设计"
+        share = budget / 1000 / len(unknown) if budget and unknown else 0
+        outs = [x for x in r["loads"] if conn(x)]   # 这路电源上对外供电的接口（电池座、排针）
+        if unknown and outs and budget:
+            # 网络电流里含经接口流出的那部分（如充电器输出网络上的电池充电电流），分不出芯片自己用多少：
+            # 合计成这路电源上的一个负载，总量不变，但不记到某颗芯片头上（否则报告会写成「芯片耗电 282 mA」）
+            lines.append(f"Irest_{node(n)} {node(n)} 0 DC {budget / 1000:g}")
+            assumptions.append(f"{'、'.join(unknown)} 没有供电电流参数，{n} 上还有对外接口 {'、'.join(outs)}，两者的电流分不开："
+                               f"合计按 {n} 的{kind}电流 {budget:g} mA 作为这路电源的负载（偏保守，不是芯片自身的耗电）")
+            share = None
         for x in ics:
             known = parse_values(par(x).get("Current - Supply"))
-            i_ = known[0] if known else (budget / 1000 / len(unknown) if budget and unknown else 0)
-            if not known:
-                assumptions.append(f"{x} 没有供电电流参数，按 {n} 的{'持续' if r['typicalMa'] else '设计'}电流分摊 {i_ * 1000:.0f} mA（偏保守）")
-            lines.append(f"I{x}_{node(n)} {node(n)} 0 DC {i_:g}")
+            i_ = known[0] if known else (share or 0)
+            if not known and share is not None:
+                assumptions.append(f"{x} 没有供电电流参数，按 {n} 的{kind}电流分摊 {i_ * 1000:.0f} mA（偏保守）")
+            if known or share is not None:
+                lines.append(f"I{x}_{node(n)} {node(n)} 0 DC {i_:g}")
             p = par(x)
             meta.setdefault("ics", []).append({"ref": x, "net": n, "i": i_, "vrange": p.get("Voltage - Supply")})
     # 直流工作点里没有源 / 负载的网络会悬空（如 RS-485 的 A、B、TERM），ngspice 解不唯一，

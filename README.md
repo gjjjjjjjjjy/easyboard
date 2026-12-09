@@ -216,7 +216,7 @@ easyboard showcase "runs/运行目录名" --meta meta.json
 | `netlist.enet` | 从编辑器导出的网表 |
 | `schematic.png`（多页时为 `schematic_png/` 下各页）、`pcb_preview.png` | 原理图与器件排布图 |
 | `schematic_preview.md`、`pcb_preview.md` | 纯文本模型可读的字符示意图和器件连接摘要 |
-| `pcb_routed.png`、`routing.md` | 布线图和文字版本，显示顶层、底层、过孔、直连与读回结果 |
+| `pcb_routed.png`、`routing.md` | 布线图和文字版本，显示各铜层走线（多层板内层分色）、过孔、直连与读回结果 |
 | `routing_plan.json`、`pcb_rules.json` | 电源树、直连、线宽及依据、铺铜、过孔与布线参数 |
 | `sim/sim.md`、`sim/sim.cir` | 电源仿真结果与 ngspice 网表 |
 | `release/` | Gerber、BOM、坐标文件及 IPC 网表 |

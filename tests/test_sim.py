@@ -35,6 +35,19 @@ class ModelTest(unittest.TestCase):
         self.assertIn("Vdrv_U1_2", m["netlist"])      # PC13 驱动 LED，按点亮建模
         self.assertTrue(any("U1 没有供电电流参数" in a for a in m["assumptions"]))
 
+    def test_rail_current_with_outward_connector_is_not_charged_to_the_chip(self):
+        """网络电流里含经接口流出的部分（如充电器输出网络上的电池充电电流）时，合计成整路一个负载，总量不变，
+        但不写成「芯片耗电 300 mA」。没有对外接口的电源照旧按芯片分摊。"""
+        spec, parts = load("stm32-ldo")          # 3V3 上有排针 H1 对外供电
+        m = build_model(spec, parts)
+        self.assertIn("Irest_3v3 3v3 0 DC 0.3", m["netlist"])
+        self.assertNotIn("IU1_3v3", m["netlist"])
+        self.assertTrue(any("对外接口 H1" in a and "不是芯片自身的耗电" in a for a in m["assumptions"]))
+        spec, parts = load("stm32-min")          # 3V3 上没有对外接口
+        m = build_model(spec, parts)
+        self.assertIn("IU1_3v3 3v3 0 DC 0.1", m["netlist"])
+        self.assertTrue(any("U1 没有供电电流参数，按 3V3 的设计电流分摊 100 mA" in a for a in m["assumptions"]))
+
     @unittest.skipUnless(find_ngspice(), "未安装 ngspice")
     def test_examples_pass(self):
         for name in EXAMPLES:

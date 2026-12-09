@@ -17,8 +17,12 @@ from .clearance import SLOT_CLEAR   # 铜到槽孔的间距（统一取自 clear
 
 def parse_path(path: list) -> list[dict]:
     """FILL 的 path → 形状列表：{"kind": "circle", "c": (x, y), "r": r} 或 {"kind": "poly", "pts": [(x, y), ...]}。
-    多边形段只取顶点（"L" 后的坐标对）；"ARC" 等曲线段按端点近似，外接框仍覆盖原形状的大部分。"""
+    多边形段只取顶点（"L" 后的坐标对）；"ARC" 等曲线段按端点近似，外接框仍覆盖原形状的大部分。
+    path 有两种写法（4.1.126 封装库里都有）：嵌套 [["CIRCLE", x, y, r], [...]]（多个形状），
+    或不嵌套的单个形状 ["CIRCLE", x, y, r] / [x, y, "L", ...]（如滑动开关 MSK12C02 的两个定位孔）。"""
     out = []
+    if path and not isinstance(path[0], list):
+        path = [path]
     for item in path or []:
         if not isinstance(item, list) or not item:
             continue

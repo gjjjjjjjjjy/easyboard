@@ -342,7 +342,8 @@ def _check_ipc(ipc: dict, spec_nets: dict[str, list[str]] | None, items: list[di
             problems.append(f"PCB 网络 {net} 多接了规格里没有的引脚 {'、'.join(stray)}")
     if problems:
         items.append(err("error", "R50", "PCB 网表与规格不符：" + "；".join(problems[:8]) + ("…" if len(problems) > 8 else "")))
-    return {"pins": len(ipc["pins"]), "nets": len(ipc["nets"]), "compared": True, "problems": problems}
+    named = sum(1 for n in ipc["nets"] if n.strip() and n != "N/C")   # N/C 是编辑器给未接引脚的统称，不是规格里的网络
+    return {"pins": len(ipc["pins"]), "nets": len(ipc["nets"]), "namedNets": named, "compared": True, "problems": problems}
 
 
 def _classify(lcsc: str, part_class: dict, table: dict) -> str:
@@ -446,6 +447,8 @@ def check(files: dict[str, bytes], spec=None, pcb: dict | None = None, part_clas
     if "gerber" in files:
         try:
             g = _check_gerber(gerber_layers(files["gerber"]), expect, items)
+            with zipfile.ZipFile(io.BytesIO(files["gerber"])) as z:   # 压缩包里另有钻孔图、飞针文件、下单说明等，不计入图层
+                g["zipEntries"] = len(z.infolist())
             stats["gerber"] = g
             extent = g.get("outline")
         except zipfile.BadZipFile:
@@ -529,13 +532,17 @@ def summarize(res: dict) -> str:
     parts = []
     if "gerber" in s:
         o = s["gerber"].get("outline")
-        parts.append(f"Gerber {len(s['gerber']['files'])} 个文件" + (f"，板框 {o['width']:.1f}×{o['height']:.1f} mm" if o else ""))
+        n, total = len(s["gerber"]["files"]), s["gerber"].get("zipEntries")
+        parts.append(f"Gerber 图层与钻孔 {n} 个文件" + (f"（压缩包共 {total} 项）" if total and total > n else "")
+                     + (f"，板框 {o['width']:.1f}×{o['height']:.1f} mm" if o else ""))
     if "bom" in s:
         parts.append(f"BOM {s['bom']['rows']} 行 / {s['bom']['parts']} 个器件")
     if "cpl" in s:
         parts.append(f"坐标 {s['cpl']['rows']} 个")
     if "ipc" in s and s["ipc"].get("compared"):
-        parts.append(f"网表 {s['ipc']['nets']} 个网络" + ("与规格一致" if not s["ipc"].get("problems") else "与规格不符"))
+        n = s["ipc"].get("namedNets", s["ipc"]["nets"])
+        parts.append(f"网表 {n} 个网络" + ("与规格一致" if not s["ipc"].get("problems") else "与规格不符")
+                     + ("（另有未接引脚 N/C）" if n < s["ipc"]["nets"] else ""))
     x = res.get("extended") or {}
     if x:
         parts.append(f"扩展库 {len(x['extended'])} 种" + (f"（{len(x['suggestions'])} 种可换基础库）" if x["suggestions"] else ""))

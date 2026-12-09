@@ -107,8 +107,19 @@ def run_fp_slots(sess, log: RunLog, pcb_uuid: str, pads: dict) -> list[dict]:
         by = {}
         for sh in slots:
             by[sh["ref"]] = by.get(sh["ref"], 0) + 1
-        s["summary"] = (("封装槽孔 / 定位孔 " + "、".join(f"{r} {n} 个" for r, n in sorted(by.items()))) if slots else "封装里没有槽孔")
+        # 只数封装里的槽孔区域（多层 FILL，常是非金属化定位孔）：它们不是焊盘，布线引擎看不到。
+        # 金属化插件孔 / 插件槽是焊盘，已在焊盘里参与布线避让；这里另外列出，免得把「槽孔 2 个」读成「只有 2 个孔」
+        tht = {}
+        for ref, c in pads.items():
+            n = sum(1 for q in c.get("pads", []) if q.get("tht"))
+            if n:
+                tht[ref] = n
+        s["summary"] = (("封装槽孔 / 定位孔（非焊盘，布线引擎看不到）" + "、".join(f"{r} {n} 个" for r, n in sorted(by.items())))
+                        if slots else "封装里没有槽孔区域")
+        if tht:
+            s["summary"] += "；插件焊盘（金属化孔，按焊盘避让）" + "、".join(f"{r} {n} 个" for r, n in sorted(tht.items()))
         s["summary"] += "".join(f"；{n}" for n in notes + (data.get("errors") or []))
+        s["output"]["thtPads"] = tht
         return slots
 
 
@@ -223,7 +234,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             kept = verify_kept(rp["direct"]["tracks"], (r.get("routed") or {}).get("lines", []))
             png = render_routed_png(pads, tuple(board_mil), r.get("routed") or {}, pplan_pour["pours"], log.dir / "pcb_routed.png",
                                     f"{spec.name} routed [{route_style}]  direct {kept['kept']}/{kept['segments']} kept",
-                                    rp["direct"]["tracks"])
+                                    rp["direct"]["tracks"], copper=COPPER_LAYERS[spec.copper_layers])
             s["output"]["directKept"] = kept
             s["ok"] = s["ok"] and not kept["missing"]
             log.save("routing.md", render_routing_md(rp, r, kept))
@@ -333,7 +344,8 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
                                 tuple(board_mil), routed2, rp["pours"]["pours"], log.dir / "pcb_routed.png",
                                 title + f"  vias: ground {len(gv['vias'])} + stitch {len(plan['stitch'])} + island {len(made)} + thermal {len(plan['thermal'])}",
                                 rp["direct"]["tracks"], origin=origin,
-                                fills=[(ly, [[(x + ox, y + oy) for x, y in ring] for ring in rings]) for ly, rings in fills])
+                                fills=[(ly, [[(x + ox, y + oy) for x, y in ring] for ring in rings]) for ly, rings in fills],
+                                copper=(report.get("stackup") or {}).get("copper") or (COPPER_LAYERS[spec.copper_layers] if spec else None))
         md = log.dir / "routing.md"
         if md.exists():
             md.write_text(md.read_text(encoding="utf-8") + "\n## 布线后过孔（地缝合 / 散热）\n\n" + "\n".join(f"- {n}" for n in plan["notes"])
@@ -495,10 +507,18 @@ def run_datasheet(log: RunLog, report: dict, spec: DesignSpec, parts: dict, geom
             lines.append(f"{p.ref} 手册与符号 {sc['same']}/{sc['checked']}" + (f"，规格 pinNames 与手册不符 {bad}" if bad else "")
                          + (f"，已接线引脚需核对 {wired_diff}" if wired_diff else "")
                          + (f"，已接线引脚手册里没有 {wired_missing}" if wired_missing else ""))
+        # 规格 pinNames 里机器没能对上手册的器件（手册读不到、没有引脚表）：这些引脚名只是设计者自述，交给评审核对
+        unverified = {ref: len(names) for ref, names in spec.pin_names.items()
+                      if names and (ref not in out or out[ref].get("reliable") is False)}
+        if unverified:
+            lines.append("规格 pinNames 中 " + "、".join(f"{r}（{n} 脚）" for r, n in sorted(unverified.items()))
+                         + " 没有机器读到的手册证据，需人工按手册核对")
         s["output"] = out
         s["ok"] = not failed
         s["summary"] = "；".join(lines) or "没有需要核对的芯片"
         report["datasheet"] = out
+        if unverified:
+            report["pinNamesUnverified"] = unverified
 
 
 def _norm_pin(x: str) -> str:
@@ -652,7 +672,9 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                 bad = [c for c in checks if not c["ok"]]
                 s["output"] = checks
                 s["ok"] = not bad
-                s["summary"] = f"符号引脚名与手册一致 {len(checks) - len(bad)}/{len(checks)}" + (f"；不一致 {bad}" if bad else "")
+                # pinNames 是设计者（模型）照手册填写的，这里只比对它与符号，不是机器读手册的证据（那在 datasheet_pins）
+                s["summary"] = (f"符号引脚名与规格 pinNames 一致 {len(checks) - len(bad)}/{len(checks)}" + (f"；不一致 {bad}" if bad else "")
+                                + "（pinNames 由设计者填写，手册证据见 datasheet_pins）")
             report["pinNameCheck"] = {"checked": len(checks), "mismatch": bad}
 
             names = [pg["name"] for pg in plan["pages"]]
@@ -1006,7 +1028,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                     kept = verify_kept(rp["direct"]["tracks"], (r.get("routed") or {}).get("lines", []))
                     png = render_routed_png(pp["pads"], board_mil, r.get("routed") or {}, pplan["pours"], log.dir / "pcb_routed.png",
                                             f"{spec.board_name} rerouted [{route_style}]  direct {kept['kept']}/{kept['segments']} kept",
-                                            rp["direct"]["tracks"], origin=(box[0], box[1]))
+                                            rp["direct"]["tracks"], origin=(box[0], box[1]), copper=COPPER_LAYERS[spec.copper_layers])
                     s["output"]["directKept"] = kept
                     s["ok"] = s["ok"] and not kept["missing"]
                     log.save("routing.md", render_routing_md(rp, r, kept))
