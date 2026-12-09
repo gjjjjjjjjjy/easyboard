@@ -54,6 +54,8 @@ description: >
    运行记录默认写到当前目录的 `runs/`，需要放别处时加 `--runs 目录`。
 2. **按功能块确定电路再选器件。** 先用 `circuit show` 判断模板能否覆盖工作条件、接口和动作。模板适用时用 `circuit add` 生成，并核对实际网络、处理模板列出的待办。
    自定义电路以选定料号、厂商及封装对应的手册应用图为起点。明确功能块之间的电压、信号方向和回流。
+   按型号或接口查 [立创官方工程目录](references/hardware/lckfb-project-catalog.md)，核心板、USB 串口、I²C 或隔离接口可直接查 [参考电路](references/hardware/lckfb-reference-designs.md)。
+   遇到多层板、BGA、DDR、MIPI、HDMI、PCIe 或射频时，读 [立创多层板案例](references/hardware/lckfb-multilayer-cases.md) 对应段落，取同类工程的连接和布局依据，以新板的器件和生产叠层定参数。
    电阻、电容、分立器件先查 `common`（已核对、基础库优先，同一阻值 0603 基础库常比 0402 多），其余给出候选料号，`parts` 核对（优先基础库，社区伪编号 C99… 不用）。
    二极管、TVS 的 1 脚不一定是阴极（SMBJ24A 与 SMBJ28A 的符号就相反），按 `common` / `pins` 给出的脚名连线。
    24 V 工业电源按 −15 % / +20 % 算上限 28.8 V（FIO-01）：`input-protect` 会选关断电压够的 TVS（24 V 时为 SMBJ33A，钳位 53.3 V），

@@ -12,6 +12,9 @@
 | 传导 EMI、X / Y 电容、电气间隙与爬电距离、绝缘、浪涌 | [emc-safety.md](emc-safety.md)（EMC、SAF） | — |
 | 样机到量产要做哪些验证、每项怎么判 | [validation.md](validation.md)（VAL） | — |
 | MCU / 物联网板：去耦取值、复位与启动脚、晶振、GPIO、I²C、UART / RS-485、USB 设备、ADC、ESD、无线模块、低功耗、下载调试、首次上电 | [iot-board.md](iot-board.md)（IOT） | `calc i2c-pullup`、`calc adc-source` |
+| 立创官方板卡，按型号或接口查原理图、PCB、可复用功能与许可 | [立创官方工程目录](lckfb-project-catalog.md) | — |
+| 立创四至十二层案例，查参考平面、BGA 扇出、DDR、MIPI、PCIe 与测量电路 | [立创多层板案例](lckfb-multilayer-cases.md) | `fab`、`plan`、`review` |
+| 最小系统、USB 串口、I²C、隔离、采样与电机驱动 | [立创参考电路](lckfb-reference-designs.md) | `circuit show`、`review` |
 | 现场接口：直流入口防反接、保险丝、热插拔与长线、24 V 数字量输入、光耦与隔离、继电器与晶体管输出、4–20 mA / 0–10 V、CAN、端子与屏蔽 | [field-io.md](field-io.md)（FIO） | `calc derate fuse-hold`；`lint --parts` |
 | 电机与执行器：堵转电流、H 桥、PWM 频率与纹波、衰减模式、母线电容与泵升、限流、步进、BLDC、电磁阀 / 风扇 / 舵机 | [motor-drive.md](motor-drive.md)（MOT） | — |
 | 模拟前端：运放选型、单电源偏置、容性负载、抗混叠、比较器迟滞、电流检测放大器、比例测量、NTC / RTD / 热电偶、电桥 | [analog.md](analog.md)（ANA） | `calc adc-source` |
