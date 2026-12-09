@@ -57,7 +57,7 @@ def _details(run: Path, step: dict) -> list[str]:
     if step["name"] == "verify_netlist":
         for m in (o.get("mismatch") or [])[:5]:
             out.append(f"  网络 {m.get('net')}：{m.get('problem')} {_cut(m.get('detail'), 60)}")
-        for k in ("missing", "unexpected", "wrongPart"):
+        for k in ("missing", "unexpected", "wrongPart", "unexpectedParts"):
             for m in (o.get(k) or [])[:3]:
                 out.append(f"  {k}：{_cut(m, 90)}")
     elif step["name"] in ("pcb_route", "pcb_reroute", "pcb_stitch"):
@@ -113,7 +113,9 @@ def digest(run: Path) -> str:
         lines.append("  丝印位号：" + (f"放不下而隐藏 {silk['hidden']}（装配以坐标文件为准）" if silk.get("hidden") else "全部放上")
                      + (f"；读回核对问题 {silk['problems']}" if silk.get("problems") else ""))
     key = {s["name"]: s for s in r.get("steps", [])}
-    for name in ("lint", "pin_names", "verify_netlist", "datasheet_pins", "derating", "simulate", "check_pcb", "plan_routing", "pcb_route", "pcb_reroute", "pcb_stitch", "pcb_silk", "via_in_pad", "release"):
+    for name in ("lint", "floating_pins", "pin_names", "verify_netlist", "datasheet_pins", "derating", "simulate",
+                 "pcb_stackup", "check_pcb", "plan_routing", "pcb_route", "pcb_reroute", "pcb_stitch",
+                 "differential_check", "pcb_silk", "via_in_pad", "release"):
         if name in key and key[name].get("ok"):
             lines.append(f"  {name}: {_cut(key[name].get('summary', ''))}")
     if r.get("pcbDrc") is not None:

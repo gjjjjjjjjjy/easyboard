@@ -9,7 +9,9 @@
   "S6": "https://jlcpcb.com/help/article/multi-layer-pcb-standard-laminated-structures（2026-11-16 更新）",
   "S7": "https://jlcpcb.com/help/article/pcb-via-covering（摘要）",
   "S8": "https://jlcpcb.com/news/free-via-in-pad-6-20-layer-pcbs-pofv（2022-11-02，摘要）",
-  "S10": "https://jlcpcb.com/blog/standard-pcb-thickness（博客，权威性较低）"
+  "S10": "https://jlcpcb.com/blog/standard-pcb-thickness（博客，权威性较低）",
+  "S11": "https://jlcpcb.com/blog/multilayer-pcb-design-guidelines（八层层分配示例，2026-12-09 核对）",
+  "S12": "https://jlcpcb.com/help/article/user-guide-to-the-jlcpcb-impedance-calculator（生产计算取值，2026-12-09 核对）"
  },
  "common": {
   "fab": {
@@ -934,11 +936,11 @@
     "surfaceFinish": "六层及以上不做喷锡（HASL），用沉金或 OSP",
     "impedanceControl": true,
     "impedanceThicknessTabs": [],
-    "impedanceNote": "官网加工能力写明 8 层可做阻抗控制（S1），但阻抗页只列四层、六层叠层（S2，2026-12-08 核对），8 层叠层与线宽线距下单时由板厂给出"
+    "impedanceNote": "官网支持 8 层阻抗控制（S1、S12）；按订单确认生产叠层和线宽线距"
    },
    "stackupDefault": null,
    "stackups": {},
-   "stackupNote": "嘉立创官网未公开 8 层标准叠层（S2、S6 只有图片或只列四层、六层），内层铜厚按默认成品 0.5 oz（0.0152 mm，S1、S6）计算载流",
+   "stackupNote": "没有收录完整的 8 层生产截面；JLC08161H-3313 公开示例只列铜层（S11）。内层载流按默认成品 0.5 oz（0.0152 mm，S1、S6）估算",
    "drcNote": "编辑器四层、六层读出的「JLCPCB Capability(Multiple Layers Board)」规则完全相同，8 层沿用；尚未在编辑器中对 8 层单独读出核对",
    "layerUse": "L1 信号 / L2 整板地 / L3 信号 / L4 整板地 / L5 整板地 / L6 信号 / L7 整板地 / L8 信号"
   }

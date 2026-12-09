@@ -181,13 +181,27 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
         kind = "持续" if r["typicalMa"] else "设计"
         share = budget / 1000 / len(unknown) if budget and unknown else 0
         outs = [x for x in r["loads"] if conn(x)]   # 这路电源上对外供电的接口（电池座、排针）
-        if unknown and outs and budget:
+        external = spec.net_props.get(n, {}).get("externalLoadMa")
+        if external is not None:
+            lines.append(f"Iexternal_{node(n)} {node(n)} 0 DC {external / 1000:g}")
+            assumptions.append(f"{n} 外部负载 {external:g} mA（externalLoadMa），板载负载单独建模")
+            if unknown:
+                known_ma = sum(parse_values(par(x).get("Current - Supply"))[0] * 1000 for x in ics if x not in unknown)
+                remaining = budget - known_ma - external
+                if remaining > 0:
+                    share = remaining / 1000 / len(unknown)
+                else:
+                    share = None
+                    assumptions.append(f"{n} 已知及外部负载用完{kind}电流预算，{'、'.join(unknown)} 的供电电流待核")
+        elif unknown and outs and budget:
             # 网络电流里含经接口流出的那部分（如充电器输出网络上的电池充电电流），分不出芯片自己用多少：
             # 合计成这路电源上的一个负载，总量不变，但不记到某颗芯片头上（否则报告会写成「芯片耗电 282 mA」）
             lines.append(f"Irest_{node(n)} {node(n)} 0 DC {budget / 1000:g}")
             assumptions.append(f"{'、'.join(unknown)} 没有供电电流参数，{n} 上还有对外接口 {'、'.join(outs)}，两者的电流分不开："
                                f"合计按 {n} 的{kind}电流 {budget:g} mA 作为这路电源的负载（偏保守，不是芯片自身的耗电）")
             share = None
+        elif outs:
+            assumptions.append(f"{n} 有对外接口 {'、'.join(outs)}，本工况未指定 externalLoadMa，未仿真外接负载")
         for x in ics:
             known = parse_values(par(x).get("Current - Supply"))
             i_ = known[0] if known else (share or 0)
@@ -260,6 +274,18 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
         if g["imax"]:
             add(i <= g["imax"], f"{g['ref']} 输出电流", f"{i * 1000:.1f} mA（额定 {g['imax'] * 1000:.0f} mA）")
         add(True, f"{g['ref']} 功耗", f"{head * i:.3f} W（是否需要散热铺铜见布线步骤的电源策略）")
+    for net, props in spec.net_props.items():
+        if "externalLoadMa" not in props:
+            continue
+        meters = [(f"i({g['vsense']})", 1) for g in m.get("regulators", []) if g["out"] == net]
+        meters += [(f"i({s['vsrc']})", -1) for s in m.get("sources", []) if s["net"] == net]
+        if meters and all(k in vals for k, _ in meters):
+            current_ma = sum(sign * vals[k] for k, sign in meters) * 1000
+            budget = tree["rails"][net]["currentMa"]
+            add(current_ma <= budget + 0.01, f"{net} 满载电流预算",
+                f"合计 {current_ma:.1f} mA / 设计 {budget:g} mA（含外部 {props['externalLoadMa']:g} mA）")
+        else:
+            add(False, f"{net} 满载电流预算", "无法从输出稳压器或电源入口读取总电流")
     for d in m.get("leds", []):
         i = vals.get(f"@d{d['ref'].lower()}[id]")
         if i is None:

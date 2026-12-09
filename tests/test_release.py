@@ -149,16 +149,19 @@ class GerberTest(unittest.TestCase):
         spec = replace(SPEC, copper_layers=6)
         pcb = {**PCB, "copper": [1, 15, 16, 17, 18, 2]}
         source = next(layer["text"] for layer in release.gerber_layers(files["gerber"]) if layer["ext"] == "GTL")
-        empty = "%FSLAX46Y46*%\n%MOMM*%\nM02*\n"
+        flashes = "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.6*%\nG54D10*\nX1000Y1000D03*\nM02*\n"
         buffer = io.BytesIO(files["gerber"])
         with zipfile.ZipFile(buffer, "a") as dst:
             for i in range(1, 5):
-                dst.writestr(f"Gerber_InnerLayer{i}.G{i}", source if i in (1, 4) else empty)
+                dst.writestr(f"Gerber_InnerLayer{i}.G{i}", source if i in (1, 4) else flashes)
         files["gerber"] = buffer.getvalue()
         result = release.check(files, spec, pcb)
         self.assertTrue(result["ok"], result["items"])
         self.assertEqual(result["stats"]["gerber"]["copperLayers"], ["GTL", "G1", "G2", "G3", "G4", "GBL"])
-        bad = edit_zip(files["gerber"], lambda name, text: None if name.endswith(".G3") else empty if name.endswith(".G4") else text)
+        self.assertEqual(result["stats"]["gerber"]["innerLayersWithoutTracesOrPours"], ["G2", "G3"])
+        self.assertIn("内层 G2、G3 未走线、未铺铜", release.summarize(result))
+        self.assertTrue(any(i["level"] == "info" and "铜覆盖" in i["message"] for i in result["items"]))
+        bad = edit_zip(files["gerber"], lambda name, text: None if name.endswith(".G3") else flashes if name.endswith(".G4") else text)
         result = release.check({**files, "gerber": bad}, spec, pcb)
         errors = [item["message"] for item in result["items"] if item["level"] == "error"]
         self.assertTrue(any(".G3" in message for message in errors), errors)

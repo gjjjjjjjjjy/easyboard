@@ -355,6 +355,39 @@ def cmd_summary(a) -> int:
     return 0
 
 
+def cmd_review(a) -> int:
+    from .review import read_json, render_review, review_context
+
+    def read_symbols(spec: DesignSpec) -> tuple[dict, list[str]]:
+        if a.read_symbols:
+            with EdaCli.find(a.cli).session() as s:
+                found = s.invoke("symbol_geometry", {"lcsc": sorted({p.lcsc for p in spec.parts})}, 120000)
+            return found, ["嘉立创符号库"]
+        symbols, sources = {}, []
+        for path in a.symbols:
+            doc = read_json(path)
+            if doc.get("name") != "symbol_geometry" or not isinstance(doc.get("output"), dict):
+                raise ValueError(f"{path} 需要 symbol_geometry 的步骤输出")
+            symbols.update(doc["output"])
+            sources.append(str(path.resolve()))
+        return symbols, sources
+
+    symbol_reader = read_symbols if a.read_symbols or a.symbols else None
+    try:
+        result = review_context(a.spec, a.run, a.release, a.pins, symbol_reader)
+    except (OSError, ValueError) as exc:
+        print(f"评审输入有误：{exc}", file=sys.stderr)
+        return 2
+    if a.json:
+        _print(result)
+    else:
+        print(render_review(result))
+    if a.run is None:
+        items = result["spec"]["items"] + result.get("symbols", {}).get("items", [])
+        return int(any(item["level"] == "error" for item in items))
+    return 0
+
+
 def cmd_selftest(a) -> int:
     """不连接编辑器的自检：单元与回归测试 + 示例规格检查。"""
     import subprocess
@@ -844,6 +877,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--board", help="取该板子最近一次运行")
     p.add_argument("--runs", default="runs")
     p.set_defaults(fn=cmd_summary)
+
+    p = sub.add_parser("review", help="只读整理独立评审的规格、网表引脚和同版发版证据")
+    p.add_argument("run", nargs="?", type=Path, help="本次构建运行目录；省略时读取规格草案")
+    p.add_argument("--spec", type=Path, help="设计规格")
+    p.add_argument("--release", type=Path, help="单独导出的 release 目录")
+    p.add_argument("--pins", nargs="+", default=[], metavar="位号", help="展开指定器件的引脚")
+    symbols = p.add_mutually_exclusive_group()
+    symbols.add_argument("--read-symbols", action="store_true", help="草案阶段从编辑器只读获取本批料号的符号")
+    symbols.add_argument("--symbols", nargs="+", type=Path, metavar="步骤 JSON", help="草案阶段使用已有 symbol_geometry 记录")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_review)
 
     sub.add_parser("selftest", help="不连接编辑器的自检：测试 + 示例规格检查").set_defaults(fn=cmd_selftest)
     sub.add_parser("golden", help="重新生成回归存档（规则有意修改后）").set_defaults(fn=cmd_golden)

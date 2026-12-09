@@ -10,7 +10,9 @@ import plistlib
 import re
 import shlex
 import shutil
+import socket
 import subprocess
+import tempfile
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -223,35 +225,31 @@ SANDBOX_ENV = ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED")
 
 
 def preflight() -> list[str]:
-    """启动编辑器 CLI 之前的环境检查。编辑器 CLI 启动时会先往客户端数据目录
-    （「文档/LCEDA-Pro/logs」，Linux 中文系统为「~/文档/LCEDA-Pro/logs」）写日志，
-    写不进去时客户端会弹「文件权限不足」对话框，所以先在本进程里试写，不行就给出原因，不去启动它。返回问题列表（空表示正常）。"""
+    """在启动编辑器前检查真实的本地权限，避免触发客户端权限弹窗。"""
     problems = []
     sandbox = [k for k in SANDBOX_ENV if os.environ.get(k)]
     if sandbox:
-        root = _documents_dir() / "LCEDA-Pro"
-        problems.append(f"当前命令运行在 Agent 沙箱中（{', '.join(sandbox)}）：沙箱禁止写客户端数据目录、禁止连接编辑器。"
-                        "请让该命令在沙箱外运行（Codex：批准提升权限或使用 --sandbox danger-full-access，"
-                        f"或在 config.toml 的 [sandbox_workspace_write] 加 writable_roots = [\"{root}\"] 与 network_access = true）")
-    for cfg in _config_files():
-        d = cfg.parent
-        if not d.exists():
-            continue
-        probe = d / ".easyboard-write-test"
+        # 沙箱外的已批准子进程也可能继承标记。用本地连接验证实际限制。
         try:
-            probe.write_text("ok", encoding="utf-8")
-            probe.unlink()
-        except PermissionError as e:
-            if sys.platform == "darwin":
-                hint = ("macOS 隐私保护阻止了访问「文稿」：系统设置 → 隐私与安全性 → 文件与文件夹（或完全磁盘访问权限），"
-                        "给运行 Agent 的应用（终端、VS Code、Codex、OpenCode 等）打开「文稿」权限后重启该应用")
-            elif sys.platform.startswith("linux"):
-                hint = "检查该目录的属主与权限（ls -ld），或确认运行 Agent 的用户与启动客户端的用户一致"
-            else:
-                hint = "当前用户或安全软件（受控文件夹访问）不允许写该目录，请在安全设置中放行运行 Agent 的程序"
-            problems.append(f"无法写入 {d}（{e.strerror or e}）：{hint}")
-        except OSError:
-            pass
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen()
+                with socket.create_connection(listener.getsockname(), timeout=2):
+                    pass
+        except OSError as exc:
+            problems.append(f"无法连接本机回环（{', '.join(sandbox)}，{exc}），请申请本机编辑器连接权限")
+
+    for cfg in _config_files():
+        root = cfg.parent
+        if not root.exists():
+            continue
+        logs = root / "logs"
+        directory = logs if logs.is_dir() else root
+        try:
+            with tempfile.NamedTemporaryFile(prefix=".easyboard-write-test-", dir=directory):
+                pass
+        except OSError as exc:
+            problems.append(f"无法写入客户端数据目录 {directory}（{exc}），请检查当前进程的目录授权")
         break
     return problems
 

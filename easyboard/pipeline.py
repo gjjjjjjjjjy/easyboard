@@ -752,7 +752,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                 s["output"] = v
                 s["ok"] = v["ok"]
                 s["summary"] = (f"连接 {v['matched']}/{v['connections']} 一致（按连通关系；核对网络名 {len(named)} 个），"
-                                f"多连 {len(v['unexpected'])}，料号不符 {len(v['wrongPart'])}"
+                                f"多连 {len(v['unexpected'])}，料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}"
                                 + (f"；问题 {v['mismatch']}" if v["mismatch"] else ""))
             report["netlist"] = v
             run_datasheet(log, report, spec, parts, geom)
@@ -955,7 +955,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
             with log.step("verify_netlist") as s:
                 v = verify_netlist(netlist, spec, named)
                 s["output"], s["ok"] = v, v["ok"]
-                s["summary"] = f"连接 {v['matched']}/{v['connections']} 一致，多连 {len(v['unexpected'])}，料号不符 {len(v['wrongPart'])}"
+                s["summary"] = (f"连接 {v['matched']}/{v['connections']} 一致，多连 {len(v['unexpected'])}，"
+                                f"料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}")
             run_datasheet(log, report, spec, parts, geom)
             run_derating(log, report, spec, parts)
             run_sim(log, report, spec, parts)

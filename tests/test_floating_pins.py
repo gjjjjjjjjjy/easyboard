@@ -84,6 +84,15 @@ class FloatingPinsTest(unittest.TestCase):
         self.assertEqual(floating_pins(spec, GEOM), [])
         self.assertFalse([i for i in lint(spec) if i["code"] == "L14"])
 
+    def test_no_connect_cannot_hide_required_pins_or_use_a_nonexistent_number(self):
+        d = copy.deepcopy(BASE)
+        d["noConnect"] = ["J1.A5", "J1.A1B12", "J1.999", "R6.1", "J1.A6"]
+        items = {i["code"]: i for i in floating_pins(DesignSpec.from_dict(d), GEOM)}
+        self.assertEqual(items["L15"]["level"], "error")
+        self.assertTrue({"J1.A5（CC1）", "J1.A1B12（GND）", "R6.1"} <= set(items["L15"]["pins"]))
+        self.assertEqual(items["L19"]["pins"], ["J1.999"])
+        self.assertNotIn("L16", items)
+
     def test_no_connect_must_not_overlap_nets(self):
         d = copy.deepcopy(BASE)
         d["noConnect"] = ["J1.A4B9", "X9.1"]

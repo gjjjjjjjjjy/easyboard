@@ -59,11 +59,14 @@ def verify_netlist(netlist: dict, spec: DesignSpec, named: set[str] | None = Non
         mismatch.append({"net": m["net"], "problem": "与其他引脚连在一起", "detail": m["extraPins"]})
     for w in wrong_name:
         mismatch.append({"net": w["net"], "problem": "网络名不符", "detail": w["actual"]})
+    expected_refs = {p.ref for p in spec.parts}
+    unexpected_parts = [{"ref": ref, "got": part_ids[ref]} for ref in sorted(actual.keys() - expected_refs)]
     total = len(want_pins)
-    bad_pins = {e for s in split for e in spec.nets[s["net"]]} | {e["pin"] for e in missing}
+    bad_pins = {e for item in mismatch for e in spec.nets[item["net"]]} | {e["pin"] for e in missing}
     return {
-        "ok": not (mismatch or missing or unexpected or wrong_part),
+        "ok": not (mismatch or missing or unexpected or wrong_part or unexpected_parts),
         "connections": total, "matched": total - len(bad_pins),
         "mismatch": mismatch, "missing": missing, "unexpected": unexpected, "wrongPart": wrong_part,
+        "unexpectedParts": unexpected_parts,
         "namedNets": sorted(named),
     }

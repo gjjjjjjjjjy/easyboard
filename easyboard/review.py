@@ -1,0 +1,225 @@
+"""只读整理设计和回读证据，供独立评审使用。"""
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from fnmatch import fnmatch
+from pathlib import Path
+
+from .design.lint import CONNECTOR, MUST_CONNECT, connector_pinout, floating_pins, lint
+from .design.spec import DesignSpec
+from .digest import schematic_images
+from .verify.netlist import netlist_pins
+
+REVIEW_STEPS = {
+    "symbol_geometry", "floating_pins", "schematic_check", "datasheet_pins", "simulate",
+    "pcb_stackup", "pcb_prepare", "pcb_apply", "check_pcb", "pcb_route", "pcb_reroute",
+    "pcb_repour", "pcb_stitch", "pcb_silk", "via_in_pad", "differential_check",
+}
+REVIEW_FILES = ("netlist.enet", "schematic_preview.md", "pcb_routed.png", "routing.md",
+                "pcb_rules.json", "sim/sim.cir", "sim/sim.log", "sim/sim.md")
+
+
+def read_json(path: Path) -> dict:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path}：{exc}") from exc
+    if not isinstance(doc, dict):
+        raise ValueError(f"{path}：需要 JSON 对象")
+    return doc
+
+
+def release_evidence(folder: Path, run: Path, ids: dict, report: dict) -> dict:
+    """用现有发版记录核对选中的构建，支持历史记录中的相对运行路径。"""
+    metadata = folder / "release.json"
+    files = [str(p) for p in sorted(folder.iterdir()) if p.is_file()
+             and (p.suffix in (".zip", ".csv", ".356a") or p.name == "impedance.json")]
+    names = [Path(p).name for p in files]
+    expected = {"Gerber": "*_gerber.zip", "BOM": "*_BOM*.csv", "坐标": "*_CPL*.csv", "IPC 网表": "*.356a"}
+    missing = [kind for kind, pattern in expected.items() if not any(fnmatch(p, pattern) for p in names)]
+    result = {"directory": str(folder), "files": files, "missing": missing,
+              "state": "unverified", "reason": "缺少可核对的发版来源"}
+    if not metadata.is_file():
+        return result
+    data = read_json(metadata)
+    source = data.get("provenance", {})
+    result["metadata"] = str(metadata)
+    if not source.get("buildRun") or not ids.get("pcbUuid") or not report.get("specSha256"):
+        return result
+    if (source.get("pcbUuid") != ids["pcbUuid"] or Path(source["buildRun"]).name != run.name
+            or source.get("buildSpecSha256") != report["specSha256"]
+            or source.get("specMatchesBuild") is False):
+        result.update(state="different", reason="发版来源的 PCB、构建运行或规格与本次评审不一致")
+    elif (source.get("specMatchesBuild") is True and source.get("buildOk") is True
+          and report.get("ok") is True
+          and source.get("specSha256") == report["specSha256"]):
+        result.update(state="matched", reason="PCB、构建记录和规格匹配")
+    else:
+        result["reason"] = "构建未通过或发版未核对规格版本"
+    result["errors"] = [item for item in data.get("items", []) if item.get("level") == "error"]
+    return result
+
+
+def observed_pins(netlist: dict, spec: DesignSpec | None) -> tuple[dict, list[dict], list[str], list[str]]:
+    pin_nets, part_ids = netlist_pins(netlist)
+    pin_names = {}
+    for comp in netlist.get("components", {}).values():
+        ref = comp.get("props", {}).get("Designator")
+        pin_names[ref] = {str(p["number"]): p.get("name", "") for p in comp.get("pinInfoMap", {}).values()
+                          if "number" in p}
+    expected = spec.pins_by_ref() if spec is not None else {}
+    devices, opens, unwired, absent = {}, [], [], []
+    for ref, nets in sorted(pin_nets.items()):
+        if nets and not any(nets.values()):
+            unwired.append(ref)
+        pins = []
+        for pin, net in connector_pinout(nets):
+            name = pin_names[ref].get(pin, "")
+            row = {"pin": f"{ref}.{pin}", "name": name, "net": net}
+            if spec is not None:
+                end = row["pin"]
+                row["expectedNet"] = expected.get(ref, {}).get(pin, "")
+                row["intentionalOpen"] = end in spec.no_connect
+            if not net:
+                row["priority"] = len(nets) == 2 or bool(MUST_CONNECT.fullmatch(name))
+                opens.append(row)
+            pins.append(row)
+        devices[ref] = {"lcsc": part_ids[ref], "pins": pins}
+    if spec is not None:
+        absent = sorted(pin for pin in spec.no_connect if pin.split(".", 1)[1]
+                        not in pin_nets.get(pin.split(".", 1)[0], {}))
+    return devices, opens, unwired, absent
+
+
+def draft_symbols(spec: DesignSpec, refs: list[str], symbols: dict, sources: list[str]) -> dict:
+    geom = {p.ref: symbols[p.lcsc] for p in spec.parts if symbols.get(p.lcsc, {}).get("pins")}
+    names = {
+        ref: connector_pinout({str(p["pinNumber"]): p["pinName"] for p in geom[ref]["pins"]})
+        for ref in geom if ref in refs or ref.upper().startswith(CONNECTOR)
+    }
+    return {"sources": sources, "checked": sorted(geom), "unchecked": [p.ref for p in spec.parts if p.ref not in geom],
+            "items": floating_pins(spec, geom), "pins": names}
+
+
+def review_context(spec_path: Path | None, run: Path | None, release: Path | None, refs: list[str],
+                   read_symbols: Callable[[DesignSpec], tuple[dict, list[str]]] | None = None) -> dict:
+    if spec_path is None and run is None:
+        raise ValueError("请指定 --spec 或运行目录")
+    if release is not None and run is None:
+        raise ValueError("--release 需要指定相应的构建运行目录")
+    if read_symbols is not None and run is not None:
+        raise ValueError("草案符号核对需要 --spec，评审运行时直接使用构建回读")
+
+    result = {}
+    spec = None
+    if spec_path is not None:
+        spec_path = spec_path.resolve()
+        spec = DesignSpec.from_dict(read_json(spec_path))
+        result["spec"] = {"path": str(spec_path), "state": "draft",
+                          "items": [item for item in lint(spec) if item["level"] != "info"],
+                          "layers": spec.copper_layers, "stackup": spec.stackup_name}
+    if run is None:
+        result["interfaces"] = {ref: connector_pinout(nets) for ref, nets in spec.pins_by_ref().items()
+                                if ref.upper().startswith(CONNECTOR) or ref in refs}
+        if read_symbols is not None:
+            symbols, sources = read_symbols(spec)
+            result["symbols"] = draft_symbols(spec, refs, symbols, sources)
+        return result
+
+    run = run.resolve()
+    report = read_json(run / "report.json")
+    ids = report.get("ids", {})
+    result.update(run=str(run), project=report.get("project"), buildOk=report.get("ok"),
+                  board=ids.get("boardName") if "boardName" in ids else report.get("board"),
+                  pcbUuid=ids.get("pcbUuid"))
+    if spec is not None:
+        state = "unverified"
+        if report.get("specSha256"):
+            state = "matched" if report["specSha256"] == spec.fingerprint else "different"
+        result["spec"]["state"] = state
+        if state != "matched":
+            spec = None
+
+    paths = {name: str(run / name) for name in REVIEW_FILES if (run / name).is_file()}
+    steps = {p.stem.partition("_")[2]: str(p) for p in sorted((run / "steps").glob("*.json"))
+             if p.stem.partition("_")[2] in REVIEW_STEPS}
+    result.update(files=paths, steps=steps, schematics=[str(p) for p, _, _ in schematic_images(run)])
+    netlist = run / "netlist.enet"
+    if netlist.is_file():
+        devices, opens, unwired, absent = observed_pins(read_json(netlist), spec)
+        result["netlistState"] = "observed" if devices else "empty"
+        result.update(openPins=opens, entirelyOpen=unwired, unknownNoConnect=absent,
+                      pins={ref: devices.get(ref) for ref in refs})
+    if release is None and (run / "release").is_dir():
+        release = run / "release"
+    if release is not None:
+        result["release"] = release_evidence(release.resolve(), run, ids, report)
+    return result
+
+
+def render_review(data: dict) -> str:
+    states = {"draft": "待评审的草案", "matched": "同版", "different": "版本不符", "unverified": "来源待核"}
+    lines = []
+    if "spec" in data:
+        s = data["spec"]
+        lines.append(f"规格 {s['path']}（{states[s['state']]}，{s['layers']} 层）")
+        if s["state"] in ("draft", "matched"):
+            lines.extend(f"  {i['code']} {i['message']}" for i in s["items"])
+    if "run" not in data:
+        lines.extend(f"  {ref} " + "、".join(f"{p}={net}" for p, net in pins)
+                     for ref, pins in data["interfaces"].items())
+        if "symbols" in data:
+            sym = data["symbols"]
+            lines.append(f"符号脚号已核对 {len(sym['checked'])} 个器件 · " + "、".join(sym["sources"]))
+            lines.extend(f"  {i['code']} {i['message']}" for i in sym["items"])
+            if sym["unchecked"]:
+                lines.append("  符号脚号待核 " + "、".join(sym["unchecked"]))
+            lines.extend(f"  符号 {ref} " + "、".join(f"{p}={name}" for p, name in pins)
+                         for ref, pins in sym["pins"].items())
+        else:
+            lines.append("符号脚号待核，可用 --read-symbols 或 --symbols")
+        return "\n".join(lines)
+
+    lines.append(f"运行 {data['run']} · {data['project']} / {data['board']} · PCB {data['pcbUuid']}")
+    if data["buildOk"] is not True:
+        lines.append("构建未通过，按已有产物评审")
+    netlist = data["files"].get("netlist.enet")
+    if data.get("netlistState") == "observed":
+        lines.append(f"原理图回读 {netlist}")
+        lines.append(f"实际悬空 {len(data['openPins'])} 脚（含有意悬空）")
+        for pin in data["openPins"]:
+            label = f"{pin['pin']} {pin['name']}".strip()
+            if pin["priority"]:
+                label += " [优先核对]"
+            if pin.get("intentionalOpen"):
+                label += " [规格声明悬空]"
+            if pin.get("expectedNet"):
+                label += f" [规格要求 {pin['expectedNet']}]"
+            lines.append(f"  {label}")
+        if data["entirelyOpen"]:
+            lines.append("所有脚均悬空的器件 " + "、".join(data["entirelyOpen"]))
+        if data["unknownNoConnect"]:
+            lines.append("noConnect 中未在网表找到的引脚 " + "、".join(data["unknownNoConnect"]))
+        for ref, device in data["pins"].items():
+            if device is None:
+                lines.append(f"  网表没有位号 {ref}")
+                continue
+            lines.append(f"  {ref} {device['lcsc']}")
+            lines.extend(f"    {p['pin']} {p['name']} = {p['net'] or '悬空'}" for p in device["pins"])
+    elif netlist:
+        lines.append(f"原理图回读没有器件引脚 {netlist}")
+    else:
+        lines.append("本次运行缺少原理图回读网表")
+    lines.extend(f"  {name} {path}" for name, path in data["files"].items() if name != "netlist.enet")
+    lines.extend(f"  {path}" for path in data["schematics"])
+    lines.extend(f"  {name} {path}" for name, path in data["steps"].items())
+    if "release" in data:
+        r = data["release"]
+        lines.append(f"制造文件 {r['directory']}（{states[r['state']]}，{r['reason']}）")
+        if r["missing"]:
+            lines.append("  缺少 " + "、".join(r["missing"]))
+        lines.extend(f"  {i['code']} {i['message']}" for i in r.get("errors", []))
+    else:
+        lines.append("制造文件待核")
+    return "\n".join(lines)

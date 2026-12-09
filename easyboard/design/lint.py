@@ -67,6 +67,14 @@ def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
     tree = power_tree(spec)
     for c in tree["checks"]:
         add("warn", "L11", c["message"])
+    for n, props in spec.net_props.items():
+        if "externalLoadMa" not in props:
+            continue
+        load = props["externalLoadMa"]
+        if n not in tree["rails"]:
+            add("error", "L21", f"{n} 的 externalLoadMa 需要写在已接线的电源网络上")
+        elif load > tree["rails"][n]["currentMa"]:
+            add("error", "L21", f"{n} 对外负载 {load:g} mA 超过本路 currentMa；计入板载和外部负载再核算")
     for n, r in tree["rails"].items():
         conns = [x for x in r["loads"] if x.upper().startswith(("J", "H", "P", "CN", "USB"))]
         if conns and not (spec.net_props.get(n) or {}).get("source"):
@@ -117,21 +125,34 @@ MUST_CONNECT = re.compile(r"^(?:[ADP]?(?:GND|VSS|VCC|VDD|VBUS|VIN)(?:[A-Z]{0,2}|
 
 
 def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
-    """符号上有、规格 nets 里没写、也没写进 noConnect 的引脚（画图前用符号几何核对，编辑器的悬空引脚警告与此一致）。
-    L15 error：两端器件（电阻、电容、LED 等）的引脚，或名为 GND / VSS / VCC / VDD / VBUS / VIN / CC1 / CC2 的引脚，必须接；
-    L16 warn：其余未接引脚逐个列出，确认是有意不接的写进 noConnect。geom：位号 → symbol_geometry 结果。"""
-    used = {e for ends in spec.nets.values() for e in ends} | spec.no_connect
-    bad, rest = [], []
+    """画图前用符号核对必接引脚、普通悬空及 noConnect 中的实际脚号。"""
+    used = {e for ends in spec.nets.values() for e in ends}
+    bad, rest, unknown_nc, unknown_wired = [], [], [], []
+    by_ref = spec.pins_by_ref()
     for p in spec.parts:
         sym = [q for q in (geom.get(p.ref) or {}).get("pins") or []]
+        pin_numbers = {str(q["pinNumber"]) for q in sym}
+        if pin_numbers:
+            unknown_nc.extend(sorted(e for e in spec.no_connect
+                                     if e.startswith(f"{p.ref}.") and e.split(".", 1)[1] not in pin_numbers))
+            unknown_wired.extend(f"{p.ref}.{n}" for n in sorted(by_ref[p.ref].keys() - pin_numbers))
         for q in sym:
             pin = f"{p.ref}.{q['pinNumber']}"
             if pin in used:
                 continue
             name = str(q.get("pinName") or "")
             label = f"{pin}（{name}）" if name and name != str(q["pinNumber"]) else pin
-            (bad if len(sym) == 2 or MUST_CONNECT.match(name) else rest).append(label)
+            if len(sym) == 2 or MUST_CONNECT.fullmatch(name):
+                bad.append(label)
+            elif pin not in spec.no_connect:
+                rest.append(label)
     out = []
+    if unknown_nc:
+        out.append({"level": "error", "code": "L19", "pins": unknown_nc,
+                    "message": f"noConnect 写了符号中不存在的脚号：{'、'.join(unknown_nc)}；请按实际型号和封装核对"})
+    if unknown_wired:
+        out.append({"level": "error", "code": "L20", "pins": unknown_wired,
+                    "message": f"nets 写了符号中不存在的脚号：{'、'.join(unknown_wired)}；请按实际型号和封装核对"})
     if bad:
         out.append({"level": "error", "code": "L15", "pins": bad,
                     "message": f"必须接的引脚没有写进 nets：{'、'.join(bad)}（两端器件的引脚、电源 / 地 / CC 引脚）"})

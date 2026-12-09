@@ -19,16 +19,17 @@
 | `project.name` | 工程名，仅字母、数字、中划线；也是工程目录名 |
 | `project.board` | 板子名（在已有工程中新建板子或原位修改时用） |
 | `board.layers` | 铜层数，整数 2、4、6 或 8，省略为 2。四层的 L2/L3、六层的 L2/L5、八层的 L2/L4/L5/L7 给同一个主地网络做整板参考面。有多个地网络时，将板级参考地命名为 GND。其他层走信号和电源，用通孔换层。六层、八层内层铜薄，电流大的网络由程序限定走外层（要写 `currentMa`）。层数只能在新建板子时定，已有板子改层数要新建一块。详见 layout-rules.md「多层板」。 |
-| `board.stackup` | 生产采用的板厂叠层名（`easyboard fab 4|6` 列出可选）。USB 2.0 高速差分填写四层 `JLC04161H-7628` 或六层 `JLC06161H-3313`。八层没有收录嘉立创公开叠层，不写此项，也暂不支持差分对。 |
+| `board.stackup` | 生产采用的板厂叠层名（`easyboard fab 4|6` 列出可选）。USB 2.0 高速差分填写四层 `JLC04161H-7628` 或六层 `JLC06161H-3313`。八层生产截面尚未收录，先与板厂确认。当前八层只填写 `board.layers`，其受控差分待支持。 |
 | `pcb.routing.differentialPairs` | USB 2.0 90 Ω 外层差分对，每项填唯一 `name`、规格里的 `positive`/ `negative` 网络名，可填 `maxSkewMm`（默认 1.0）。每个网络恰有两个端点，两组焊盘要对向、同序。默认优先同层。需要强制换层时用 `startLayer`/`endLayer` 指明 `top` 或 `bottom`，顺序对应 `nets` 中的两个端点。 |
 | `board.auto` / `marginMm` | 板框按器件占用自动确定，四周留边（默认 1.5 mm）；或给 `widthMm` / `heightMm` 固定尺寸 |
 | `blocks` | 功能块（中文名写用途），滤波电容与它的芯片同块；原理图按块分区 |
 | `parts[].ref` / `lcsc` | 位号（唯一）/ 立创 C 编号（先用 `easyboard parts` 核对） |
 | `pinNames` | 芯片引脚名，**按数据手册写**；程序与编辑器符号逐脚核对 |
 | `nets` | 网络名 → `位号.引脚号`；一个引脚只属于一个网络；未列出的引脚悬空。引脚号用 `easyboard pins` 查 |
-| `noConnect` | 有意不接的引脚 `位号.引脚号`（如只取电的 USB 座的 D+ / D− / SBU、不用的 GPIO、开漏状态脚）。`floating_pins` 步骤按符号逐脚核对：两端器件的引脚、名为 GND / VSS / VCC / VDD / VBUS / VIN / CC1 / CC2 的引脚未接即停止（L15，不能写进 noConnect 了事，要补连接）；其余未接又没写进 noConnect 的列为 L16 提示。parts 里的器件一个引脚都没接时 lint 报 L14 |
+| `noConnect` | 有意不接的引脚 `位号.引脚号`（如只取电的 USB 座的 D+ / D− / SBU、不用的 GPIO、开漏状态脚）。`floating_pins` 步骤按符号逐脚核对：两端器件的引脚、名为 GND / VSS / VCC / VDD / VBUS / VIN / CC1 / CC2 的引脚未接即停止（L15，不能写进 noConnect 了事，要补连接）；其余未接又没写进 noConnect 的列为 L16 提示。noConnect 引用了符号中不存在的脚号时报告 L19，按实际型号和封装改正。parts 里的器件一个引脚都没接时 lint 报 L14 |
 | `netProps.<网>.kind` | power / ground / signal；缺省按名字判断（5V、3V3、VCC…为电源，GND、VSS…为地） |
 | `netProps.<网>.currentMa` | 设计（最大）电流，决定线宽；电源网络必写 |
+| `netProps.<网>.externalLoadMa` | 电源网在直流仿真工况中承担的外部负载。对外承诺 50 mA 时写 50。板载器件仍单独建模，`currentMa` 按内外总负载核算。 |
 | `netProps.<网>.typicalMa` | 持续电流，用于稳压器功耗与散热判断；不写时按 `currentMa`（偏保守） |
 | `netProps.<网>.voltageV` | 电压；名字里读不出时写（如 `VCC_MCU`） |
 | `netProps.<网>.source` | 这路电源的来源器件（多个连接器都接这路电源时指定，如 `J1`） |
@@ -45,7 +46,7 @@
 ## 从功能推导网络
 
 先沿用户要求的工作状态想一遍电路。对每个功能块，从供电入口或信号来源走到负载或输出，带上使能、默认状态和回流。
-把手册中对应型号与封装的引脚表、应用图和接口定义转换为简短的预期连接描述，然后写入 `nets`。
+把手册中对应型号与封装的引脚表、应用图和接口定义转换为简短的预期连接描述，然后按实际符号脚号写入 `nets`。画图前用 `easyboard review --spec spec.json --read-symbols` 检查 `nets` 和 `noConnect` 中的脚号，修正报告的 L19、L20。
 复核时以原始依据为起点，逐项在 `nets` 内找到完整电气路径。这样可以查到整条网络漏写的情况。
 
 例如「读一个外接 I²C 传感器」需要对照器件与接口资料，确认主控与连接器各自的 SCL、SDA 脚号、

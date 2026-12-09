@@ -184,9 +184,16 @@ class DesignSpec:
                 problems.append(f"pcb.placement 引用了不存在的位号 {r}")
         if problems:
             raise SpecError(problems)
+        net_props = {str(k): dict(v) for k, v in (d.get("netProps") or {}).items()}
+        for net, props in net_props.items():
+            if "externalLoadMa" in props:
+                load = props["externalLoadMa"]
+                if type(load) not in (int, float) or not math.isfinite(load) or load < 0:
+                    problems.append(f"netProps.{net}.externalLoadMa 需要有限的非负电流（mA）")
+        if problems:
+            raise SpecError(problems)
         spec = cls(name, str(proj.get("description", "")), board_mm, parts, nets, pin_names, blocks, layout, placement,
-                   board_auto, board_margin, str(proj.get("board", "")), routing,
-                   {str(k): dict(v) for k, v in (d.get("netProps") or {}).items()},
+                   board_auto, board_margin, str(proj.get("board", "")), routing, net_props,
                    dict((d.get("pcb") or {}).get("power") or {}), copper_layers=copper_layers,
                    stackup_name=stackup_name, differential_pairs=pairs, no_connect=no_connect,
                    fingerprint=spec_fingerprint(d))

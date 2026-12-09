@@ -8,6 +8,7 @@
 | 选拓扑；占空比、电感纹波、损耗、效率；死区；栅极电阻；反激气隙与饱和 | [power-conversion.md](power-conversion.md)（PWR） | `calc buck`、`calc deadtime` |
 | 选 MOSFET / 铝电解 / 陶瓷电容 / 电感 / NTC / 采样方案；电阻功耗；降额 | [components.md](components.md)（CMP） | `calc derate`、`calc ecap-life`；规格 + 立创参数的自动核对：`lint --parts`、`build` 的 derating 步骤 |
 | 功率回路、栅极驱动回路、电流采样走线、示波器测量 | [layout-and-measurement.md](layout-and-measurement.md)（LAY） | — |
+| 2/4/6/8 层选型、生产叠层、回流与信号换层、内层载流、空层和 TDR | [multilayer.md](multilayer.md)（ML） | `fab`、`plan`、`review`、`release` |
 | 传导 EMI、X / Y 电容、电气间隙与爬电距离、绝缘、浪涌 | [emc-safety.md](emc-safety.md)（EMC、SAF） | — |
 | 样机到量产要做哪些验证、每项怎么判 | [validation.md](validation.md)（VAL） | — |
 | MCU / 物联网板：去耦取值、复位与启动脚、晶振、GPIO、I²C、UART / RS-485、USB 设备、ADC、ESD、无线模块、低功耗、下载调试、首次上电 | [iot-board.md](iot-board.md)（IOT） | `calc i2c-pullup`、`calc adc-source` |
@@ -28,7 +29,7 @@
 | 标注 | 含义 | 怎么用 |
 | --- | --- | --- |
 | 【公式】 | 由物理或定义推导，条件写明 | 可直接计算，核对适用条件 |
-| 【手册】【标准】 | 来自器件手册、厂家资料或标准。文件末尾「来源」列出据以核对的链接（只看到检索摘要，未通读原文）；没有链接的是通行说法，未逐条核对原文 | 以具体器件的手册、标准当前版本为准；写进交付物前对照原文 |
+| 【手册】【标准】 | 来自器件手册、厂家资料或标准。条目或文件末尾列出依据，部分资料仅核对检索摘要，按各文件注明的查证情况使用 | 以具体器件的手册、标准当前版本为准；写进交付物前对照原文 |
 | 【经验】 | 行业常用的经验值或做法，各家规范不同 | 告诉用户这是经验值；公司降额规范与之冲突时以规范为准 |
 | 【未核实】 | 没有找到可打开的原文 | 只作线索，不当结论写进交付物 |
 

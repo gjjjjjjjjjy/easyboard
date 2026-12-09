@@ -106,6 +106,14 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
     except EdaError as e:
         put(False, f"客户端：{e}。安装嘉立创 EDA 专业版（4.1.70 以上），或用环境变量 EASYBOARD_CLI 指定可执行文件")
         return lines, False
+    # 2 环境
+    problems = preflight()
+    if problems:
+        for p in problems:
+            put(False, f"环境：{p}")
+        return lines, False
+    put(True, "环境：客户端权限预检通过")
+
     cli = EdaCli(exe)
     try:
         ver = cli.version()
@@ -113,14 +121,6 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
         ver = f"读取失败：{e}"
     vt = _version_tuple(ver)
     put(bool(vt) and vt >= MIN_VERSION, f"客户端 {exe}，版本 {ver}" + ("" if vt and vt >= MIN_VERSION else "（需要 4.1.70 以上，请升级）"))
-
-    # 2 环境
-    problems = preflight()
-    if problems:
-        for p in problems:
-            put(False, f"环境：{p}")
-        return lines, False
-    put(True, "环境：不在沙箱中，客户端数据目录可写")
 
     # 3 进程与连接
     running = _running(exe)

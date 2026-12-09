@@ -68,6 +68,16 @@ class NetlistTest(unittest.TestCase):
         self.assertTrue(verify_netlist(nl, spec, named=set(spec.nets) - {"LED_K"})["ok"])
         r = verify_netlist(nl, spec)
         self.assertEqual([m["net"] for m in r["mismatch"]], ["LED_K"])
+        self.assertEqual(r["connections"] - r["matched"], len(spec.nets["LED_K"]))
+
+    def test_detects_an_unwired_extra_component(self):
+        nl = copy.deepcopy(NETLIST)
+        nl["components"]["extra"] = {"props": {"Designator": "R99", "Supplier Part": "C25744"},
+                                     "pins": {"1": "", "2": ""}}
+        r = verify_netlist(nl, DesignSpec.from_dict(SPEC))
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["unexpected"], [])
+        self.assertEqual(r["unexpectedParts"], [{"ref": "R99", "got": "C25744"}])
 
     def test_detects_wrong_part(self):
         d = copy.deepcopy(SPEC)

@@ -49,6 +49,32 @@ class ModelTest(unittest.TestCase):
         self.assertTrue(any("U1 没有供电电流参数，按 3V3 的设计电流分摊 100 mA" in a for a in m["assumptions"]))
 
     @unittest.skipUnless(find_ngspice(), "未安装 ngspice")
+    def test_stated_external_load_is_included_without_an_unmodeled_chip(self):
+        spec, parts = load("stm32-ldo")
+        spec.parts = [p for p in spec.parts if p.ref != "U1"]
+        spec.nets = {net: [pin for pin in ends if not pin.startswith("U1.")] for net, ends in spec.nets.items()}
+        spec.nets["GND"].extend(spec.nets.pop("LED"))
+        spec.net_props["3V3"].update(externalLoadMa=50, currentMa=50)
+        with tempfile.TemporaryDirectory() as d:
+            res = simulate(spec, parts, Path(d))
+            model = (Path(d) / "sim.cir").read_text(encoding="utf-8")
+        self.assertIn("Iexternal_3v3 3v3 0 DC 0.05", model)
+        self.assertTrue(any("3V3 外部负载 50 mA" in a for a in res["assumptions"]))
+        current = next(c for c in res["checks"] if c["item"] == "U2 输出电流")
+        self.assertGreaterEqual(float(current["message"].split()[0]), 50)
+        budget = next(c for c in res["checks"] if c["item"] == "3V3 满载电流预算")
+        self.assertFalse(budget["ok"])
+        self.assertIn("含外部 50 mA", budget["message"])
+
+    def test_external_load_does_not_count_twice_in_unknown_chip_budget(self):
+        spec, parts = load("stm32-ldo")
+        spec.net_props["3V3"]["externalLoadMa"] = 50
+        model = build_model(spec, parts)["netlist"]
+        self.assertIn("Iexternal_3v3 3v3 0 DC 0.05", model)
+        self.assertIn("IU1_3v3 3v3 0 DC 0.25", model)
+        self.assertNotIn("Irest_3v3", model)
+
+    @unittest.skipUnless(find_ngspice(), "未安装 ngspice")
     def test_examples_pass(self):
         for name in EXAMPLES:
             spec, parts = load(name)

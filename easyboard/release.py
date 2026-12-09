@@ -77,9 +77,11 @@ def gerber_layers(zip_bytes: bytes) -> list[dict]:
 
 def gerber_stats(text: str) -> dict:
     """图层内容统计：绘制 / 闪烁 / 区域填充操作数，格式头与结束标记。"""
-    ops = len(re.findall(r"D0[13]\*", text)) + text.count("G36*")
+    commands = re.sub(r"G04[^*]*\*", "", text)
+    draw_ops = len(re.findall(r"D01\*", commands))
+    ops = draw_ops + len(re.findall(r"D03\*", commands)) + commands.count("G36*")
     fs = re.search(r"%FSLAX(\d)(\d)Y(\d)(\d)\*%", text)
-    return {"ops": ops, "hasFS": "%FS" in text, "hasMO": "%MO" in text, "hasM02": text.rstrip().endswith("M02*") or "M02*" in text[-40:],
+    return {"ops": ops, "drawOps": draw_ops, "hasFS": "%FS" in text, "hasMO": "%MO" in text, "hasM02": text.rstrip().endswith("M02*") or "M02*" in text[-40:],
             "decimals": int(fs.group(2)) if fs else None, "inch": "%MOIN*%" in text, "trailingZero": bool(re.search(r"%FSTA", text))}
 
 
@@ -213,20 +215,29 @@ def _check_gerber(layers: list[dict], expect: dict, items: list[dict]) -> dict:
         items.append(err("error", "R01", f"Gerber 包含额外内层铜文件：{', '.join(unexpected)}"))
     info["copperLayers"] = [e for e in ("GTL", *inner, "GBL") if e in by_ext]
     ground_inner = expect["groundPlaneFiles"]
+    unused_inner = set()
     for e in (*REQUIRED, *inner):
         for ly in by_ext.get(e, []):
             st = gerber_stats(ly["text"])
             if not (st["hasFS"] and st["hasMO"] and st["hasM02"]):
                 items.append(err("error", "R02", f"{ly['name']} 格式不完整（缺 {'%FS ' if not st['hasFS'] else ''}{'%MO ' if not st['hasMO'] else ''}{'M02' if not st['hasM02'] else ''}），文件可能被截断"))
-            if st["ops"]:
-                continue
             if e in inner:
-                if e in ground_inner:
-                    items.append(err("error", "R01", f"{ly['name']} 的内层参考地没有铜皮"))
+                # EasyEDA 将走线及铜区轮廓写为 D01，通孔与过孔铜环是 D03 闪烁。
+                if not st["drawOps"]:
+                    if e in ground_inner:
+                        items.append(err("error", "R01", f"{ly['name']} 的内层参考地没有铜皮图形"))
+                    else:
+                        unused_inner.add(e)
+                continue
+            if st["ops"]:
                 continue
             need = {"GTL": True, "GBL": True, "GKO": True, "GTS": expect["topSmd"], "GBS": expect["bottomParts"], "GTO": expect["parts"] > 0}[e]
             items.append(err("error" if need else "info", "R01", f"{ly['name']}（{ly['role']}）没有任何内容"
                              + ("" if need else "；该面没有器件，属正常")))
+    if unused_inner:
+        info["innerLayersWithoutTracesOrPours"] = [e for e in inner if e in unused_inner]
+        layers = "、".join(info["innerLayersWithoutTracesOrPours"])
+        items.append(err("info", "R01", f"内层 {layers} 未走线、未铺铜。按所选板厂工艺核对成品板厚和铜覆盖要求"))
     drills = by_ext.get("DRL", [])
     holes = 0
     for ly in drills:
@@ -535,6 +546,9 @@ def summarize(res: dict) -> str:
         n, total = len(s["gerber"]["files"]), s["gerber"].get("zipEntries")
         parts.append(f"Gerber 图层与钻孔 {n} 个文件" + (f"（压缩包共 {total} 项）" if total and total > n else "")
                      + (f"，板框 {o['width']:.1f}×{o['height']:.1f} mm" if o else ""))
+        if s["gerber"].get("innerLayersWithoutTracesOrPours"):
+            layers = "、".join(s["gerber"]["innerLayersWithoutTracesOrPours"])
+            parts.append(f"内层 {layers} 未走线、未铺铜")
     if "bom" in s:
         parts.append(f"BOM {s['bom']['rows']} 行 / {s['bom']['parts']} 个器件")
     if "cpl" in s:
