@@ -5,22 +5,64 @@
   plan_pages：排布规划的图页 [{name, parts: [{ref, x, y, rotation, ...}]}]
 规则
   1 图页对应：同名的已有图页直接对应；其余规划图页依次复用「没有规格外器件」的已有图页（改名），仍不够就新建。
-    允许沿用首个页名且实际只有一张规划图页时，沿用已有的首个页名。不改名、不删除含有规格外器件（用户自己画的内容）的图页。
+    允许沿用首个页名且实际只有一张规划图页时，沿用已有的首个页名。含有未确认归属的规格外器件的图页保留。
   2 器件：在规划图页上、器件引用完好的就地移动（保留对象与唯一 ID，PCB 关联不变）；
     在别的图页上的删除后在规划图页重新放置（repaged，PCB 中按新器件导入）；引用丢失的删除后重放（readded）；
     读回的立创编号与规格不同（规格里换了料）的删除后按新料号重放（replaced）；读不出编号的不当作换料；
     同一位号出现多次时只保留规划图页上的第一个；规格里有、哪页都没有的新增（added）。
+    按同一块板的运行记录确认由程序创建的器件，撤出规格后按原图元 ID 删除（removed）。
   3 清理：对应到规划的图页删除旧的导线、电源 / 地符号、分区框与文字后重画；没有对应的已有图页，
     移走规格器件后若已没有其他器件，同样清掉生成的绘图元素（emptied，图页本身保留）；还有规格外器件的只移走规格器件，其余不动并报告。
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
 
-def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool, want_lcsc: dict | None = None) -> dict:
-    """want_lcsc：规格里每个位号的立创编号 {ref: lcsc}；给了才检查换料。"""
+
+def created_schematic_parts(run_root: Path, ids: dict) -> set[tuple[str, str]]:
+    """按同一板的运行记录读取程序放置过的 (位号, 图元 ID)。就地移动不改变归属。"""
+    keys = ("projectUuid", "schematicUuid", "pcbUuid")
+    target = tuple(ids[k] for k in keys)
+    created = set()
+    for path in run_root.glob("*/report.json"):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        recorded = report.get("ids", {})
+        if tuple(recorded.get(k) for k in keys) != target:
+            continue
+        for number, step in enumerate(report["steps"], start=1):
+            name = step["name"]
+            if name not in ("place_parts", "sch_refresh"):
+                continue
+            step_path = path.parent / "steps" / f"{number:02d}_{name}.json"
+            try:
+                output = json.loads(step_path.read_text(encoding="utf-8")).get("output")
+            except (OSError, ValueError):
+                continue
+            if not isinstance(output, dict):
+                continue
+            for part in output.get("placed", []):
+                if not part.get("primitiveId") or "error" in part:
+                    continue
+                if name == "place_parts" or part.get("action") in ("added", "repaged", "readded", "replaced"):
+                    ref = part["designator"] if "designator" in part else part["ref"]
+                    if ref:
+                        created.add((ref, part["primitiveId"]))
+    return created
+
+
+def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool, want_lcsc: dict | None = None,
+                      created_parts: set[tuple[str, str]] | None = None) -> dict:
+    """want_lcsc 为规格料号，created_parts 为同一块板中由程序放置的器件。"""
     want_lcsc = want_lcsc or {}
     spec_refs = {p["ref"] for pg in plan_pages for p in pg["parts"]}
-    other = {pg["uuid"]: [p["ref"] for p in pg["parts"] if p["ref"] not in spec_refs] for pg in scan}
+    removed = {(p["ref"], p["id"]) for pg in scan for p in pg["parts"]
+               if p["ref"] not in spec_refs and created_parts is not None and (p["ref"], p["id"]) in created_parts}
+    other = {pg["uuid"]: [p["ref"] for p in pg["parts"] if p["ref"] not in spec_refs and (p["ref"], p["id"]) not in removed]
+             for pg in scan}
     pages: list[dict] = []          # 规划图页 → 已有图页
     used: set[str] = set()
     if single and len(plan_pages) == 1:
@@ -65,6 +107,8 @@ def plan_page_actions(scan: list[dict], plan_pages: list[dict], single: bool, wa
         for p in pg["parts"]:
             ref = p["ref"]
             if ref not in spec_refs:
+                if (ref, p["id"]) in removed:
+                    act["delete"].append({"ref": ref, "id": p["id"], "reason": "removed"})
                 continue
             if p.get("broken"):
                 act["delete"].append({"ref": ref, "id": p["id"], "reason": "broken"})
@@ -110,6 +154,9 @@ def summarize(actions: dict) -> str:
         by[a["action"]] = by.get(a["action"], 0) + 1
     out = f"图页 {len(pages)}（" + ("；".join(parts) or "沿用") + f"）；就地移动 {moved}"
     out += "".join(f"，{ {'added': '新增', 'repaged': '换页', 'readded': '重放', 'replaced': '换料'}[k]} {v}" for k, v in sorted(by.items()))
+    removed = [q["ref"] for act in actions["perPage"].values() for q in act["delete"] if q["reason"] == "removed"]
+    if removed:
+        out += f"；移除旧版器件 {sorted(removed)}"
     empt = [p["name"] for p in actions["leftover"] if p["emptied"]]
     keep = [p["name"] for p in actions["leftover"] if not p["emptied"]]
     if empt:

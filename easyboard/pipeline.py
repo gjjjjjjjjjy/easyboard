@@ -18,7 +18,7 @@ from .design.ascii_view import schematic_ascii
 from .design.lint import lint, summarize as lint_summary
 from .design.differential import check_board, plan_return_vias
 from .design.sch_draw import plan_drawing
-from .design.sch_pages import plan_page_actions, summarize as summarize_pages
+from .design.sch_pages import created_schematic_parts, plan_page_actions, summarize as summarize_pages
 from .design.sch_layout import STUB as SCH_STUB
 from .design.spec import DesignSpec
 from .design.stackup import COPPER_LAYERS
@@ -144,16 +144,19 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
 
 
 def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mode: str = "rules", route: bool = True,
-            route_style: str = "chamfer45", signal_width: float | None = None, stitch: bool = True) -> None:
-    """PCB：导入并读焊盘 → 规则排布 → 写入坐标与板框 → 规则检查 → 分区铺铜、地过孔与布线。build 与原位修改（重新排布）共用。"""
+            route_style: str = "chamfer45", signal_width: float | None = None, stitch: bool = True, *,
+            import_schematic: bool = True) -> None:
+    """PCB：读焊盘 → 规则排布 → 写入坐标与板框 → 规则检查 → 分区铺铜、地过孔与布线。"""
     fixed_mil = [round(spec.board_mm[0] * MM_TO_MIL), round(spec.board_mm[1] * MM_TO_MIL)]
-    pcb_in = {"pcbUuid": ids["pcbUuid"], "schematicUuid": ids["schematicUuid"]}
+    pcb_in = {"pcbUuid": ids["pcbUuid"]}
+    if import_schematic:
+        pcb_in["schematicUuid"] = ids["schematicUuid"]
     with log.step("pcb_prepare", pcb_in) as s:
         prep = sess.invoke("pcb_prepare", pcb_in, 300000)
         s["output"] = prep
         mismatch = pin_pad_mismatch(spec, prep["footprints"])
         s["ok"] = bool(prep["footprints"]) and prep["rotation"] in ("ccw", "cw") and not mismatch
-        s["summary"] = (f"导入 {len(prep['footprints'])} 个器件并读取焊盘；编辑器旋转方向 {prep['rotation']}"
+        s["summary"] = (f"读取 {len(prep['footprints'])} 个器件焊盘；编辑器旋转方向 {prep['rotation']}"
                         + (("；符号引脚号与封装焊盘号对不上（这个料号的符号与封装没对应好，排布无法按引脚找焊盘）："
                             + "；".join(mismatch) + "。换同类料号（easyboard common / parts --search），或核对规格里的引脚号") if mismatch else ""))
 
@@ -220,8 +223,9 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
                     "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"],
                     "tracks": [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]],
                     "signalVias": rp["direct"].get("vias", []), "teardrops": rp.get("teardrops", [])}
+        route_in["timeoutMs"] = 900000
         with log.step("pcb_route", route_in) as s:
-            r = sess.invoke("pcb_route", route_in, 420000)
+            r = sess.invoke("pcb_route", route_in, 960000)
             report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
             s["output"] = {**r, "drcSummary": report["pcbDrc"]}
             cats = report["pcbDrc"].get("byCategory") or {}
@@ -753,6 +757,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                 s["ok"] = v["ok"]
                 s["summary"] = (f"连接 {v['matched']}/{v['connections']} 一致（按连通关系；核对网络名 {len(named)} 个），"
                                 f"多连 {len(v['unexpected'])}，料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}"
+                                + (f"，重复位号 {v['duplicateParts']}" if v["duplicateParts"] else "")
                                 + (f"；问题 {v['mismatch']}" if v["mismatch"] else ""))
             report["netlist"] = v
             run_datasheet(log, report, spec, parts, geom)
@@ -883,7 +888,11 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                         {"ref": q.ref, "x": pos[q.ref][0], "y": pos[q.ref][1], "rotation": q.rotation} for q in spec.parts]}]}
                 else:
                     plan = plan_drawing(spec, geom, spec.layout, spec.blocks or None)
-                actions = plan_page_actions(scan, plan["pages"], single=spec.layout != "pages", want_lcsc={q.ref: q.lcsc for q in spec.parts})
+                wanted = {q.ref: q.lcsc for q in spec.parts}
+                created = created_schematic_parts(run_root, ids)
+                retired = sorted({ref for ref, _ in created if ref not in wanted})
+                actions = plan_page_actions(scan, plan["pages"], single=spec.layout != "pages",
+                                            want_lcsc=wanted, created_parts=created)
                 s["output"] = {"plan": plan, "actions": actions}
                 log.save("schematic_plan.json", plan)
                 log.save("schematic_preview.md", "\n".join(schematic_ascii(q, geom, spec.pins_by_ref()) for q in plan["pages"]))
@@ -894,11 +903,15 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
             lib = {q.ref: parts[q.lcsc] for q in spec.parts}
             refresh_in = {"projectId": ids["projectUuid"], "schematicUuid": ids["schematicUuid"], "schematicName": ids["schematicName"],
                           "pages": actions["pages"], "perPage": actions["perPage"],
-                          "add": [{**q, "libraryUuid": lib[q["ref"]]["libraryUuid"], "name": lib[q["ref"]]["name"]} for q in actions["add"]]}
+                          "add": [{**q, "libraryUuid": lib[q["ref"]]["libraryUuid"], "name": lib[q["ref"]]["name"],
+                                   "lcsc": wanted[q["ref"]]} for q in actions["add"]]}
             with log.step("sch_refresh", refresh_in) as s:
-                r = sess.invoke("sch_refresh", refresh_in, 300000)
-                bad = ([q for q in r["placed"] if "error" in q] + [{"ref": d, "error": "器件引用丢失"} for d in r.get("lostDevice", [])]
-                       + [q for q in r["pageLog"] if not q.get("ok")])
+                timeout = 300000 + 1500 * len(refresh_in["add"])  # 源数据逐次落盘
+                r = sess.invoke("sch_refresh", refresh_in, timeout)
+                bad = ([q for q in r["placed"] if "error" in q] + [{"ref": d, "error": "器件引用丢失"} for d in r["lostDevice"]]
+                       + [q for q in r["pageLog"] if not q.get("ok")] + r["writeErrors"])
+                if not r["persisted"]["ok"]:
+                    bad.append({"error": "原理图未完成落盘", "detail": r["persisted"]})
                 kept_name = [f"{q['name']}→{q['actual']}" for q in r["pageLog"] if q.get("ok") and not q.get("renamed")]
                 s["output"], s["ok"] = r, not bad
                 cnt = {k: sum(1 for q in r["placed"] if q.get("action") == k) for k in ("moved", "added", "repaged", "readded", "replaced")}
@@ -956,22 +969,32 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 v = verify_netlist(netlist, spec, named)
                 s["output"], s["ok"] = v, v["ok"]
                 s["summary"] = (f"连接 {v['matched']}/{v['connections']} 一致，多连 {len(v['unexpected'])}，"
-                                f"料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}")
+                                f"料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}"
+                                + (f"，重复位号 {v['duplicateParts']}" if v["duplicateParts"] else ""))
             run_datasheet(log, report, spec, parts, geom)
             run_derating(log, report, spec, parts)
             run_sim(log, report, spec, parts)
-            if relayout:  # 重新排布：保留器件对象，清掉程序生成的走线 / 过孔 / 覆铜 / 板框，再按规则重新排布、铺铜、布线
+            with log.step("pcb_import", {"retiredRefs": retired}) as s:
+                r = sess.invoke("pcb_import", {"pcbUuid": ids["pcbUuid"], "schematicUuid": ids["schematicUuid"]}, 180000)
+                actual = {}
+                for part in r["components"]:
+                    actual.setdefault(part["ref"], []).append(part["lcsc"])
+                mismatched = [{"ref": ref, "want": lcsc, "got": actual.get(ref, [])}
+                              for ref, lcsc in wanted.items() if actual.get(ref) != [lcsc]]
+                residual = [part for part in r["components"] if part["ref"] in retired]
+                s["output"] = {**r, "mismatched": mismatched, "residual": residual}
+                s["ok"] = r["imported"] and not mismatched and not residual
+                s["summary"] = (f"导入原理图变更 {r['imported']}，规格器件 {len(wanted) - len(mismatched)}/{len(wanted)}"
+                                + (f"；器件不符 {mismatched}" if mismatched else "")
+                                + (f"；仍有旧器件 {residual}" if residual else ""))
+            if relayout:  # 同步并核对器件后，清掉程序生成的走线 / 过孔 / 覆铜 / 板框，再重排布线
                 with log.step("pcb_clear") as s:
                     r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"])}, 180000)   # 连同去孤岛的禁止覆铜区
                     remember_no_pour(ids["pcbUuid"], [])
                     s["output"], s["summary"] = r, f"删除 {r['removed']}，保留器件 {r['components']} 个"
-                run_pcb(sess, log, report, spec, ids, "rules", True, route_style or "chamfer45", signal_width)
+                run_pcb(sess, log, report, spec, ids, "rules", True, route_style or "chamfer45", signal_width, import_schematic=False)
                 report["ok"] = True
                 return report
-            with log.step("pcb_import") as s:  # 原理图改过后同步到 PCB，否则 DRC 报网表不一致
-                r = sess.invoke("pcb_import", {"pcbUuid": ids["pcbUuid"], "schematicUuid": ids["schematicUuid"]}, 180000)
-                s["output"], s["ok"] = r, bool(r.get("imported"))
-                s["summary"] = f"原理图变更已导入 PCB（{r.get('imported')}），器件位置保留"
             if new_in_pcb:   # 新增 / 换页 / 重放的器件在 PCB 中是新器件，没有排布位置；不加 --relayout 时到此为止，给出明确的处理办法
                 with log.step("pcb_new_parts", {"refs": new_in_pcb}) as s:
                     s["ok"] = False
@@ -1022,7 +1045,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                                   "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"], "tracks": tracks,
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],
-                                                  "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil")}, 420000)
+                                                  "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil"),
+                                                  "timeoutMs": 900000}, 960000)
                     report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
                     cats = report["pcbDrc"].get("byCategory") or {}
                     st_ = r.get("stats") or {}

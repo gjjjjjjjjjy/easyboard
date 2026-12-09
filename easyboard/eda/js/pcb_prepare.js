@@ -1,6 +1,6 @@
 // PCB 准备：打开 PCB → 从原理图导入 → 所有器件转到 0°（板框在排布后按实际尺寸画） 并读取焊盘相对器件原点的偏移（mil）。
 // 另外把一个器件转到 90° 再读回，判断编辑器的旋转方向，排布程序不必假设。
-// args: { pcbUuid, schematicUuid }
+// args: { pcbUuid, schematicUuid? }（已完成 pcb_import 的原位修改只读焊盘）
 // 焊盘尺寸：矩形 / 椭圆等为 [形状, 宽, 高]；多边形焊盘为 [形状, 点列]（板坐标，已含旋转），取外接框且旋转记 0
 const padWH = (s, rot) => {
   if (Array.isArray(s) && Array.isArray(s[1])) {
@@ -18,7 +18,11 @@ if (tab) { try { await eda.dmt_EditorControl.activateDocument(tab); } catch (e) 
 const ready = await eda.dmt_EditorControl.waitForDocumentReady(tab ?? a.pcbUuid, 60000);
 if (!ready) throw new Error(`PCB ${a.pcbUuid} 未加载完成，停止导入原理图。常见原因：该 PCB 正在另一个编辑器窗口中打开；请在其他窗口关闭该 PCB 标签页后重试`);
 log.push(['ready', ready]);
-log.push(['importChanges', await eda.pcb_Document.importChanges(a.schematicUuid, true)]);
+if (a.schematicUuid) {
+  const imported = await eda.pcb_Document.importChanges(a.schematicUuid, true);
+  if (!imported) throw new Error('原理图变更未导入 PCB');
+  log.push(['importChanges', imported]);
+}
 
 const readPads = async (id, ref) => {
   const pads = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(id);

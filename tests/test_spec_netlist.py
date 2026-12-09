@@ -79,6 +79,15 @@ class NetlistTest(unittest.TestCase):
         self.assertEqual(r["unexpected"], [])
         self.assertEqual(r["unexpectedParts"], [{"ref": "R99", "got": "C25744"}])
 
+    def test_detects_old_and_new_instances_of_same_designator(self):
+        nl = copy.deepcopy(NETLIST)
+        old = {"props": {"Designator": "R1", "Supplier Part": "C25804"}, "pins": {"1": "", "2": ""}}
+        nl["components"] = {"old": old, **nl["components"]}
+        r = verify_netlist(nl, DesignSpec.from_dict(SPEC))
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["wrongPart"], [])
+        self.assertEqual(r["duplicateParts"], [{"ref": "R1", "count": 2}])
+
     def test_detects_wrong_part(self):
         d = copy.deepcopy(SPEC)
         d["parts"][6]["lcsc"] = "C25804"

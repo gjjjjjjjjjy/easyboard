@@ -8,4 +8,7 @@ if (!(await eda.dmt_EditorControl.waitForDocumentReady(tab || a.pcbUuid, 20000))
     '）。常见原因：该 PCB 正在另一个编辑器窗口中打开；请在其他窗口关闭该 PCB 标签页后重试');
 }
 const imported = await eda.pcb_Document.importChanges(a.schematicUuid, true);
-return { imported };
+const components = (await eda.pcb_PrimitiveComponent.getAll()).map((c) => ({
+  ref: c.getState_Designator(), id: c.getState_PrimitiveId(), lcsc: c.getState_SupplierId() ?? null,
+}));
+return { imported, components };

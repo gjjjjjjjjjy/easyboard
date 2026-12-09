@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from collections import Counter
+
 from ..design.spec import DesignSpec
 
 
@@ -26,6 +28,9 @@ def netlist_pins(netlist: dict) -> tuple[dict[str, dict[str, str]], dict[str, st
 
 
 def verify_netlist(netlist: dict, spec: DesignSpec, named: set[str] | None = None) -> dict:
+    counts = Counter((comp.get("props") or {}).get("Designator")
+                     for comp in (netlist.get("components") or {}).values())
+    duplicate_parts = [{"ref": ref, "count": counts[ref]} for ref in sorted(ref for ref in counts if ref and counts[ref] > 1)]
     actual, part_ids = netlist_pins(netlist)
     named = set(spec.nets) if named is None else named
     members: dict[str, set[str]] = {}
@@ -64,9 +69,9 @@ def verify_netlist(netlist: dict, spec: DesignSpec, named: set[str] | None = Non
     total = len(want_pins)
     bad_pins = {e for item in mismatch for e in spec.nets[item["net"]]} | {e["pin"] for e in missing}
     return {
-        "ok": not (mismatch or missing or unexpected or wrong_part or unexpected_parts),
+        "ok": not (mismatch or missing or unexpected or wrong_part or unexpected_parts or duplicate_parts),
         "connections": total, "matched": total - len(bad_pins),
         "mismatch": mismatch, "missing": missing, "unexpected": unexpected, "wrongPart": wrong_part,
-        "unexpectedParts": unexpected_parts,
+        "unexpectedParts": unexpected_parts, "duplicateParts": duplicate_parts,
         "namedNets": sorted(named),
     }

@@ -1,8 +1,11 @@
 """原位修改的多页对应规则（design/sch_pages.py）。"""
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from easyboard.design.sch_layout import pack_zones
-from easyboard.design.sch_pages import plan_page_actions, summarize
+from easyboard.design.sch_pages import created_schematic_parts, plan_page_actions, summarize
 
 
 def part(ref, x=0, y=0):
@@ -92,6 +95,41 @@ class PageActions(unittest.TestCase):
         self.assertIn("换料 1", summarize(a))
         same = plan_page_actions(scan, plan, single=True)          # 不给规格编号：不检查换料
         self.assertEqual(same["add"], [])
+
+    def test_spec_removal_uses_matching_primitive_id(self):
+        scan = [scan_page("P1", "p1", "U1", "C21"), scan_page("手工页", "custom", "C21", "C22")]
+        plan = [{"name": "P1", "parts": [part("U1")]}]
+        known = {("C21", "p1-C21"), ("C22", "different-id")}
+        actions = plan_page_actions(scan, plan, single=True, created_parts=known)
+        self.assertEqual(actions["perPage"]["p1"]["delete"],
+                         [{"ref": "C21", "id": "p1-C21", "reason": "removed"}])
+        self.assertEqual(actions["perPage"]["custom"]["delete"], [])
+        self.assertFalse(actions["perPage"]["custom"]["clear"])
+        self.assertEqual(actions["keptNotInSpec"], ["C21", "C22"])
+
+    def test_creation_records_use_the_board_and_actual_designator(self):
+        ids = {"projectUuid": "project", "schematicUuid": "schematic", "pcbUuid": "pcb"}
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            runs = [
+                ("create", ids, "place_parts", [{"ref": "U1", "primitiveId": "new-u1"}]),
+                ("modify", ids, "sch_refresh", [
+                    {"ref": "C21", "primitiveId": "new-cap", "action": "added"},
+                    {"ref": "C22", "designator": "C23", "primitiveId": "renumbered", "action": "replaced"},
+                    {"ref": "U8", "primitiveId": "manual", "action": "moved"},
+                    {"ref": "C24", "primitiveId": "failed", "action": "added", "error": "write failed"},
+                ]),
+                ("separate-board", {**ids, "pcbUuid": "other-pcb"}, "place_parts",
+                 [{"ref": "C21", "primitiveId": "another-board"}]),
+            ]
+            for name, recorded_ids, step, placed in runs:
+                run = root / name
+                (run / "steps").mkdir(parents=True)
+                report = {"ids": recorded_ids, "steps": [{"name": step}]}
+                (run / "report.json").write_text(json.dumps(report), encoding="utf-8")
+                (run / "steps" / f"01_{step}.json").write_text(json.dumps({"output": {"placed": placed}}), encoding="utf-8")
+            self.assertEqual(created_schematic_parts(root, ids),
+                             {("U1", "new-u1"), ("C21", "new-cap"), ("C23", "renumbered")})
 
     def test_empty_project_page_created(self):
         a = plan_page_actions([], [{"name": "P1", "parts": [part("U1")]}], single=True)
