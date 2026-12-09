@@ -103,28 +103,23 @@ if ((a.pours || []).length || a.pourNet) await step('fillPour', async () => { aw
 
 // 自动布线一次：返回作业最终状态
 const route = async (e, tag) => {
-  let job = await step(`startAutoRouting:${tag}:${e.kind}`, () => (e.kind === 'ultra'
+  const job = await step(`startAutoRouting:${tag}:${e.kind}`, () => (e.kind === 'ultra'
     ? eda.pcb_Document.startAutoRouting({ optimization: 2, existingPrimitiveMode: 'keep', engineConfig: e.config })  // 2 = ULTRA_FAST
     : eda.pcb_Document.startAutoRouting({ optimization: 1, cornerStyle: e.cornerStyle, layers: signal, existingPrimitiveMode: 'keep', ignoreNets: e.ignoreNets })));
-  if (!job && multi) {
+  if (!job?.jobId) {
     const failure = steps[steps.length - 1];
-    throw new Error(`多层板启动 ${e.kind} 布线失败：${failure.error ?? '未返回作业号'}`);
-  }
-  if (!job && e.kind === 'ultra') { // 极速引擎拒绝参数时退回常规引擎 90°
-    job = await step(`fallback:regular90:${tag}`, () => eda.pcb_Document.startAutoRouting({ optimization: 1, cornerStyle: 1, layers: [1, 2], existingPrimitiveMode: 'keep', ignoreNets: [...keep] }));
+    throw new Error(`启动 ${e.kind} 布线失败：${failure.error ?? '未返回作业号'}`);
   }
   let s = null;
-  if (job && job.jobId) {
-    const t0 = Date.now();
-    while (Date.now() - t0 < (a.timeoutMs || 300000)) {
-      await sleep(2000);
-      s = await eda.pcb_Document.getAutoJobStatus(job.jobId);
-      if (!s || ['completed', 'failed', 'cancelled', 'canceled', 'error'].includes(String(s.state).toLowerCase())) break;
-    }
-    steps.push({ name: `routeStatus:${tag}`, ok: !!s && String(s.state).toLowerCase() === 'completed', ms: Date.now() - t0, value: s });
+  const t0 = Date.now();
+  while (Date.now() - t0 < (a.timeoutMs || 300000)) {
+    await sleep(2000);
+    s = await eda.pcb_Document.getAutoJobStatus(job.jobId);
+    if (!s || ['completed', 'failed', 'cancelled', 'canceled', 'error'].includes(String(s.state).toLowerCase())) break;
   }
+  steps.push({ name: `routeStatus:${tag}`, ok: !!s && String(s.state).toLowerCase() === 'completed', ms: Date.now() - t0, value: s });
   if (multi && String(s?.state).toLowerCase() !== 'completed') {
-    const detail = job?.jobId ? await eda.pcb_Document.getAutoJobLog(job.jobId) : null;
+    const detail = await eda.pcb_Document.getAutoJobLog(job.jobId);
     throw new Error(`多层板 ${e.kind} 布线未完成：${JSON.stringify({ status: s, log: detail })}`);
   }
   return s;

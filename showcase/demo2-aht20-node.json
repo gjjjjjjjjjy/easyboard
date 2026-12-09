@@ -5,12 +5,10 @@
   "wish": "设计一块 USB-C 供电的双层温湿度采集板。USB-C 仅供电，STM32 用一条 I²C 读取板载 AHT20 和保存设备编号、校准参数的 EEPROM。另一条独立 I²C 接 3.3 V Qwiic，按 50 mA 负载预算，支持分别访问同地址的内外传感器。保留 SWD 和兼容 Demo 1 的 3.3 V UART，并给出引脚分配表。",
   "model": "DeepSeek",
   "host": "DeepSeek Harness",
-  "date": "2026-12-07",
+  "date": "2026-12-09",
   "order": 9,
-  "run": "../th-node-qwiic/runs/20261207-084937-th-node-qwiic",
-  "stats": {
-    "duration": "18 分 11 秒"
-  },
+  "run": "../th-node-qwiic/runs/20261209-010300-th-node-qwiic-modify",
+  "stats": {},
   "design": {
     "rows": [
       [
@@ -43,8 +41,10 @@
     "sourceDir": "examples/th-node-qwiic"
   },
   "notes": [
-    "交付板为 Board1_4。BOOT0 直接接地，当前设计通过 SWD 下载。源工程副本中保留了试排版。",
-    "板面隐藏了 14 个丝印位号，装配按坐标文件执行。AHT20 引脚由人工核对，1 项降额检查因网络电压未知跳过。",
+    "本次在 Board1_4 原位重布，板框 34 × 26 mm。固定走线回读 49/49，PCB DRC 0，重新导出的 Gerber、BOM、坐标和 IPC 网表已通过同版核对。",
+    "按顶、底层实际走线回读，独立 90° 拐角从 3 处降到 0。焊盘、过孔接入和同网分支另计。",
+    "板面隐藏 14 个丝印位号，装配以坐标文件为准。 位号 H2、C10、R8、R6、R2、R5、R7、C12、C1、C5、C4、C13、C6、C8。",
     "网表、仿真和 DRC 结果来自本次 EDA 运行。采集精度、外部传感器访问和实板通信待验证。"
-  ]
+  ],
+  "releaseRun": "../th-node-qwiic/runs/20261209-010425-Board1_4-release"
 }

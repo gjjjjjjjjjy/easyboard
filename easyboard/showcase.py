@@ -92,6 +92,11 @@ def load_run(run_dir: Path, release_run: Path | None = None) -> dict:
             rel_dir = release_run
             release_steps = [mk(s, release_run, "（单独运行）") for s in rr.get("steps", []) if s["name"] == "release"]
     by = {s["name"]: s for s in steps}
+    if "pcb_reroute" in by and "boardMm" not in report:
+        from .pcb_svg import load_geometry
+        geometry = load_geometry(run_dir)
+        if geometry is not None:
+            report["boardMm"] = [round(mil * 0.0254, 1) for mil in geometry["board"]]
     bom = []
     rel = report.get("release") or {}
     for f in (rel.get("files") or []):

@@ -64,6 +64,24 @@ class MazeTest(unittest.TestCase):
         self.assertTrue(all(obs.clear("5V", q, w) is None for q, w in pa))
         self.assertTrue(all(abs(p[0] - q[0]) < 1e-6 or abs(p[1] - q[1]) < 1e-6 or abs(abs(p[0] - q[0]) - abs(p[1] - q[1])) < 1e-6
                             for p, q in zip(a, a[1:])))          # 只有横、竖、45°
+        self.assertTrue(all(not D._turn_exceeds_45(p, q, r) for p, q, r in zip(a, a[1:], a[2:])))
+
+    def test_approaches_existing_track_without_right_angle_before_join(self):
+        obs = D.Obstacles({}, (400, 300), [], "GND")
+        target = {"seg": ((155, 104), (300, 104), 5)}
+        pieces = maze_route(obs, "5V", (100, 100), (200, 104), (195, 99, 205, 109), 10, targets=[target])
+        self.assertEqual(len(pieces), 1)
+        points, width = pieces[0]
+        self.assertEqual(points[-1][1], 104)
+        self.assertIsNone(obs.clear("5V", points, width))
+        self.assertTrue(all(not D._turn_exceeds_45(p, q, r) for p, q, r in zip(points, points[1:], points[2:])))
+
+    def test_new_branch_reuses_source_copper_without_drawing_it_again(self):
+        obs = D.Obstacles({}, (400, 300), [], "GND")
+        trunk = ((100, 100), (200, 100))
+        obs.add("5V", list(trunk), 10)
+        pieces = maze_route(obs, "5V", (100, 100), (250, 100), (245, 95, 255, 105), 10, source_segments=[trunk])
+        self.assertEqual(pieces, [([(200, 100), (250, 100)], 10)])
 
     def test_no_path_returns_none(self):
         pads = {"U1": {"pads": [{"num": "1", "x": 100, "y": 100, "w": 20, "h": 20, "rot": 0, "net": "5V"},
@@ -74,6 +92,14 @@ class MazeTest(unittest.TestCase):
 
 
 class EntryRuleTest(unittest.TestCase):
+    def test_connector_escape_and_following_shape_have_no_right_angle_between_them(self):
+        obs = D.Obstacles({}, (400, 400), [], "GND")
+        edge = {"net": "5V", "a": (100, 100), "b": (155, 200), "escA": ((1, 0), 20), "escB": None}
+        candidates = D._stub_candidates(edge, 10, obs)
+        self.assertTrue(candidates)
+        for _, _, _, _, points in candidates:
+            self.assertTrue(all(not D._turn_exceeds_45(p, q, r) for p, q, r in zip(points, points[1:], points[2:])))
+
     def test_power_entry_from_connector_is_rank_zero_and_not_length_limited(self):
         pads = {"J1": {"pads": [{"num": "1", "x": 50, "y": 100, "w": 50, "h": 24, "rot": 0, "net": "5V"},
                                  {"num": "2", "x": 50, "y": 300, "w": 50, "h": 24, "rot": 0, "net": "GND"}]},

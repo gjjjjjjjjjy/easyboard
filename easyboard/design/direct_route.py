@@ -149,6 +149,13 @@ def _diag(pts: list) -> float:
                 if abs(pts[i][0] - pts[i + 1][0]) > TOL and abs(pts[i][1] - pts[i + 1][1]) > TOL), default=0.0)
 
 
+def _turn_exceeds_45(a, b, c) -> bool:
+    ax, ay = b[0] - a[0], b[1] - a[1]
+    bx, by = c[0] - b[0], c[1] - b[1]
+    # 坐标取到 0.001 mil，容许圆整造成的 45° 微小偏差。
+    return ax * bx + ay * by < 0.706 * math.hypot(ax, ay) * math.hypot(bx, by)
+
+
 def _bends(pts: list) -> int:
     return max(0, len(pts) - 2)
 
@@ -303,6 +310,8 @@ def _stub_candidates(e: dict, w: float, obs: "Obstacles") -> list:
             if not stub:
                 continue
             for k, (name, pts) in enumerate(shapes(stub, end)):
+                if _turn_exceeds_45(start, stub, pts[1]):
+                    continue
                 full = [start] + pts
                 if side == "b":
                     full = full[::-1]
@@ -381,7 +390,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
     # 先电源、后信号（用户要求）：电源网络的全部连接（直线、拐角、出线、绕行、桥接）布完，再布信号；每组内先直线、再夹角
     groups = ([e for e in edges if e["rank"] <= 1], [e for e in edges if e["rank"] > 1])
     for group, phase in ((g, ph) for g in groups for ph in ("直线", "夹角")):
-        for e in sorted(group, key=lambda e: (e["rank"], round(e["length"], 3), e["net"], e["from"], e["to"])):
+        # 同一优先级先接通连接器的分裂电源脚，后续分支直接以桥接铜线为接入目标。
+        for e in sorted(group, key=lambda e: (e["rank"], not e["bridge"], round(e["length"], 3), e["net"], e["from"], e["to"])):
             key = (e["from"], e["to"])
             if key in done:
                 continue
@@ -426,10 +436,12 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 neck = neck if w - neck >= NECK_MIN_DROP else None   # 收窄不到 2 mil 不分段
                 neck = neck if neck and _carries(neck, props.get(e["net"], {})) else None   # 收窄后仍要承载网络电流
                 pieces = None
-                for src, dst, box_src, box_dst in ((e["a"], e["to"], e["boxA"], e["boxB"]), (e["b"], e["from"], e["boxB"], e["boxA"])):
+                ends = ((e["a"], e["from"], e["boxA"]), (e["b"], e["to"], e["boxB"]))
+                for (src, src_pin, box_src), (_, dst_pin, box_dst) in (ends, ends[::-1]):
                     dst_pt = ((box_dst[0] + box_dst[2]) / 2, (box_dst[1] + box_dst[3]) / 2)  # 焊盘中心，终点集合为空时用
-                    pieces = maze_route(obs, e["net"], src, dst_pt, box_dst, w, targets=group_targets(e["net"], dst),
-                                        neck=neck, neck_boxes=[box_src, box_dst])
+                    source_segments = [t["seg"][:2] for t in group_targets(e["net"], src_pin) if "seg" in t]
+                    pieces = maze_route(obs, e["net"], src, dst_pt, box_dst, w, targets=group_targets(e["net"], dst_pin),
+                                        neck=neck, neck_boxes=[box_src, box_dst], source_segments=source_segments)
                     if pieces:
                         break
                 if pieces:

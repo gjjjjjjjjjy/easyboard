@@ -51,6 +51,28 @@ class PcbSvgTest(unittest.TestCase):
             self.assertEqual(g["pours"][0]["rect"][:2], [10.0, 10.0])
             self.assertIn("<svg", render_svg(g, 1))
 
+    def test_reroute_uses_readback_outline_and_board_coordinates(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = make_run(Path(d), off=(1000.0, 500.0))
+            steps = run / "steps"
+            pads = json.loads((steps / "20_pcb_apply.json").read_text())["output"]["pads"]
+            for comp in pads.values():
+                for obj in (comp, *comp["pads"]):
+                    obj["x"] += 1000
+                    obj["y"] += 500
+            (steps / "20_pcb_apply.json").unlink()
+            (run / "pcb_plan.json").unlink()
+            (steps / "20_pcb_pads.json").write_text(json.dumps({"output": {"pads": pads, "outline": [1000, 500, 1400, 800]}}))
+            route = json.loads((steps / "24_pcb_route.json").read_text())
+            (steps / "24_pcb_route.json").unlink()
+            (steps / "24_pcb_reroute.json").write_text(json.dumps({"output": route["output"]}))
+            (run / "routing_plan.json").write_text(json.dumps({"pours": {"pours": route["input"]["pours"]}}))
+            g = load_geometry(run)
+            self.assertEqual(g["board"], [400, 300])
+            self.assertEqual(g["pads"]["R1"]["pads"][0]["x"], 80)
+            self.assertEqual((g["lines"][0]["x0"], g["lines"][0]["y0"]), (80, 150))
+            self.assertEqual(g["pours"][0]["rect"][:2], [10, 10])
+
     def test_missing_data_returns_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "steps").mkdir()

@@ -1,12 +1,16 @@
 # ch340-3v3-ttl：23.0 × 20.5 mm 的 3.3 V 电平 USB 转串口
 
+## 2026-12-09 重新布线
+
+DeepSeek Harness 在 `Board1_4` 上使用直线与 45° 倒角重新布线。板框 23 × 20.5 mm，本次运行 27/27 步通过，PCB DRC 0 错误，固定线段保留 35/35。本次图纸、工程和下单文件见下文链接。
+
 插电脑 USB 就能用的 CH340 转串口小板：Type-C 进，2.54 mm 1×7 排针出，
 TXD / RXD / DTR / RTS 全是 **3.3 V 电平**，板载 USB ESD 保护和 3V3 电源指示灯，
 另把 5 V 与 3.3 V 各引出一脚。
 
 - 板框 **23.0 × 20.5 mm**（472 mm²），两层板，1.6 mm 厚，嘉立创常规工艺
 - 12 个器件、10 种料；单面贴片（J1 / H1 是插件，需手焊或选插件服务）
-- 设计闭环 29/29 步通过，PCB DRC **0 错误**
+- 初版设计闭环 29/29 步通过，PCB DRC **0 错误**
 
 ## 接口
 
@@ -63,7 +67,7 @@ USB D+ / D− 先经过 **USBLC6-2SC6**（SOT-23-6，Vrwm 5.25 V）再做 ESD �
 
 | 项目 | 结果 |
 | --- | --- |
-| 设计闭环 | 29/29 步通过 |
+| 初版设计闭环 | 29/29 步通过 |
 | 规格检查 | 0 错误、1 建议（D1 未写 pinNames）、2 提示 |
 | 原理图网表 | 53/53 连接一致，多连 0，料号不符 0 |
 | 电源仿真（ngspice） | 10/10 通过（3V3 3.300 V、5V 4.996 V、LDO 余量 1.70 V） |
@@ -109,6 +113,6 @@ easyboard lint examples/ch340-3v3-ttl/spec.json --parts examples/ch340-3v3-ttl/p
 easyboard build examples/ch340-3v3-ttl/spec.json --project ch340-3v3-ttl-repro --target new-project --decide agent
 ```
 
-使用嘉立创 EDA 专业版打开可编辑工程，交付板为 `Board1_4`。对应 Gerber、BOM、坐标和 IPC 网表都在下单文件目录中。
+使用嘉立创 EDA 专业版打开本次更新的可编辑工程，交付板为 `Board1_4`。对应 Gerber、BOM、坐标和 IPC 网表都在下单文件目录中。
 
 [可编辑工程](eda-project/ch340-3v3-ttl.eprj3) · [下单文件](release/) · [原理图](images/schematic.png) · [PCB 布线图](images/pcb_routed.png)

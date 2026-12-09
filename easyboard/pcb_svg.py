@@ -1,6 +1,6 @@
 """把一次运行的 PCB 画成「实物风格」的 SVG（展示页用）：绿油、油下铜、沉金焊盘、过孔、槽孔、丝印位号。单位 mil。
 
-数据全部取自运行目录：焊盘（pcb_apply）、板框（pcb_plan.json）、走线与过孔（pcb_route / pcb_reroute 读回）、
+数据全部取自运行目录：焊盘和板框（pcb_apply、pcb_plan.json 或原位修改的 pcb_pads）、走线与过孔（pcb_route / pcb_reroute 读回）、
 覆铜区域（pcb_route 输入）、泪滴、缝合过孔（pcb_stitch）、槽孔（fp_slots）。
 覆铜按「区域减去其他网络铜外扩间距」画出（SVG mask），与编辑器实际铺出的形状相近但不逐点相同；这是示意图，不是制造文件。
 """
@@ -43,32 +43,48 @@ def load_geometry(run: Path) -> dict | None:
     apply = (_step(run, "pcb_apply") or {}).get("output") or {}
     pads = apply.get("pads") or {}
     board = plan.get("boardMil")
-    if not pads or not board:
-        return None
-    route = _step(run, "pcb_reroute") or _step(run, "pcb_route") or {}
+    reroute = _step(run, "pcb_reroute")
+    route = reroute if reroute is not None else (_step(run, "pcb_route") or {})
     rin, rout = route.get("input") or {}, route.get("output") or {}
     routed = rout.get("routed") or {}
     lines, vias = routed.get("lines") or [], routed.get("vias") or []
-    # 走线读回是编辑器坐标；原位修改时板框不一定在原点。用「走线端点落在焊盘中心」的众数估计偏移。
-    centers = [(q["x"], q["y"]) for c in pads.values() for q in c["pads"]]
-    votes = Counter()
-    for l in lines[:400]:
-        for x, y in ((l["x0"], l["y0"]), (l["x1"], l["y1"])):
-            for cx, cy in centers:
-                dx, dy = round(x - cx, 1), round(y - cy, 1)
-                if abs(dx) < 4000 and abs(dy) < 4000:
-                    votes[(dx, dy)] += 1
     ox, oy = (0.0, 0.0)
-    if votes:
-        (bx, by), n = votes.most_common(1)[0]
-        if n >= 3:                       # 走线端点正好落在焊盘中心的对数最多的那个偏移
-            ox, oy = bx, by
+    if reroute is not None:
+        readback = (_step(run, "pcb_pads") or {}).get("output") or {}
+        outline = readback.get("outline")
+        if outline is None:
+            return None
+        ox, oy, xmax, ymax = outline
+        board = [xmax - ox, ymax - oy]
+        pads = {ref: {**c, "x": c["x"] - ox, "y": c["y"] - oy,
+                      "pads": [{**q, "x": q["x"] - ox, "y": q["y"] - oy} for q in c["pads"]]}
+                for ref, c in readback["pads"].items()}
+        rp = _load(run / "routing_plan.json") or {}
+        rin = {"pours": rp.get("pours", {}).get("pours", []), "pourNet": rp.get("groundNet"),
+               "diameterMil": rp.get("groundVias", {}).get("diameterMil")}
+        tds = rp.get("teardrops", [])
+    else:
+        # 旧建板记录的焊盘和走线可能不在同一坐标系，按端点与焊盘中心的共同偏移还原。
+        centers = [(q["x"], q["y"]) for c in pads.values() for q in c["pads"]]
+        votes = Counter()
+        for l in lines[:400]:
+            for x, y in ((l["x0"], l["y0"]), (l["x1"], l["y1"])):
+                for cx, cy in centers:
+                    dx, dy = round(x - cx, 1), round(y - cy, 1)
+                    if abs(dx) < 4000 and abs(dy) < 4000:
+                        votes[(dx, dy)] += 1
+        if votes:
+            (bx, by), n = votes.most_common(1)[0]
+            if n >= 3:
+                ox, oy = bx, by
+        tds = [{**t, "poly": [[x - ox, y - oy] for x, y in t["poly"]]} for t in (rin.get("teardrops") or [])]
+    if not pads or not board:
+        return None
     sh = lambda x, y: (x - ox, y - oy)
     lines = [{**l, "x0": sh(l["x0"], l["y0"])[0], "y0": sh(l["x0"], l["y0"])[1], "x1": sh(l["x1"], l["y1"])[0], "y1": sh(l["x1"], l["y1"])[1]}
              for l in lines]
     vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in vias]
     pours = [{**q, "rect": [q["rect"][0] - ox, q["rect"][1] - oy, q["rect"][2] - ox, q["rect"][3] - oy]} for q in (rin.get("pours") or [])]
-    tds = [{**t, "poly": [[x - ox, y - oy] for x, y in t["poly"]]} for t in (rin.get("teardrops") or [])]
     st = (_step(run, "pcb_stitch") or {}).get("output") or {}
     gnd = rin.get("pourNet") or "GND"
     d = rin.get("diameterMil") or 23.62
@@ -76,7 +92,7 @@ def load_geometry(run: Path) -> dict | None:
         for v in st.get(key) or []:
             vias.append({"net": gnd, "x": v["x"], "y": v["y"], "d": d})
     slots = ((_step(run, "fp_slots") or {}).get("output") or {}).get("slots") or []
-    shapes = {}
+    shapes = {(ref, str(q["num"])): q["shape"] for ref, c in pads.items() for q in c["pads"] if q.get("shape")}
     for ref, f in (((_step(run, "pcb_prepare") or {}).get("output") or {}).get("footprints") or {}).items():
         for q in f.get("pads") or []:
             shapes[(ref, str(q.get("num")))] = q.get("shape")

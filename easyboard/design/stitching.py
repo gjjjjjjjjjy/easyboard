@@ -133,12 +133,18 @@ def plan_stitching(pads: dict, board_mil: tuple[float, float], ground: str | Non
         nx = max(1, int((b[2] - b[0] - 2 * THERMAL_MARGIN) // THERMAL_PITCH) + 1)
         ny = max(1, int((b[3] - b[1] - 2 * THERMAL_MARGIN) // THERMAL_PITCH) + 1)
         cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        existing = sum(n == ground and b[0] <= v[0] <= b[2] and b[1] <= v[1] <= b[3] for v, _, n in cu.vias)
+        before = len(out["thermal"])
         for i in range(nx):
             for j in range(ny):
                 q = (round(cx + (i - (nx - 1) / 2) * THERMAL_PITCH, 2), round(cy + (j - (ny - 1) / 2) * THERMAL_PITCH, 2))
+                if any(math.dist(q, v) < R + radius + (PAD_CLEAR if net == ground else OTHER_CLEAR)
+                       for v, radius, net in cu.vias):
+                    continue
                 out["thermal"].append({"x": q[0], "y": q[1], "pad": f"{ref}.{p['num']}"})
                 cu.add_via(q, ground)
-        notes.append(f"{ref}.{p['num']} 散热焊盘 {area:.1f} mm²，焊盘内过孔 {nx * ny} 个（下单时选塞孔或盖油）")
+        added = len(out["thermal"]) - before
+        notes.append(f"{ref}.{p['num']} 散热焊盘 {area:.1f} mm²，焊盘内地过孔保留 {existing} 个、新建 {added} 个（下单时选塞孔或盖油）")
     top = [q["rect"] for q in pours if q["net"] == ground and q["layer"] == 1]
     bottom = [q["rect"] for q in pours if q["net"] == ground and q["layer"] == 2]
     if not top or not bottom:

@@ -22,12 +22,12 @@
     {
      "name": "Gerber_TopLayer.GTL",
      "role": "顶层铜",
-     "size": 45200
+     "size": 45447
     },
     {
      "name": "Gerber_BottomLayer.GBL",
      "role": "底层铜",
-     "size": 24189
+     "size": 23998
     },
     {
      "name": "Gerber_TopSilkscreenLayer.GTO",
@@ -42,7 +42,7 @@
     {
      "name": "Gerber_TopSolderMaskLayer.GTS",
      "role": "顶层阻焊",
-     "size": 3841
+     "size": 3849
     },
     {
      "name": "Gerber_BottomSolderMaskLayer.GBS",
@@ -75,6 +75,10 @@
      "size": 841
     }
    ],
+   "copperLayers": [
+    "GTL",
+    "GBL"
+   ],
    "drillHoles": 85,
    "outline": {
     "minX": 0.0,
@@ -84,7 +88,8 @@
     "width": 22.9997,
     "height": 20.50034,
     "closed": true
-   }
+   },
+   "zipEntries": 15
   },
   "bom": {
    "rows": 10,
@@ -114,6 +119,7 @@
   "ipc": {
    "pins": 62,
    "nets": 13,
+   "namedNets": 12,
    "compared": true,
    "problems": []
   },
@@ -211,5 +217,14 @@
   "Board1_4_CPL.csv",
   "Board1_4_CPL.utf8.csv",
   "Board1_4.356a"
- ]
+ ],
+ "provenance": {
+  "board": "Board1_4",
+  "pcbUuid": "30f0109eb445eb48",
+  "specSha256": "a50efbfbdc05d046",
+  "buildRun": "../ch340-3v3-ttl/runs/20261209-010144-ch340-3v3-ttl-modify",
+  "buildOk": true,
+  "buildSpecSha256": "a50efbfbdc05d046",
+  "specMatchesBuild": true
+ }
 }

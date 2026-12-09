@@ -8,7 +8,7 @@
   · 网格以起点焊盘中心为原点，步距 PITCH；只走横、竖与 45°。
   · 每个格点要求以「线宽一半 + 间距」为半径不碰其他网络的焊盘、走线、过孔，也不碰任何槽孔，离板边 ≥ EDGE；
     障碍物与 direct_route.Obstacles 是同一份（同一套间距规则）。
-  · 代价：长度 + 每次转向 BEND（90° 记两次）；斜走按 DIAG 倍计，只在拐角处出现短斜段；
+  · 代价：长度 + 每次转向 BEND；相邻步的转向至多 45°，斜走按 DIAG 倍计，只在拐角处出现短斜段；
     连续斜走不超过 DIAG_LIMIT（1 mm，「不用长斜线」），这个限制放在搜索状态里，而不是搜完再拒。
   · 终点为目标焊盘铜皮内的任一格点（走线在对方焊盘内结束，与 R2 的近似对齐相同）。
   · 得到的折线合并共线段后，再用 Obstacles.clear 按真实几何复核一遍；斜段长于 DIAG_LIMIT 不用。
@@ -90,11 +90,12 @@ def _box_d(p, b) -> float:
 
 def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: float = PITCH,
           margin: float = MARGIN, targets: list[dict] | None = None, neck: float | None = None,
-          neck_boxes: list[tuple] | None = None) -> list[tuple] | None:
+          neck_boxes: list[tuple] | None = None, source_segments: list[tuple] | None = None) -> list[tuple] | None:
     """从焊盘中心 a 找路到目标；返回 [(点列, 线宽), ...]（按收窄 / 正常线宽分段，已合并共线段、已复核），找不到返回 None。
     targets：终点集合，{"box": 焊盘外框} 或 {"seg": (起点, 终点, 半宽)}——可以接到对方那一组已布好的同网络走线上；缺省为 box_b。
-    neck / neck_boxes：出线先细后粗——离 neck_boxes（起止焊盘）NECK_ZONE 以内用收窄线宽 neck，之外用 width。"""
-    from .direct_route import CLEAR, DIAG_LIMIT, EDGE, _diag, _pt_seg
+    neck / neck_boxes：出线先细后粗——离 neck_boxes（起止焊盘）NECK_ZONE 以内用收窄线宽 neck，之外用 width。
+    source_segments：起点已经接通的同层走线，新支路从最后一个共用的中心线格点起画。"""
+    from .direct_route import CLEAR, DIAG_LIMIT, EDGE, _diag, _pt_seg, _turn_exceeds_45
     from .slots import SLOT_CLEAR
     hw = width / 2
     targets = targets or [{"box": box_b}]
@@ -130,7 +131,7 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
     start = (i_a, j_a)
     g[j_a * nx + i_a] = 0   # 起点在自己的焊盘里
     goal = set()
-    goal_seg: dict[tuple, tuple] = {}
+    goal_feet: dict[tuple, tuple] = {}
     for t in targets:
         for j in range(ny):
             y = y0 + j * pitch
@@ -140,17 +141,20 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
                 if "box" in t:
                     bx = t["box"]
                     ok = bx[0] + hw_here <= x <= bx[2] - hw_here and bx[1] + hw_here <= y <= bx[3] - hw_here
-                else:   # 接到已有走线：垂直投影要落在线段内部，最后一段才能垂直接入（T 形）
+                else:   # 接到已有走线：末段垂直接入已有走线的中心（T 形）
                     sa, sb, shw = t["seg"]
                     ddx, ddy = sb[0] - sa[0], sb[1] - sa[1]
                     l2 = ddx * ddx + ddy * ddy
                     tt = ((x - sa[0]) * ddx + (y - sa[1]) * ddy) / l2 if l2 else -1
                     ok = 0.0 < tt < 1.0 and _pt_seg((x, y), sa, sb) <= shw
                 if ok:
-                    goal.add((i, j))
+                    cell = (i, j)
+                    if "box" in t:
+                        goal_feet.pop(cell, None)
+                    elif cell not in goal:
+                        goal_feet[cell] = (round(sa[0] + tt * ddx, 3), round(sa[1] + tt * ddy, 3))
+                    goal.add(cell)
                     g[j * nx + i] = 0
-                    if "seg" in t:
-                        goal_seg.setdefault((i, j), t["seg"])
     if not goal:   # 焊盘比线窄：终点取离中心最近的格点
         i_b, j_b = round((b[0] - x0) / pitch), round((b[1] - y0) / pitch)
         if not (0 <= i_b < nx and 0 <= j_b < ny):
@@ -164,6 +168,18 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
         dx, dy = max(gi0 - i, 0, i - gi1), max(gj0 - j, 0, j - gj1)
         return pitch * (max(dx, dy) - min(dx, dy) + min(dx, dy) * math.sqrt(2))
 
+    def can_finish(i, j, direction):
+        cell = (i, j)
+        if cell not in goal:
+            return False
+        foot = goal_feet.get(cell)
+        if foot is None or direction < 0:
+            return True
+        point = (x0 + i * pitch, y0 + j * pitch)
+        di, dj = DIRS[direction]
+        previous = (point[0] - di * pitch, point[1] - dj * pitch)
+        return math.dist(point, foot) <= 0.01 or not _turn_exceeds_45(previous, point, foot)
+
     max_run = max(1, int(DIAG_LIMIT / (pitch * math.sqrt(2))))   # 连续斜走的最多步数
     best = {(start, -1, 0): 0.0}
     prev = {}
@@ -174,7 +190,7 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
         f, gc, i, j, d, run = heapq.heappop(heap)
         if gc > best.get(((i, j), d, run), math.inf) + 1e-9:
             continue
-        if (i, j) in goal:
+        if can_finish(i, j, d):
             end_state = ((i, j), d, run)
             break
         expanded += 1
@@ -192,7 +208,7 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
                 continue
             if d >= 0:
                 turn = min((k - d) % 8, (d - k) % 8)
-                if turn > 2:          # 不走锐角与回头
+                if turn > 1:          # 一次最多转 45°，直角用斜段过渡
                     continue
             else:
                 turn = 0
@@ -227,16 +243,15 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
 
     pts = [(round(x0 + i * pitch, 3), round(y0 + j * pitch, 3)) for i, j in cells]
     pts[0] = (round(a[0], 3), round(a[1], 3))
+    if source_segments:
+        split = max((i for i, p in enumerate(pts[:-1])
+                     if any(_pt_seg(p, start, end) <= 0.001 for start, end in source_segments)), default=0)
+        pts, cells = pts[split:], cells[split:]
     end_cell = cells[-1]
-    if end_cell in goal_seg:      # 接到已有走线：最后一段落到它的中心线上（T 形连接），不只是铜皮搭上
-        sa, sb, _ = goal_seg[end_cell]
-        dx, dy = sb[0] - sa[0], sb[1] - sa[1]
-        l2 = dx * dx + dy * dy
-        tt = 0.0 if l2 == 0 else max(0.0, min(1.0, ((pts[-1][0] - sa[0]) * dx + (pts[-1][1] - sa[1]) * dy) / l2))
-        foot = (round(sa[0] + tt * dx, 3), round(sa[1] + tt * dy, 3))
-        if math.dist(foot, pts[-1]) > 0.01:
-            pts.append(foot)
-            cells.append(end_cell)        # 与 pts 等长，供分段标记使用
+    foot = goal_feet.get(end_cell)
+    if foot is not None and math.dist(foot, pts[-1]) > 0.01:
+        pts.append(foot)
+        cells.append(end_cell)        # 与 pts 等长，供分段标记使用
     if _diag(simplify(pts)) > DIAG_LIMIT:
         return None
     # 按收窄区分段：相邻两段共用分界点

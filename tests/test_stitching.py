@@ -39,6 +39,10 @@ class StitchTest(unittest.TestCase):
         self.assertTrue(out["thermal"])
         self.assertEqual({v["pad"] for v in out["thermal"]}, {"U1.EP"})
         self.assertTrue(any("U2.4" in n and "不打过孔" in n for n in out["notes"]))
+        vias = [{**v, "net": "GND", "d": 0.6 * MM} for v in out["thermal"]]
+        rerun = plan_stitching({"U1": {"pads": qfn}}, BOARD, "GND", [], vias, POURS)
+        self.assertEqual(rerun["thermal"], [])
+        self.assertIn(f"保留 {len(vias)} 个、新建 0 个", rerun["notes"][0])
 
     def test_parse_rings_and_islands(self):
         ring = [0, 0, "L", 10, 0, 10, 10, "ARC", 90, 0, 10, "L", 0, 0]

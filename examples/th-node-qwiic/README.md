@@ -1,11 +1,15 @@
 # th-node-qwiic：34 × 26 mm USB-C 温湿度节点（双 I²C + Qwiic）
 
+## 2026-12-09 重新布线
+
+DeepSeek Harness 在 `Board1_4` 上使用直线与 45° 倒角重新布线。板框 34 × 26 mm，本次运行 27/27 步通过，PCB DRC 0 错误，固定线段保留 49/49。本次图纸、工程和下单文件见下文链接。
+
 USB-C 只取电的两层采集板：STM32F103C8T6 读板载 AHT20，另一条**独立 I²C** 接 3.3 V
 Qwiic 扩展口；板载总线还挂一颗 24C02 EEPROM 存设备编号与校准参数。
 SWD 下载口与 3.3 V UART 保留，UART 可直接接 Demo 1 的 CH340 串口板，也可两块板互连。
 
 - 板框 **34 × 26 mm**（884 mm²），两层板，1.6 mm 厚，嘉立创常规工艺
-- 30 个器件、16 种料；交接闭环 29/29 步通过，PCB DRC **0 错误**
+- 30 个器件、16 种料；初版闭环 29/29 步通过，PCB DRC **0 错误**
 
 ## 总线与地址
 
@@ -94,7 +98,7 @@ EEPROM 地址：A0/A1/A2 接地 → **0x50**；WP 接地（允许写入）。
 
 | 项目 | 结果 |
 | --- | --- |
-| 设计闭环 | 29/29 步通过 |
+| 初版设计闭环 | 29/29 步通过 |
 | 规格检查 | 0 错误、0 建议、1 提示 |
 | 原理图网表 | 104/104 连接一致，多连 0，料号不符 0 |
 | 符号 vs 手册 | U1 48/48、U2 3/3（AHT20 手册是图片，人工核对） |
@@ -147,7 +151,7 @@ easyboard lint examples/th-node-qwiic/spec.json --parts examples/th-node-qwiic/p
 easyboard build examples/th-node-qwiic/spec.json --project th-node-qwiic-repro --target new-project --decide agent
 ```
 
-使用嘉立创 EDA 专业版打开可编辑工程，交付板为 `Board1_4`。原理图、布线图及制造文件均来自该板的闭环记录。
+使用嘉立创 EDA 专业版打开本次更新的可编辑工程，交付板为 `Board1_4`。原理图、布线图及制造文件均来自该板的闭环记录。
 
 [可编辑工程](eda-project/th-node-qwiic.eprj3) · [下单文件](release/) · [PCB 布线图](images/pcb_routed.png)
 

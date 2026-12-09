@@ -1,7 +1,7 @@
 {
   "project": {
     "name": "th-node-qwiic",
-    "board": "Board1",
+    "board": "Board1_4",
     "description": "USB-C 供电的两层温湿度采集板：STM32F103C8T6 用 I2C1（PB6=SCL1、PB7=SDA1，地址 0x38 的 AHT20 + 地址 0x50 的 24C02 EEPROM 共存）读板载温湿度并保存设备编号与校准参数；另一条独立 I2C2（PB10=SCL2、PB11=SDA2）接 3.3V Qwiic 扩展口（SM04B-SRSS-TB，1=GND、2=3V3、3=SDA2、4=SCL2），外接传感器即使与 AHT20 地址相同也能分别访问；扩展口按 50 mA 负载核算，3V3 总预算 120 mA。XC6206P332MR 把 USB 5V 稳到 3.3V；SWD 5 针（3V3/SWDIO/SWCLK/NRST/GND）；3.3V UART 4 针（3V3/GND/TXD/RXD，PA9/PA10）与 Demo 1 的 CH340 串口板兼容，两块板各自 USB 供电时共地、TXD/RXD 交叉即可通信；状态灯 PB12；USB 只取电不跑数据，MCU 用内部 HSI，不装晶振；BOOT0 直接接地（只从 Flash 启动，用 SWD 下载；不依赖串口 ISP）、NRST 100nF + 10kΩ 上拉。"
   },
   "board": {

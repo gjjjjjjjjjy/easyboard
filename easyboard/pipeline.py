@@ -985,6 +985,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 s["summary"] = f"读回 {len(pp['pads'])} 个器件焊盘，板框 {pp['outline']}"
             box = pp["outline"]
             board_mil = (box[2] - box[0], box[3] - box[1])
+            report["boardMm"] = [round(v / MM_TO_MIL, 1) for v in board_mil]
             pads = {r_: {**c, "x": c["x"] - box[0], "y": c["y"] - box[1],
                          "pads": [{**q, "x": q["x"] - box[0], "y": q["y"] - box[1]} for q in c["pads"]]} for r_, c in pp["pads"].items()}
             pour = reference_ground(spec)

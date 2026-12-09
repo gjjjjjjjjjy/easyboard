@@ -1,7 +1,7 @@
 {
   "project": {
     "name": "ch340-3v3-ttl",
-    "board": "Board1",
+    "board": "Board1_4",
     "description": "USB 转 3.3V 电平 TTL 串口小板：CH340C 的 VCC 与 V3 都接 3V3，所以 TXD/RXD/DTR/RTS 全是 3.3V 电平；电脑 USB 的 5V 经 XC6206P332MR 稳到 3.3V，3V3 从排针引出；Type-C 16P 母座，CC1/CC2 各 5.1kΩ 下拉；USB D+/D- 经 USBLC6-2SC6 做 ESD 保护；3V3 电源指示灯；2.54mm 1×7 排针，1 脚 5V、2 脚 3V3、3 脚 GND、4 脚 TXD、5 脚 RXD、6 脚 DTR、7 脚 RTS。"
   },
   "board": {
