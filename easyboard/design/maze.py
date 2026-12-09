@@ -10,6 +10,7 @@
     障碍物与 direct_route.Obstacles 是同一份（同一套间距规则）。
   · 代价：长度 + 每次转向 BEND；相邻步的转向至多 45°，斜走按 DIAG 倍计，只在拐角处出现短斜段；
     连续斜走不超过 DIAG_LIMIT（1 mm，「不用长斜线」），这个限制放在搜索状态里，而不是搜完再拒。
+    离开斜段时计入倒角长度不足的代价，优先选至少一倍线宽、且不少于 15 mil 的斜段。实际间距约束始终生效。
   · 终点为目标焊盘铜皮内的任一格点（走线在对方焊盘内结束，与 R2 的近似对齐相同）。
   · 得到的折线合并共线段后，再用 Obstacles.clear 按真实几何复核一遍；斜段长于 DIAG_LIMIT 不用。
 同样的输入（焊盘、障碍、起止点）得到同样的路径：邻点顺序固定，平局按 (f, g, 坐标, 方向) 取最小。
@@ -23,6 +24,7 @@ PITCH = 5.0
 MARGIN = 250.0          # 搜索范围：起止点外接框四周外扩
 BEND = 12.0             # 每 45° 转向的代价（mil 当量）
 DIAG = 1.6              # 斜走的长度倍数（让斜段只用于拐角）
+BEVEL_COST = 2.0        # 倒角长度每缺 1 mil 的代价
 MAX_EXPAND = 400000
 SPREAD = 10.0           # 离其他网络铜在「间距 + SPREAD」以内的格点加代价：有空间时走线自然拉开，不贴在一起
 NEAR_COST = 2.0         # 贴近格点每步的附加代价（mil 当量）：长距离贴着走才值得多拐弯
@@ -88,13 +90,45 @@ def _box_d(p, b) -> float:
     return math.hypot(max(b[0] - p[0], 0, p[0] - b[2]), max(b[1] - p[1], 0, p[1] - b[3]))
 
 
+def _branch_start(points: list[tuple], source_segments: list[tuple]) -> tuple[int, tuple]:
+    """从终点回查路线上最后碰到的同网中心线，包括两个格点之间的交点。"""
+    from .direct_route import _pt_seg
+    for index in range(len(points) - 2, -1, -1):
+        a, b = points[index:index + 2]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        hits = []
+        for start, end in source_segments:
+            vx, vy = end[0] - start[0], end[1] - start[1]
+            rx, ry = start[0] - a[0], start[1] - a[1]
+            cross = dx * vy - dy * vx
+            if abs(cross) > 1e-6:
+                t = (rx * vy - ry * vx) / cross
+                u = (rx * dy - ry * dx) / cross
+                if 0 <= t < 1 and 0 <= u <= 1:
+                    hits.append(t)
+            else:
+                if _pt_seg(a, start, end) <= 0.001:
+                    hits.append(0.0)
+                for p in (start, end):
+                    distance = dx * dx + dy * dy
+                    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / distance
+                    if 0 <= t < 1 and _pt_seg(p, a, b) <= 0.001:
+                        hits.append(t)
+        if hits:
+            t = max(hits)
+            point = (round(a[0] + t * dx, 3), round(a[1] + t * dy, 3))
+            if point != b:
+                return index, point
+    return 0, points[0]
+
+
 def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: float = PITCH,
           margin: float = MARGIN, targets: list[dict] | None = None, neck: float | None = None,
           neck_boxes: list[tuple] | None = None, source_segments: list[tuple] | None = None) -> list[tuple] | None:
     """从焊盘中心 a 找路到目标；返回 [(点列, 线宽), ...]（按收窄 / 正常线宽分段，已合并共线段、已复核），找不到返回 None。
     targets：终点集合，{"box": 焊盘外框} 或 {"seg": (起点, 终点, 半宽)}——可以接到对方那一组已布好的同网络走线上；缺省为 box_b。
     neck / neck_boxes：出线先细后粗——离 neck_boxes（起止焊盘）NECK_ZONE 以内用收窄线宽 neck，之外用 width。
-    source_segments：起点已经接通的同层走线，新支路从最后一个共用的中心线格点起画。"""
+    source_segments：起点已经接通的同层走线，新支路从最后一个共用的中心线交点起画。"""
     from .direct_route import CLEAR, DIAG_LIMIT, EDGE, _diag, _pt_seg, _turn_exceeds_45
     from .slots import SLOT_CLEAR
     hw = width / 2
@@ -180,7 +214,9 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
         previous = (point[0] - di * pitch, point[1] - dj * pitch)
         return math.dist(point, foot) <= 0.01 or not _turn_exceeds_45(previous, point, foot)
 
-    max_run = max(1, int(DIAG_LIMIT / (pitch * math.sqrt(2))))   # 连续斜走的最多步数
+    diag_step = pitch * math.sqrt(2)
+    preferred_bevel = min(DIAG_LIMIT, max(15.0, width))
+    max_run = max(1, int(DIAG_LIMIT / diag_step))   # 连续斜走的最多步数
     best = {(start, -1, 0): 0.0}
     prev = {}
     heap = [(h(*start), 0.0, start[0], start[1], -1, 0)]
@@ -212,8 +248,9 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
                     continue
             else:
                 turn = 0
-            step = pitch * (DIAG * math.sqrt(2) if diag else 1.0)
-            ng = gc + step + BEND * turn + (NEAR_COST if near[nj * nx + ni] and (ni, nj) not in goal else 0.0)
+            step = DIAG * diag_step if diag else pitch
+            bevel = BEVEL_COST * max(0.0, preferred_bevel - run * diag_step) if run and not diag else 0.0
+            ng = gc + step + BEND * turn + bevel + (NEAR_COST if near[nj * nx + ni] and (ni, nj) not in goal else 0.0)
             key = ((ni, nj), k, nrun)
             if ng < best.get(key, math.inf) - 1e-9:
                 best[key] = ng
@@ -244,9 +281,9 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
     pts = [(round(x0 + i * pitch, 3), round(y0 + j * pitch, 3)) for i, j in cells]
     pts[0] = (round(a[0], 3), round(a[1], 3))
     if source_segments:
-        split = max((i for i, p in enumerate(pts[:-1])
-                     if any(_pt_seg(p, start, end) <= 0.001 for start, end in source_segments)), default=0)
+        split, entry = _branch_start(pts, source_segments)
         pts, cells = pts[split:], cells[split:]
+        pts[0] = entry
     end_cell = cells[-1]
     foot = goal_feet.get(end_cell)
     if foot is not None and math.dist(foot, pts[-1]) > 0.01:

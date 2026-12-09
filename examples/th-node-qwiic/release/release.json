@@ -22,17 +22,17 @@
     {
      "name": "Gerber_TopLayer.GTL",
      "role": "顶层铜",
-     "size": 87953
+     "size": 88050
     },
     {
      "name": "Gerber_BottomLayer.GBL",
      "role": "底层铜",
-     "size": 45102
+     "size": 45175
     },
     {
      "name": "Gerber_TopSilkscreenLayer.GTO",
      "role": "顶层丝印",
-     "size": 21687
+     "size": 21250
     },
     {
      "name": "Gerber_BottomSilkscreenLayer.GBO",
@@ -42,7 +42,7 @@
     {
      "name": "Gerber_TopSolderMaskLayer.GTS",
      "role": "顶层阻焊",
-     "size": 6113
+     "size": 6137
     },
     {
      "name": "Gerber_BottomSolderMaskLayer.GBS",
@@ -52,7 +52,7 @@
     {
      "name": "Gerber_TopPasteMaskLayer.GTP",
      "role": "顶层锡膏",
-     "size": 20897
+     "size": 20895
     },
     {
      "name": "Gerber_BoardOutlineLayer.GKO",
@@ -62,7 +62,7 @@
     {
      "name": "Drill_PTH_Through.DRL",
      "role": "钻孔",
-     "size": 2417
+     "size": 2416
     },
     {
      "name": "Drill_NPTH_Through.DRL",
@@ -72,7 +72,7 @@
     {
      "name": "Drill_PTH_Through_Via.DRL",
      "role": "钻孔",
-     "size": 2027
+     "size": 2026
     }
    ],
    "copperLayers": [
@@ -295,7 +295,7 @@
   "board": "Board1_4",
   "pcbUuid": "2877445a801f80eb",
   "specSha256": "3ec7a61fc4fd2d2a",
-  "buildRun": "../th-node-qwiic/runs/20261209-010300-th-node-qwiic-modify",
+  "buildRun": "../th-node-qwiic/runs/20261209-012913-th-node-qwiic-modify",
   "buildOk": true,
   "buildSpecSha256": "3ec7a61fc4fd2d2a",
   "specMatchesBuild": true

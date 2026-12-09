@@ -7,7 +7,7 @@
   "host": "DeepSeek Harness",
   "date": "2026-12-09",
   "order": 9,
-  "run": "../th-node-qwiic/runs/20261209-010300-th-node-qwiic-modify",
+  "run": "../th-node-qwiic/runs/20261209-012913-th-node-qwiic-modify",
   "stats": {},
   "design": {
     "rows": [
@@ -41,10 +41,10 @@
     "sourceDir": "examples/th-node-qwiic"
   },
   "notes": [
-    "本次在 Board1_4 原位重布，板框 34 × 26 mm。固定走线回读 49/49，PCB DRC 0，重新导出的 Gerber、BOM、坐标和 IPC 网表已通过同版核对。",
-    "按顶、底层实际走线回读，独立 90° 拐角从 3 处降到 0。焊盘、过孔接入和同网分支另计。",
-    "板面隐藏 14 个丝印位号，装配以坐标文件为准。 位号 H2、C10、R8、R6、R2、R5、R7、C12、C1、C5、C4、C13、C6、C8。",
+    "本轮保留 Board1_4 的板框和电气规格，固定线段回读 49/49，PCB DRC 0。制造文件已重新导出并与本版 PCB 核对。",
+    "按嘉立创回读的走线中心线统计，低于线宽的横竖转向倒角从 5 处降到 2 处。按穿过贴片焊盘边界的 45° 线段计，采用斜向出线的焊盘从 8 个变为 10 个。细间距的焊盘接入和同网分支仍按间距处理。",
+    "板面有 15 个隐藏的丝印位号，装配以坐标文件为准。 位号 H2、C10、R8、R6、R2、R4、R5、R7、C12、C1、C5、C4、C13、C6、C8。",
     "网表、仿真和 DRC 结果来自本次 EDA 运行。采集精度、外部传感器访问和实板通信待验证。"
   ],
-  "releaseRun": "../th-node-qwiic/runs/20261209-010425-Board1_4-release"
+  "releaseRun": "../th-node-qwiic/runs/20261209-013022-Board1_4-release"
 }

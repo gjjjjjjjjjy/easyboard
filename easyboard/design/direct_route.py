@@ -133,6 +133,11 @@ def shapes(a: tuple, b: tuple, box_a: tuple | None = None, box_b: tuple | None =
             out += [("直—斜", [a, (a[0], a[1] + sy * s), b]),
                     ("斜—直", [a, (b[0], a[1] + sy * adx), b]),
                     ("直—斜—直", [a, (a[0], a[1] + sy * s / 2), (b[0], b[1] - sy * s / 2), b])]
+        # 把垂直于主轴的偏移分到两个端点，可从两端以 45° 接入焊盘。
+        end_offset = min(adx, ady) / 2
+        if end_offset * math.sqrt(2) >= max(width, SIGNAL_FLOOR):
+            out.append(("斜—直—斜", [a, (a[0] + sx * end_offset, a[1] + sy * end_offset),
+                                      (b[0] - sx * end_offset, b[1] - sy * end_offset), b]))
     c = min(CHAMFER, adx, ady)
     out += [("倒角 L", [a, (b[0] - sx * c, a[1]), (b[0], a[1] + sy * c), b]),
             ("倒角 L", [a, (a[0], b[1] - sy * c), (a[0] + sx * c, b[1]), b])]
@@ -162,6 +167,14 @@ def _bends(pts: list) -> int:
 
 def _length(pts: list) -> float:
     return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
+def _diagonal_pad_exits(points: list, width: float) -> int:
+    """统计至少一倍线宽的 45° 焊盘出入线，单条直线只计两个实际端点。"""
+    return sum(
+        math.dist(a, b) >= width and abs(abs(a[0] - b[0]) - abs(a[1] - b[1])) <= TOL
+        for a, b in ((points[0], points[1]), (points[-1], points[-2]))
+    )
 
 
 # ---------------------------------------------------------------- 规划 ----
@@ -456,7 +469,7 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                     continue
             if not ok:
                 continue
-            *_, ln, _, name, pts = min(ok)
+            _, ln, _, name, pts = min(ok, key=lambda candidate: (-_diagonal_pad_exits(candidate[-1], w), candidate[:3]))
             obs.add(e["net"], pts, w)
             done.add(key)
             union(e["from"], e["to"])

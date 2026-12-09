@@ -477,7 +477,7 @@
      }
     ],
     "corner": {
-     "chamfer": 8
+     "chamfer": 16
     },
     "cost": {
      "turn45": 2

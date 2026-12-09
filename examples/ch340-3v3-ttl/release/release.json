@@ -22,7 +22,7 @@
     {
      "name": "Gerber_TopLayer.GTL",
      "role": "顶层铜",
-     "size": 45447
+     "size": 45629
     },
     {
      "name": "Gerber_BottomLayer.GBL",
@@ -42,7 +42,7 @@
     {
      "name": "Gerber_TopSolderMaskLayer.GTS",
      "role": "顶层阻焊",
-     "size": 3849
+     "size": 3821
     },
     {
      "name": "Gerber_BottomSolderMaskLayer.GBS",
@@ -222,7 +222,7 @@
   "board": "Board1_4",
   "pcbUuid": "30f0109eb445eb48",
   "specSha256": "a50efbfbdc05d046",
-  "buildRun": "../ch340-3v3-ttl/runs/20261209-010144-ch340-3v3-ttl-modify",
+  "buildRun": "../ch340-3v3-ttl/runs/20261209-012800-ch340-3v3-ttl-modify",
   "buildOk": true,
   "buildSpecSha256": "a50efbfbdc05d046",
   "specMatchesBuild": true

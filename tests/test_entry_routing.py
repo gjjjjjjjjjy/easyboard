@@ -65,6 +65,9 @@ class MazeTest(unittest.TestCase):
         self.assertTrue(all(abs(p[0] - q[0]) < 1e-6 or abs(p[1] - q[1]) < 1e-6 or abs(abs(p[0] - q[0]) - abs(p[1] - q[1])) < 1e-6
                             for p, q in zip(a, a[1:])))          # 只有横、竖、45°
         self.assertTrue(all(not D._turn_exceeds_45(p, q, r) for p, q, r in zip(a, a[1:], a[2:])))
+        diagonals = [math.dist(p, q) for p, q in zip(a, a[1:]) if p[0] != q[0] and p[1] != q[1]]
+        self.assertTrue(diagonals)
+        self.assertGreaterEqual(min(diagonals), 20)
 
     def test_approaches_existing_track_without_right_angle_before_join(self):
         obs = D.Obstacles({}, (400, 300), [], "GND")
@@ -83,6 +86,13 @@ class MazeTest(unittest.TestCase):
         pieces = maze_route(obs, "5V", (100, 100), (250, 100), (245, 95, 255, 105), 10, source_segments=[trunk])
         self.assertEqual(pieces, [([(200, 100), (250, 100)], 10)])
 
+    def test_new_branch_reuses_centerline_intersection_between_grid_points(self):
+        obs = D.Obstacles({}, (400, 300), [], "GND")
+        trunk = ((107, 90), (127, 110))
+        obs.add("5V", list(trunk), 10)
+        pieces = maze_route(obs, "5V", (100, 100), (250, 100), (245, 95, 255, 105), 10, source_segments=[trunk])
+        self.assertEqual(pieces, [([(117, 100), (250, 100)], 10)])
+
     def test_no_path_returns_none(self):
         pads = {"U1": {"pads": [{"num": "1", "x": 100, "y": 100, "w": 20, "h": 20, "rot": 0, "net": "5V"},
                                  {"num": "2", "x": 300, "y": 100, "w": 20, "h": 20, "rot": 0, "net": "5V"}]},
@@ -92,6 +102,14 @@ class MazeTest(unittest.TestCase):
 
 
 class EntryRuleTest(unittest.TestCase):
+    def test_prefers_diagonal_at_both_pads_when_spacing_allows(self):
+        pads = {"R1": {"pads": [{"num": "1", "x": 200, "y": 140, "w": 20, "h": 20, "net": "SIG"}]},
+                "U1": {"pads": [{"num": "1", "x": 100, "y": 100, "w": 20, "h": 20, "net": "SIG"}]}}
+        tracks = D.plan_direct(pads, (400, 350), {"SIG": {"kind": "signal", "widthMil": 8}}, None)["tracks"]
+        self.assertEqual(len(tracks), 1)
+        points = tracks[0]["points"]
+        self.assertEqual(points, [[200, 140], [180, 120], [120, 120], [100, 100]])
+
     def test_connector_escape_and_following_shape_have_no_right_angle_between_them(self):
         obs = D.Obstacles({}, (400, 400), [], "GND")
         edge = {"net": "5V", "a": (100, 100), "b": (155, 200), "escA": ((1, 0), 20), "escB": None}

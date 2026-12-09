@@ -56,7 +56,7 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict],
                              "六层、八层板请改用 chamfer45 或 orthogonal")
         return {"kind": "regular", "cornerStyle": 0 if style == "free45" else 1, "ignoreNets": skip_nets}
     directional = {"orthogonal": {"bias": 4, "turn45": 20, "chamfer": 0},
-                   "chamfer45": {"bias": 2, "turn45": 2, "chamfer": 8}}[style]
+                   "chamfer45": {"bias": 2, "turn45": 2, "chamfer": 16}}[style]
     signal = stack["signal"]
     outer = stack.get("outerSignal") or [signal[0], signal[-1]]
     config = {
