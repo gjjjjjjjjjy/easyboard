@@ -8,6 +8,7 @@ import base64
 import os
 import io
 import json
+import math
 import time
 import zipfile
 from contextlib import contextmanager
@@ -26,6 +27,7 @@ from .eda.cli import EdaCli, EdaError, default_project_root, no_pour_ids, rememb
 from .design.pcb_place import check_pcb, plan_pcb
 from .design.pcb_render import render_png, render_routed_png, render_text
 from .design.route_plan import plan_routing, render_routing_md, summarize as route_summary
+from .design.route_shape import plan_cleanup, staircase_report
 from .design.direct_route import shift as shift_tracks, verify_kept
 from .design.netclass import reference_ground
 from .verify.layout import summarize_pcb_drc, summarize_sch_drc
@@ -91,6 +93,43 @@ class RunLog:
 def _slots_of(rp: dict) -> list[dict]:
     return [{**sh, "c": tuple(sh["c"])} if sh["kind"] == "circle" else {**sh, "pts": [tuple(q) for q in sh["pts"]]}
             for sh in rp.get("slots") or []]
+
+
+
+def clean_route_shape(sess, result: dict, rp: dict, pads: dict, board_mil, origin=(0, 0)) -> str:
+    """合并补线引擎留下的台阶，再用编辑器回读结果作为图纸和验收数据。"""
+    if rp["style"] not in ("chamfer45", "free45"):
+        return ""
+    excluded = {rp["groundNet"]} | {q[k] for q in rp["differentialPairs"] for k in ("positive", "negative")}
+    routed = result["routed"]
+    before = staircase_report(routed["lines"], excluded)
+    shape = result["shape"] = {"found": len(before), "rewritten": 0, "remaining": before}
+    if not before:
+        return "；短台阶 0"
+    if result["drc"]:
+        shape["reason"] = "先解决布线 DRC 错误"
+    else:
+        edits = plan_cleanup(routed, pads, tuple(board_mil), _slots_of(rp), excluded, rp["direct"]["tracks"], origin)
+        if edits:
+            r = sess.invoke("pcb_shape", {"edits": edits, "layers": rp["layerStack"]["copper"], "fills": result["fills"]}, 180000)
+            routed["lines"] = r["lines"]
+            result.update({k: r[k] for k in ("drc", "fills", "saved")})
+            if r["applied"]:
+                shape["rewritten"] = len(edits)
+                shape["remaining"] = staircase_report(routed["lines"], excluded)
+                signal = [l for l in routed["lines"] if l["net"] and l["net"] != rp["groundNet"]]
+                lengths = [0.0, 0.0]
+                for l in signal:
+                    dx, dy = abs(l["x1"] - l["x0"]), abs(l["y1"] - l["y0"])
+                    lengths[int(min(dx, dy) >= 0.5)] += math.hypot(dx, dy)
+                result["stats"].update(segments=len(signal), orthoMil=lengths[0], diagMil=lengths[1],
+                                       orthoRatio=round(lengths[0] / max(1, sum(lengths)), 3))
+            else:
+                shape["rejected"] = r["rejected"]
+                shape["reason"] = "改写违反编辑器 DRC 或覆铜规则，已恢复原线"
+        if shape["remaining"] and "reason" not in shape:
+            shape["reason"] = "可用转接受间距或同网连接约束"
+    return f"；短台阶 {shape['found']} 处，合并 {shape['rewritten']} 处，待复核 {len(shape['remaining'])} 处"
 
 
 def run_fp_slots(sess, log: RunLog, pcb_uuid: str, pads: dict) -> list[dict]:
@@ -226,6 +265,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
         route_in["timeoutMs"] = 900000
         with log.step("pcb_route", route_in) as s:
             r = sess.invoke("pcb_route", route_in, 960000)
+            shape_summary = clean_route_shape(sess, r, rp, pads, board_mil)
             report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
             s["output"] = {**r, "drcSummary": report["pcbDrc"]}
             cats = report["pcbDrc"].get("byCategory") or {}
@@ -245,6 +285,8 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             report["routing"] = {"style": route_style, "stats": st_, "widthClasses": classes, "directKept": kept,
                                  "pours": [{k: q[k] for k in ("net", "layer", "role")} for q in pplan_pour["pours"]],
                                  "pourNotes": pplan_pour["notes"], "png": str(png) if png else None}
+            if "shape" in r:
+                report["routing"]["shape"] = r["shape"]
             s["summary"] = (f"风格 {route_style}；线宽 " + "、".join(f"{c['width']:g} mil {c['nets']}" for c in classes)
                             + f"；铺铜 {len(pplan_pour['pours'])} 块（" + "、".join(f"{q['net']}/L{q['layer']}" for q in pplan_pour['pours']) + "）"
                             + f"；直连 {rp['direct']['stats']['direct']} 条（直线 {rp['direct']['stats']['straight']}），线段保留 {kept['kept']}/{kept['segments']}"
@@ -256,7 +298,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
                             + (f"；泪滴 {r['teardropLoop']['created']} 个" + (f"，DRC 验收删去 {r['teardropLoop']['removedByDrc']} 个" if r['teardropLoop'].get('removedByDrc') else "")
                                if (r.get("teardropLoop") or {}).get("created") else "")
                             + f"，其余网络自动布线（{state}），DRC "
-                            + ("0 个错误" if not cats else str(cats)) + f"，保存 {r.get('saved')}")
+                            + ("0 个错误" if not cats else str(cats)) + shape_summary + f"，保存 {r.get('saved')}")
         if stitch and (pcb_mode != "autolayout" or spec.differential_pairs):
             run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (0, 0), f"{spec.name} [{route_style}]", ids["pcbUuid"])
         run_differential_check(sess, log, report, spec, ids["pcbUuid"])
@@ -1047,6 +1089,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],
                                                   "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil"),
                                                   "timeoutMs": 900000}, 960000)
+                    shape_summary = clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
                     report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
                     cats = report["pcbDrc"].get("byCategory") or {}
                     st_ = r.get("stats") or {}
@@ -1063,8 +1106,10 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                     + f"；横竖走线占 {st_.get('orthoRatio')}，信号过孔 {st_.get('vias')}"
                                     + (f"；泪滴 {r['teardropLoop']['created']} 个" + (f"，DRC 验收删去 {r['teardropLoop']['removedByDrc']} 个" if r['teardropLoop'].get('removedByDrc') else "")
                                        if (r.get("teardropLoop") or {}).get("created") else "")
-                                    + f"；DRC {'0 个错误' if not cats else cats}")
+                                    + f"；DRC {'0 个错误' if not cats else cats}" + shape_summary)
                 report["routing"] = {"style": route_style, "widthClasses": classes, "stats": r.get("stats")}
+                if "shape" in r:
+                    report["routing"]["shape"] = r["shape"]
                 report["direct"] = rp["direct"]["stats"]
                 run_stitch(sess, log, report, spec, pads, board_mil, rp, r.get("routed") or {}, (box[0], box[1]), f"{spec.board_name} [{route_style}]", ids["pcbUuid"])
             run_differential_check(sess, log, report, spec, ids["pcbUuid"])

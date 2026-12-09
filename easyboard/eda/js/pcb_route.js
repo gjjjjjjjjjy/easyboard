@@ -206,7 +206,9 @@ stats.orthoRatio = +(stats.orthoMil / Math.max(1, stats.orthoMil + stats.diagMil
 // 读回最终走线与过孔（核对直连是否被保留、生成布线预览图）
 const routed = {
   lines: lines.filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({
-    net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') })),
+    id: st(l, 'PrimitiveId'), net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'),
+    x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') })),
+  arcs: arcs.filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({ net: st(l, 'Net'), layer: st(l, 'Layer') })),
   vias: vias.map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter'), type: st(v, 'ViaType') })),
 };
 const saved = await eda.pcb_Document.save();

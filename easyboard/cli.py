@@ -735,6 +735,8 @@ def cmd_reroute(a) -> int:
             from .design.direct_route import shift
             from .design.route_plan import plan_routing
             from .design.netclass import reference_ground
+            from .design.slots import board_slots
+            from .pipeline import clean_route_shape
             ground = reference_ground(spec_for)
             pp = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"]}, 120000)
             box = pp["outline"]
@@ -742,8 +744,10 @@ def cmd_reroute(a) -> int:
             lines = [{**l, "x0": l["x0"] - box[0], "y0": l["y0"] - box[1], "x1": l["x1"] - box[0], "y1": l["y1"] - box[1]}
                      for l in pp["lines"] if l["net"] == ground]
             vias = [{**v, "x": v["x"] - box[0], "y": v["y"] - box[1]} for v in pp["vias"] if v["net"] == ground]
-            rp = plan_routing(spec_for, pads, (box[2] - box[0], box[3] - box[1]), style, ch["width"],
-                              make_ground=False, existing_lines=lines, existing_vias=vias)
+            board_mil = box[2] - box[0], box[3] - box[1]
+            slots, _ = board_slots(pads, sess.invoke("fp_slots", args, 180000)) if style in ("chamfer45", "free45") else ([], [])
+            rp = plan_routing(spec_for, pads, board_mil, style, ch["width"], make_ground=False,
+                              existing_lines=lines, existing_vias=vias, slots=slots)
             shift(rp["direct"], box[0], box[1])
             route_in.update({
                 "pourNet": rp["groundNet"], "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"],
@@ -756,6 +760,8 @@ def cmd_reroute(a) -> int:
             print("未给 --spec：只按网络名推断地网络，所有连接交给布线引擎，线宽用引擎默认值", file=sys.stderr)
             route_in["engine"] = engine_params(style, [a.ground], [])
         r = sess.invoke("pcb_route", route_in, 420000)
+        if a.spec:
+            clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
         si = None
         if spec_for.differential_pairs:
             pcb = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"], "signalIntegrity": True}, 120000)
@@ -765,6 +771,8 @@ def cmd_reroute(a) -> int:
               "direct": plan_stats, "stats": r.get("stats"), "drc": drc, "saved": r.get("saved")}
     if si is not None:
         result["signalIntegrity"] = si
+    if "shape" in r:
+        result["shape"] = r["shape"]
     _print(result)
     return int(bool(drc.get("byCategory")) or (si is not None and not si["ok"]))
 

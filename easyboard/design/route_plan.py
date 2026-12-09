@@ -217,6 +217,13 @@ def render_routing_md(rp: dict, result: dict | None = None, kept: dict | None = 
         lines += ["", "## 执行结果", "",
                   f"- 引擎状态 {(result.get('status') or {}).get('state')}；横竖走线占比 {st.get('orthoRatio')}；信号过孔 {st.get('vias')}",
                   f"- 每块覆铜铺出的铜皮块数：" + "、".join(f"{f['net']}/L{f['layer']} {f.get('fillCount')}" for f in result.get("fills", []))]
+        if "shape" in result:
+            shape = result["shape"]
+            lines.append(f"- 短台阶 {shape['found']} 处，合并 {shape['rewritten']} 处，待复核 {len(shape['remaining'])} 处")
+            if shape["remaining"]:
+                lines.append(f"- 待复核原因为{shape['reason']}")
+                for q in shape["remaining"]:
+                    lines.append(f"  - {q['net']} / L{layer_number[q['layer']]}，{q['segments']} 段，{q['startMil']} 至 {q['endMil']} mil")
     if kept is not None:
         lines.append(f"- 直连线段保留 {kept['kept']}/{kept['segments']}" + (f"，缺失 {kept['missing']}" if kept["missing"] else ""))
     return "\n".join(lines) + "\n"
