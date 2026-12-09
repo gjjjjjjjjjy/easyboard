@@ -230,12 +230,34 @@ def render_svg(g: dict, layer: int = 1, labels: bool = True) -> str:
     return "".join(out)
 
 
+def render_trace_svg(g: dict, layer: int) -> str:
+    """把实际线段按中心线画出，以便放大查看短倒角和端点。"""
+    width, height = g["board"]
+    pads, lines, _ = _layer_objects(g, layer)
+    pad_shapes = "".join(_pad_shape(pad, g["shapes"].get((ref, str(pad["num"])))) for ref, pad in pads)
+    vias = "".join(f'<circle cx="{via["x"]:.3f}" cy="{via["y"]:.3f}" r="{(via.get("d") or 23.6) / 2:.3f}"/>'
+                   for via in g["vias"])
+    tracks = "".join(f'<line x1="{line["x0"]:.3f}" y1="{line["y0"]:.3f}" '
+                     f'x2="{line["x1"]:.3f}" y2="{line["y1"]:.3f}"/>' for line in lines)
+    side = "顶层" if layer == 1 else "底层"
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 {width + 40:g} {height + 40:g}" '
+            f'role="img" aria-label="PCB {side}走线中心线">'
+            '<style>line{vector-effect:non-scaling-stroke}</style>'
+            f'<rect width="{width:g}" height="{height:g}" fill="#102820" stroke="#6a877a" stroke-width="2"/>'
+            f'<g transform="translate(0 {height:g}) scale(1 -1)">'
+            f'<g fill="#294b3d" stroke="#8aa99b" stroke-width="1.5">{pad_shapes}{vias}</g>'
+            f'<g stroke="#f8daa0" stroke-width="1.2" stroke-linecap="round">{tracks}</g>'
+            '</g></svg>')
+
+
 def write_board_svgs(run: Path, out_dir: Path) -> list[str]:
-    """写 board_top.svg / board_bottom.svg，返回写出的文件名；读不到几何时返回空列表。"""
+    """写顶底层示意图及中心线视图，返回生成的文件名。"""
     g = load_geometry(Path(run))
     if not g:
         return []
     out_dir = Path(out_dir)
-    (out_dir / "board_top.svg").write_text(render_svg(g, 1), encoding="utf-8")
-    (out_dir / "board_bottom.svg").write_text(render_svg(g, 2), encoding="utf-8")
-    return ["board_top.svg", "board_bottom.svg"]
+    views = {"board_top.svg": render_svg(g, 1), "board_bottom.svg": render_svg(g, 2),
+             "traces_top.svg": render_trace_svg(g, 1), "traces_bottom.svg": render_trace_svg(g, 2)}
+    for name, svg in views.items():
+        (out_dir / name).write_text(svg, encoding="utf-8")
+    return list(views)

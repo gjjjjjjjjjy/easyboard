@@ -35,7 +35,7 @@ class PcbSvgTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             run = make_run(Path(d))
             names = write_board_svgs(run, Path(d))
-            self.assertEqual(names, ["board_top.svg", "board_bottom.svg"])
+            self.assertEqual(names, ["board_top.svg", "board_bottom.svg", "traces_top.svg", "traces_bottom.svg"])
             top = (Path(d) / "board_top.svg").read_text(encoding="utf-8")
             bottom = (Path(d) / "board_bottom.svg").read_text(encoding="utf-8")
             self.assertTrue(top.startswith("<svg"))
@@ -43,6 +43,10 @@ class PcbSvgTest(unittest.TestCase):
             self.assertNotIn("<text", bottom)                # 底层不印
             self.assertIn('mask="url(#pm1_0)"', top)         # 地覆铜按其他网络的铜挖开
             self.assertEqual(top.count('r="11.8" fill="#2a9460"'), 2)   # 走线读回的过孔 + 缝合过孔
+            trace = (Path(d) / "traces_top.svg").read_text(encoding="utf-8")
+            self.assertIn('<line x1="80.000" y1="150.000" x2="300.000" y2="120.000"/>', trace)
+            self.assertNotIn('<line x1="80.000" y1="150.000" x2="80.000" y2="60.000"/>', trace)
+            self.assertNotIn("<mask", trace)
 
     def test_offset_estimated_from_track_endpoints(self):
         with tempfile.TemporaryDirectory() as d:

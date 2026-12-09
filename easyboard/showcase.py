@@ -295,12 +295,15 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .msg small{display:block;font-size:12px;opacity:.75;font-weight:700;margin-bottom:4px;letter-spacing:.02em}
 .msg.user{background:#fff;color:#16221b;border-bottom-left-radius:4px;box-shadow:0 8px 20px rgba(0,0,0,.18)}
 .msg.bot{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-bottom-right-radius:4px;align-self:flex-end;width:92%}
-.viewer{text-align:center}
+.viewer{text-align:center;min-width:0}
 .viewer img{width:100%;max-width:520px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.45))}
 .viewer img[src$=".png"]{border-radius:10px}
-.toggle{display:inline-flex;background:rgba(0,0,0,.25);border-radius:999px;padding:4px;margin-top:16px}
-.toggle button{appearance:none;border:0;background:transparent;color:#d8e6dd;font:inherit;font-size:14px;padding:6px 16px;border-radius:999px;cursor:pointer}
-.toggle button[aria-pressed="true"]{background:#f1f5f2;color:#0d4a2f;font-weight:700}
+.board-window.is-zoomed{overflow:auto;max-height:min(65vh,520px);text-align:left;background:#12382b;border-radius:12px}
+.board-window.is-zoomed img{width:400%;max-width:none;display:block}
+.toggle{display:inline-flex;flex-wrap:wrap;justify-content:center;background:rgba(0,0,0,.25);border-radius:16px;padding:4px;margin-top:16px}
+.toggle button,.board-zoom{appearance:none;border:0;background:transparent;color:#d8e6dd;font:inherit;font-size:14px;padding:6px 12px;border-radius:999px;cursor:pointer}
+.toggle button[aria-pressed="true"],.board-zoom[aria-pressed="true"]{background:#f1f5f2;color:#0d4a2f;font-weight:700}
+.board-zoom{margin-top:8px;border:1px solid rgba(255,255,255,.28)}
 .vnote{font-size:12.5px;color:#b9cfc2;margin-top:8px}
 
 /* 图、表 */
@@ -369,10 +372,18 @@ footer .tags span{margin-right:14px;color:#cfe0d6}
 JS = """
 (function(){
   var t=document.querySelectorAll('[data-layer]');
+  var img=document.getElementById('board'), view=document.getElementById('board-window'), zoom=document.getElementById('board-zoom');
   t.forEach(function(b){b.addEventListener('click',function(){
-    var img=document.getElementById('board');img.src=b.getAttribute('data-layer');
+    img.src=b.getAttribute('data-layer');img.alt=b.textContent;
     t.forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});
     var n=document.getElementById('vnote');if(n)n.textContent=b.getAttribute('data-note')||'';});});
+  if(zoom)zoom.addEventListener('click',function(){
+    var active=view.classList.toggle('is-zoomed');
+    zoom.setAttribute('aria-pressed',String(active));
+    zoom.textContent=active?'恢复原图':'放大 4×';
+    view.tabIndex=active?0:-1;
+    if(active){view.scrollLeft=(view.scrollWidth-view.clientWidth)/2;view.scrollTop=(view.scrollHeight-view.clientHeight)/2;view.focus({preventScroll:true});}
+  });
   var w=document.createElement('div');w.className='lb-wrap';w.innerHTML='<img alt="">';document.body.appendChild(w);
   document.querySelectorAll('figure img').forEach(function(i){i.addEventListener('click',function(){w.firstChild.src=i.src;w.firstChild.alt=i.alt;w.classList.add('on');});});
   w.addEventListener('click',function(){w.classList.remove('on');});
@@ -544,16 +555,20 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         views.extend([
             ("board_top.svg", "顶层示意", "顶层焊盘、走线、地铜与丝印的示意图。"),
             ("board_bottom.svg", "底层示意", "从顶面透视的底层走线与地铜示意图。"),
+            ("traces_top.svg", "顶层走线", "实际回读的走线中心线、焊盘与过孔。放大可查看短倒角。"),
+            ("traces_bottom.svg", "底层走线", "从顶面透视的底层走线中心线。放大可查看短倒角。"),
         ])
     viewer = ""
     if views:
-        primary, _, note = views[0]
+        primary, primary_label, note = views[0]
         tabs = "".join(
             f'<button type="button" data-layer="{name}" data-note="{_e(caption)}" aria-pressed="{str(i == 0).lower()}">{label}</button>'
             for i, (name, label, caption) in enumerate(views)
         )
-        viewer = (f'<div class="viewer"><img id="board" src="{primary}" alt="PCB 视图">'
+        viewer = (f'<div class="viewer"><div class="board-window" id="board-window" tabindex="-1" role="region" aria-label="PCB 视图">'
+                  f'<img id="board" src="{primary}" alt="{primary_label}"></div>'
                   f'<div><div class="toggle" role="group" aria-label="PCB 视图">{tabs}</div></div>'
+                  f'<button class="board-zoom" id="board-zoom" type="button" aria-controls="board-window" aria-pressed="false">放大 4×</button>'
                   f'<div class="vnote" id="vnote">{_e(note)}</div></div>')
     hero = (f'<div class="hero-grid"><div><div class="crumb"><a href="../../index.html#showcase">全部展示</a> / {_e(meta["title"])}</div>'
             f'<h1 class="entry">{_e(meta["title"])}</h1><div class="chips">{chips}</div>'
