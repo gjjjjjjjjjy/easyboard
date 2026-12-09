@@ -1,15 +1,13 @@
-"""把随包的 Agent Skill（本项目的 + 第三方）安装到 Claude Code、Codex、OpenCode 的 skills 目录。
+"""将随包的 Agent Skill 安装到宿主的发现目录。
 
-三家使用同一种 Agent Skills 格式（目录 + SKILL.md，前言含 name 与 description），区别只在目录：
+| 宿主             | 用户级                         | 项目级            |
+| claude-code      | ~/.claude/skills                | .claude/skills    |
+| codex            | ~/.agents/skills                | .agents/skills    |
+| opencode         | ~/.config/opencode/skills（Linux 尊重 XDG_CONFIG_HOME） | .opencode/skills |
+| deepseek-harness | DSH_HOME/skills 或 ~/.dsh/skills | .dsh/skills       |
 
-| 宿主        | 用户级                      | 项目级            |
-| claude-code | ~/.claude/skills            | .claude/skills    |
-| codex       | ~/.agents/skills            | .agents/skills    |
-| opencode    | ~/.config/opencode/skills（Linux 尊重 XDG_CONFIG_HOME） | .opencode/skills  |
-
-OpenCode 同时读取 .claude/skills 与 .agents/skills，因此 --host all 只装 claude-code 与 codex 两处，
-避免 OpenCode 中出现重复。已存在且内容一致：up-to-date；内容不同：默认跳过，--force 时先把旧目录
-移到 <dest>/.easyboard-backup/ 再安装。
+OpenCode 读取 Claude Code 和 Codex 的目录。--host all 也安装到 DeepSeek Harness 的原生目录。
+现有目录内容一致时复用。--force 会先备份不同内容的目录或旧符号链接，再安装。
 """
 from __future__ import annotations
 
@@ -26,16 +24,30 @@ HOST_DIRS = {  # 宿主: (用户级相对 HOME, 项目级相对工程目录)
     "claude-code": (".claude/skills", ".claude/skills"),
     "codex": (".agents/skills", ".agents/skills"),
     "opencode": (".config/opencode/skills", ".opencode/skills"),
+    "deepseek-harness": (".dsh/skills", ".dsh/skills"),
 }
-ALL_HOSTS = ("claude-code", "codex")  # OpenCode 会读取这两处
+ALL_HOSTS = ("claude-code", "codex", "deepseek-harness")  # OpenCode 读取 Claude Code 和 Codex 的目录
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
 
 def host_dir(host: str, scope: str = "user", project_dir: Path | None = None) -> Path:
+    if host == "dsh":
+        host = "deepseek-harness"
     user_rel, proj_rel = HOST_DIRS[host]
     if scope == "project":
-        return (project_dir or Path.cwd()) / proj_rel
+        root = project_dir if project_dir is not None else Path.cwd()
+        if host == "deepseek-harness":
+            # Harness 从最近的 Git 根发现项目 Skill，worktree 的 .git 也可能是文件。
+            root = root.resolve()
+            for parent in (root, *root.parents):
+                if (parent / ".git").exists():
+                    return parent / proj_rel
+        return root / proj_rel
+    if host == "deepseek-harness":
+        dsh_home = os.environ.get("DSH_HOME", "")
+        if dsh_home.strip():
+            return Path(os.path.abspath(Path(dsh_home).expanduser())) / "skills"
     if host == "opencode" and sys.platform.startswith("linux") and os.environ.get("XDG_CONFIG_HOME"):
         return Path(os.environ["XDG_CONFIG_HOME"]).expanduser() / "opencode" / "skills"
     return Path.home() / user_rel
@@ -58,7 +70,7 @@ def read_frontmatter(skill_md: Path) -> dict:
 
 
 def validate(skill_dir: Path) -> list[str]:
-    """按 Agent Skills 通用约定检查，三家宿主都能识别的写法。返回问题列表（空表示通过）。"""
+    """按 Agent Skills 通用约定检查。返回问题列表（空表示通过）。"""
     problems = []
     md = skill_dir / "SKILL.md"
     if not md.is_file():
@@ -103,8 +115,9 @@ def install(dest: Path, force: bool = False, include_third_party: bool = True, d
         r = {"name": s["name"], "target": str(target), "thirdParty": s["thirdParty"]}
         if s["problems"]:
             r["status"] = "skipped: 格式问题 " + "；".join(s["problems"])
-        elif target.exists():
-            if _same(s["source"], target):
+        elif target.is_symlink() or target.exists():
+            replace_link = force and target.is_symlink()
+            if not replace_link and _same(s["source"], target):
                 r["status"] = "up-to-date"
             elif not force:
                 r["status"] = "skipped: 已存在且内容不同（加 --force 先备份再覆盖）"

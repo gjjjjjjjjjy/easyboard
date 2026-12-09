@@ -676,7 +676,7 @@ def cmd_skills_install(a) -> int:
             print(f"   {r['name']:28} {r['status']}")
             ok = ok and not r["status"].startswith(("skipped", "dry-run: skipped"))
     if a.host == "all" and not a.dest:
-        print("OpenCode 会读取以上两处目录，无需单独安装（单独安装用 --host opencode）。")
+        print("OpenCode 会读取 Claude Code 和 Codex 的目录，单独安装可用 --host opencode。")
     return 0 if ok else 1
 
 
@@ -948,12 +948,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sk.add_parser("validate", help="按 Agent Skills 通用约定检查 Skill 格式")
     p.add_argument("paths", nargs="*", help="Skill 目录；省略时检查随包的全部 Skill")
     p.set_defaults(fn=cmd_skills_validate)
-    p = sk.add_parser("install", help="安装到 Claude Code / Codex / OpenCode 的 skills 目录")
-    p.add_argument("--host", choices=["claude-code", "codex", "opencode", "all"], default="claude-code")
+    from .skills_install import HOST_DIRS
+    p = sk.add_parser("install", help="安装到 Claude Code、Codex、OpenCode 或 DeepSeek Harness")
+    p.add_argument("--host", choices=[*HOST_DIRS, "dsh", "all"], default="claude-code",
+                   help="宿主，dsh 是 deepseek-harness 的别名")
     p.add_argument("--scope", choices=["user", "project"], default="user", help="用户级或项目级目录")
     p.add_argument("--project-dir", help="--scope project 时的工程目录（默认当前目录）")
     p.add_argument("--dest", help="自定义 skills 目录（其他 Agent 宿主用，忽略 --host/--scope）")
-    p.add_argument("--force", action="store_true", help="内容不同时先备份旧目录再覆盖")
+    p.add_argument("--force", action="store_true", help="先备份不同内容的目录或旧符号链接，再安装")
     p.add_argument("--no-third-party", action="store_true", help="只装本项目的 Skill")
     p.add_argument("--dry-run", action="store_true", help="只显示将要执行的操作")
     p.set_defaults(fn=cmd_skills_install)

@@ -657,7 +657,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     body += ('<section class="wrap"><h2>自己试一下</h2><p class="sub">需要嘉立创 EDA 专业版桌面客户端（保持打开）与 Python 3.10+。</p><pre><code>'
              f'git clone {REPO}.git && cd easyboard\n'
              'python3 -m venv .venv && .venv/bin/pip install -e ".[preview]"\n'
-             '.venv/bin/easyboard skills install --host all   <span class="c"># 装进 Agent（Claude Code / Codex / OpenCode）</span>\n'
+             '.venv/bin/easyboard skills install --host all   <span class="c"># 安装到支持的 Agent 宿主</span>\n'
              '.venv/bin/easyboard doctor                      <span class="c"># 检查客户端、连接与窗口</span>\n'
              '<span class="c"># 然后对 Agent 说出你想要的板子</span></code></pre></section>')
     page = _page(f"{meta['title']} · EasyBoard", hero, body, 2, meta["wish"][:120])

@@ -25,7 +25,7 @@ EasyBoard 用同一份设计规格连接需求理解、器件选型、原理图�
 | 电源侧优先 | 电源树、电流预算、主干先布与瓶颈核对、按需铺铜、ngspice 电源网络仿真 | 已完成 |
 | 纯文本 / 视觉双通道 | 字符示意图与文字布线结果 + 原理图 / PCB 图片 | 已完成 |
 | 低 token | 每步一条命令、几行输出，失败时摘要直接给出细节 | 已完成 |
-| 零插件安装 | 只用编辑器内置 CLI；一个 Skill 即可在 Claude Code / Codex / OpenCode 中使用；macOS、Windows 与 Linux | 已完成 |
+| 零插件安装 | 只用编辑器内置 CLI；一个 Skill 可在 Claude Code、Codex、OpenCode 和 DeepSeek Harness 中使用；macOS、Windows 与 Linux | 已完成 |
 | 手册理解 | 在本地解析 PDF，回读符号并与手册引脚及规格核对 | 已接入闭环 |
 | 固件编译与烧录 | 从回读网表生成引脚配置、时钟与驱动，本地编译后烧录到目标板 | 开发中 |
 | 多模型评测 | 同一需求交给多家模型写规格，比较规格检查、离线计划与闭环成功率 | 待开发 |
@@ -544,9 +544,10 @@ ngspice 在 Windows 上用控制台版 `ngspice_con.exe`，Linux 用发行版包
 ## 11. Agent Skill 与安装
 
 - 本项目 Skill `easyboard` 与两个官方 Skill（`easyeda-cli`、`easyeda-schematic-review`，Apache-2.0，见 `skills/third_party/NOTICE.md`）一起安装。
-- 宿主目录：Claude Code `~/.claude/skills`，Codex `~/.agents/skills`，OpenCode `~/.config/opencode/skills`（OpenCode 也读取前两处，`--host all` 只装前两处）。支持 `--scope project` 装入工程仓库。
+- `--host all` 安装到 Claude Code 的 `~/.claude/skills`、Codex 的 `~/.agents/skills` 和 DeepSeek Harness 的 `~/.dsh/skills`。OpenCode 读取前两处，单独安装使用 `--host opencode`。
+- DeepSeek Harness 可用 `--host deepseek-harness` 或 `--host dsh` 单独安装。用户级目录遵循 `DSH_HOME`。`--scope project` 按最近的 Git 根目录安装到 `.dsh/skills`。会话可用 `/easyboard` 显式加载。 [DeepSeek Harness Skill 发现规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.zh.md#根目录与优先级)
 - 格式按 Agent Skills 通用约定校验（名称 1–64 位小写字母、数字、中划线且与目录一致，描述 ≤ 1024 字符）。
-- 计划扩展：WorkBuddy（按其 Skill 格式适配安装）；DeepSeek 运行器——不依赖 Agent 宿主的独立运行器，直接调用 DeepSeek API（OpenAI 兼容接口），系统提示取自 SKILL.md，工具即 easyboard 各命令（parts、pins、circuit、lint、sim、build、summary），按摘要自动调试；同一运行器换接口地址即可接入其他 OpenAI 兼容模型，用于多模型评测。
+- 计划扩展：WorkBuddy（按其 Skill 格式适配安装）；独立 API 运行器——直接调用 DeepSeek API（OpenAI 兼容接口），系统提示取自 SKILL.md，工具即 easyboard 各命令（parts、pins、circuit、lint、sim、build、summary），按摘要自动调试；同一运行器换接口地址即可接入其他 OpenAI 兼容模型，用于多模型评测。
 
 ## 12. 已确认的编辑器接口行为（4.1.126）
 

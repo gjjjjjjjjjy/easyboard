@@ -62,13 +62,13 @@ flowchart LR
 | 发版核对 | 导出 Gerber、BOM、坐标与 IPC 网表。核对必需层、料号及位号、坐标在板框内、过孔压焊盘和 PCB 网络连通性，并列出扩展库及可用的同值同封装基础库替代料。 | `release`、`build` |
 | 原位修改 | 在指定板上更新原理图与 PCB，支持跨页移动规格中的器件。可独立重布信号线，也可保留器件对象重新规划板框、排布、覆铜与布线。 | `build --target modify`、`build --target modify --relayout`、`reroute` |
 | 复现与自检 | 离线生成排布与布线计划。现有三个回归用例覆盖排布、直连、过孔、铺铜和电源策略。 | `plan`、`selftest`、`golden` |
-| Agent 运行与诊断 | 一步一行摘要，报告保存完整记录。支持 Claude Code、Codex 和 OpenCode，提供客户端连接及会话排查。 | `summary`、`doctor`、`skills install` |
+| Agent 运行与诊断 | 一步一行摘要，报告保存完整记录。支持 Claude Code、Codex、OpenCode 和 DeepSeek Harness，提供客户端连接及会话排查。 | `summary`、`doctor`、`skills install` |
 
 ## 快速上手
 
 ### 1. 环境与安装
 
-需要 **Python 3.10+** 和 **嘉立创 EDA 专业版桌面客户端 4.1.70+**。启动编辑器并使用半离线模式，工程写入本机，器件库在线查询。安装 ngspice 后可启用电源仿真。
+需要 **Python 3.10+** 和 **嘉立创 EDA 专业版桌面客户端 4.1.70+**。启动编辑器并使用半离线模式，工程写入本机，器件库在线查询。安装 ngspice 后可启用电源仿真。 [嘉立创 EDA 专业版下载](https://lceda.cn/page/download)
 
 | 平台 | 实测情况 |
 | --- | --- |
@@ -76,7 +76,7 @@ flowchart LR
 | Linux | 完成客户端定位、XDG 文档目录和连接验证。4.1.123 的半离线运行记录为 22/23 步，末步工程清单核对需要在工程所在机器完成。 |
 | Windows | 已实现客户端和文档目录查找、UTF-8 控制台及 ngspice 控制台版适配，待完整实机闭环。 |
 
-在 macOS 或 Linux 终端执行安装。
+#### macOS 安装
 
 ```sh
 git clone https://github.com/gjjjjjjjjjy/easyboard.git
@@ -87,9 +87,49 @@ python -m pip install -e ".[preview]"
 easyboard doctor
 ```
 
-Windows PowerShell 可用 `py -m venv .venv` 创建环境，再运行 `.\.venv\Scripts\python.exe -m pip install -e ".[preview]"` 和 `.\.venv\Scripts\easyboard.exe doctor`。在 Windows 上也可激活虚拟环境后直接使用 `easyboard`。
+#### Windows 独立安装
 
-`pdfplumber` 随安装用于本地读取数据手册。`[preview]` 安装 matplotlib 以生成预览图。需要从任意目录执行时，可以在仓库中用 `pipx install -e .` 或 `uv tool install -e .` 安装。
+安装 Git 和 Python 3.10+，打开 Windows 版嘉立创 EDA 专业版并切到半离线。以下命令在 PowerShell 执行。
+
+```powershell
+git clone https://github.com/gjjjjjjjjjy/easyboard.git
+Set-Location easyboard
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[preview]"
+$env:Path = (Resolve-Path .\.venv\Scripts).Path + [IO.Path]::PathSeparator + $env:Path
+easyboard.exe lint examples/stm32-min/spec.json
+easyboard.exe doctor
+```
+
+使用 DeepSeek Harness 时，安装 Node.js 24.9+，在同一个 PowerShell 窗口执行下面两条命令。进入会话后输入 `/easyboard` 加一句画板需求。 [DeepSeek Harness 官方启动说明](https://github.com/deepseek-ai/deepseek-harness#run-from-npm)
+
+```powershell
+easyboard.exe skills install --host dsh
+npx.cmd @deepseek-ai/dsh web
+```
+
+#### Linux 独立安装
+
+安装 Git 和带 `venv` 的 Python 3.10+。Debian 或 Ubuntu 缺少 `venv` 时安装 `python3-venv`。打开对应架构的 Linux 版嘉立创 EDA 专业版并切到半离线。
+
+```bash
+git clone https://github.com/gjjjjjjjjjy/easyboard.git
+cd easyboard
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[preview]"
+easyboard lint examples/stm32-min/spec.json
+easyboard doctor
+```
+
+使用 DeepSeek Harness 时，安装 Node.js 24.9+，在已激活 EasyBoard 环境的终端执行下面两条命令。进入会话后输入 `/easyboard` 加一句画板需求。 [DeepSeek Harness 官方启动说明](https://github.com/deepseek-ai/deepseek-harness#run-from-npm)
+
+```bash
+easyboard skills install --host dsh
+npx @deepseek-ai/dsh web
+```
+
+`pdfplumber` 随安装用于本地读取数据手册。`[preview]` 安装 matplotlib 以生成预览图。需要从任意目录执行时，可以在仓库根目录用 `pipx install -e ".[preview]"` 或 `uv tool install -e ".[preview]"` 安装到独立的工具环境。
 
 ### 2. 装入 Agent 宿主
 
@@ -97,7 +137,15 @@ Windows PowerShell 可用 `py -m venv .venv` 创建环境，再运行 `.\.venv\S
 easyboard skills install --host all
 ```
 
-`all` 安装到 Claude Code（`~/.claude/skills`）和 Codex（`~/.agents/skills`）的 Skill 目录，OpenCode 也读取这两处。可用 `--host claude-code`、`--host codex` 或 `--host opencode` 单独安装。`--scope project` 将 Skill 安装到当前项目的宿主目录。EasyBoard Skill 随包附带嘉立创官方的 `easyeda-cli` 和 `easyeda-schematic-review`。 [第三方 Skill 声明](easyboard/skills/third_party/NOTICE.md)
+`all` 安装到 Claude Code、Codex 和 DeepSeek Harness 的 Skill 目录。OpenCode 读取 Claude Code 与 Codex 的目录，也可使用 `--host opencode` 单独安装。`--scope project` 安装到项目的宿主目录。EasyBoard 随包附带嘉立创官方的 `easyeda-cli` 和 `easyeda-schematic-review`。 [第三方 Skill 声明](easyboard/skills/third_party/NOTICE.md)
+
+使用 **DeepSeek Harness** 时，可直接安装到其原生 Skill 目录。
+
+```sh
+easyboard skills install --host dsh
+```
+
+用户级目录为 `~/.dsh/skills`。设置 `DSH_HOME` 时使用其下的 `skills`。加 `--scope project` 时使用项目的 `.dsh/skills`。在已能运行 `easyboard` 的环境中启动 `dsh`，在会话里输入 `/easyboard` 加一句画板需求，也可以直接描述需求让宿主自动选择 Skill。 [DeepSeek Harness Skill 发现规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.zh.md#根目录与优先级)
 
 在宿主里直接描述想要的功能、接口、供电和机械约束。新板和电气改版先由独立子 Agent 预审电气方案。构建回读后，用 `easyboard review` 整理实际引脚、叠层和制造文件来源，再按改动派遣电气、PCB 和验证角色。缺少子 Agent 工具时，结果标为「待独立评审」。 [独立设计评审](easyboard/skills/easyboard/references/design-review.md)
 
