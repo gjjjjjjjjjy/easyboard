@@ -180,17 +180,15 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
 
     refs = list(fps)
     kind = {r: edge_kind(r, fps[r], hints.get(r)) for r in refs}
-    is_conn = lambda r: kind[r] is not None          # 板边器件（连接器、开关、天线、写了 edge 的器件）
-    main = max([r for r in refs if not is_conn(r)] or refs, key=lambda r: (len(fps[r]["pads"]), r))  # 板边器件不当主芯片
+    main = max(refs, key=lambda r: (kind[r] is None, len(fps[r]["pads"]), r))
     h = hints.get(main, {})
+    mcx, mcy = board.w / 2, board.h / 2
     if "atMm" in h:
         commit(main, h["atMm"][0] * MIL, h["atMm"][1] * MIL, int(h.get("rotation", 0)), "P1 提示坐标")
-    else:
-        commit(main, board.w / 2, board.h / 2, int(h.get("rotation", 0)), "P1 板子中央")
-    m = place[main]
-    mpads = {p["num"]: {**p, "ax": m["x"] + p["dx"], "ay": m["y"] + p["dy"]} for p in rotated_pads(fps[main], m["rotation"], direction)}
-    mb = board.rects[main]
-    mcx, mcy = (mb[0] + mb[2]) / 2, (mb[1] + mb[3]) / 2
+        if "edge" in h:
+            place[main]["edge"] = h["edge"]
+    elif kind[main] is None:
+        commit(main, mcx, mcy, int(h.get("rotation", 0)), "P1 板子中央")
 
     # P0：其余器件也可用 atMm 指定坐标（规格文档允许逐器件指定；主芯片在上面的 P1 处理）。
     # 已指定的器件不再参与自动排布，重叠仍由 check_pcb 的 P6 核对。连接器保留 edge 标记，电源出线走廊照常预留。
@@ -202,12 +200,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         if "edge" in hh:
             place[ref]["edge"] = hh["edge"]
 
-    def outward(p: dict) -> tuple[float, float]:
-        """焊盘位于芯片哪条边，返回该边的外法向。"""
-        d = {(-1, 0): p["ax"] - mb[0], (1, 0): mb[2] - p["ax"], (0, -1): p["ay"] - mb[1], (0, 1): mb[3] - p["ay"]}
-        return min(d, key=d.get)
-
-    connectors = [r for r in refs if r != main and is_conn(r)]
+    connectors = [r for r in refs if kind[r] is not None]
     two_pad = [r for r in refs if r != main and r not in connectors and len(fps[r]["pads"]) == 2]
     all_decaps = [r for r in two_pad if {is_ground(n) or is_power(n) for n in pins.get(r, {}).values()} == {True}
                   and any(is_ground(n) for n in pins[r].values()) and any(is_power(n) for n in pins[r].values())]
@@ -248,63 +241,15 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         if ref in place and "edge" in place[ref]:
             reserve_entry(ref, EDGE_NORMAL[place[ref]["edge"]])
 
-    # P3 去耦电容 ↔ VDD/VSS 引脚对
-    names = spec.pin_names.get(main, {})
-    power = [p for p in mpads.values() if is_power(p["net"])]
-    ground = [p for p in mpads.values() if is_ground(p["net"])]
-    power.sort(key=lambda p: (not names.get(p["num"], "").upper().startswith("VDD"), int(p["num"]) if p["num"].isdigit() else 999))
-    pairs, used = [], set()
-    for vp in power:
-        gp = min((g for g in ground if g["num"] not in used), key=lambda g: math.hypot(g["ax"] - vp["ax"], g["ay"] - vp["ay"]), default=None)
-        if gp and math.hypot(gp["ax"] - vp["ax"], gp["ay"] - vp["ay"]) <= 1.6 * MIL:
-            used.add(gp["num"])
-            pairs.append((vp, gp))
-    pairs += [(vp, None) for vp in power if all(vp is not q[0] for q in pairs)]
-    decap_pairs = {}
-    near_main = {ref: hints[ref]["near"] for ref in decaps
-                 if hints.get(ref, {}).get("near", "").startswith(main + ".")}
-    ordered = sorted(decaps, key=lambda ref: (ref not in near_main, ref not in place, len(ref), ref))
-    for ref in ordered:
-        pwr = next(k for k, v in pins[ref].items() if is_power(v))
-        candidates = [pair for pair in pairs if pair[0]["net"] == pins[ref][pwr]]
-        if ref in near_main:
-            target = near_main[ref]
-            candidates = [pair for pair in candidates if f"{main}.{pair[0]['num']}" == target]
-            if not candidates:
-                raise SpecError([f"{ref} 的 near={target} 需要指向同电源网络上尚未配对的引脚"])
-        if not candidates:
-            notes.append(f"{ref} 没有可配对的电源引脚，按普通器件放置")
-            continue
-        vp, gp = candidates[0]
-        if ref in place and ref not in near_main:
-            fixed = place[ref]
-            pad = next(q for q in rotated_pads(fps[ref], fixed["rotation"], direction) if q["num"] == pwr)
-            point = (fixed["x"] + pad["dx"], fixed["y"] + pad["dy"])
-            vp, gp = min(candidates, key=lambda pair: math.dist(point, (pair[0]["ax"], pair[0]["ay"])))
-        pairs.remove((vp, gp))
-        decap_pairs[ref] = {"vdd": vp["num"], "vss": gp["num"] if gp else None}
-        if ref in place:
-            continue
-        n = outward(vp)
-        gnd = next(k for k, v in pins[ref].items() if is_ground(v))
-        t = ((gp["ax"] - vp["ax"], gp["ay"] - vp["ay"]) if gp else (-n[1], n[0]))
-        r = _rot_aligning(fps[ref], pwr, gnd, t, direction)
-        b = bbox(rotated_pads(fps[ref], r, direction))
-        half_n = -(b[0] if n[0] > 0 else b[2]) if n[0] else -(b[1] if n[1] > 0 else b[3])
-        reach = (vp["pw"] if n[0] else vp["ph"]) / 2
-        mx = (vp["ax"] + (gp["ax"] if gp else vp["ax"])) / 2
-        my = (vp["ay"] + (gp["ay"] if gp else vp["ay"])) / 2
-        ps = {p["num"]: p for p in rotated_pads(fps[ref], r, direction)}
-        # 法向：紧贴引脚外侧；切向：电容电源焊盘与 VDD 引脚对齐，使两者能一条直线直连（P7）
-        cx = mx + n[0] * (reach + CLEAR + abs(half_n)) if n[0] else vp["ax"] - ps[pwr]["dx"]
-        cy = my + n[1] * (reach + CLEAR + abs(half_n)) if n[1] else vp["ay"] - ps[pwr]["dy"]
-        search(ref, cx, cy, r, n, f"P3 去耦 {main}.{vp['num']}" + (f"/{gp['num']}" if gp else ""), align=True)
-
     def place_connectors() -> None:
         """P2 板边器件（连接器、开关、天线、写了 edge 的器件）：固定板框时靠最近的板边；自动板框时放在器件群对应一侧，
         最后板框按它收边。"""
-        cb = (min(r[0] for r in board.rects.values()), min(r[1] for r in board.rects.values()),
-              max(r[2] for r in board.rects.values()), max(r[3] for r in board.rects.values()))
+        if board.rects:
+            cb = (min(r[0] for r in board.rects.values()), min(r[1] for r in board.rects.values()),
+                  max(r[2] for r in board.rects.values()), max(r[3] for r in board.rects.values()))
+        else:
+            # 全部器件靠边时，以板框中心作为第一轮布局的参照点。
+            cb = (mcx, mcy, mcx, mcy)
         for ref in connectors:
             if ref in place:
                 continue
@@ -357,6 +302,71 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             search(ref, x, y, r, (-nv[1], nv[0]), f"P2 {EDGE_LABEL[kind[ref]]}靠{edge}板边")
             place[ref]["edge"] = edge
             reserve_entry(ref, nv)
+
+    if main not in place:
+        # 无板内主芯片的板子用 P2 放置全部器件，再取排布结果作为主参照。
+        place_connectors()
+    m = place[main]
+    mpads = {p["num"]: {**p, "ax": m["x"] + p["dx"], "ay": m["y"] + p["dy"]} for p in rotated_pads(fps[main], m["rotation"], direction)}
+    mb = board.rects[main]
+    mcx, mcy = (mb[0] + mb[2]) / 2, (mb[1] + mb[3]) / 2
+
+    def outward(p: dict) -> tuple[float, float]:
+        """焊盘位于芯片哪条边，返回该边的外法向。"""
+        d = {(-1, 0): p["ax"] - mb[0], (1, 0): mb[2] - p["ax"], (0, -1): p["ay"] - mb[1], (0, 1): mb[3] - p["ay"]}
+        return min(d, key=d.get)
+
+    # P3 去耦电容 ↔ VDD/VSS 引脚对
+    names = spec.pin_names.get(main, {})
+    power = [p for p in mpads.values() if is_power(p["net"])]
+    ground = [p for p in mpads.values() if is_ground(p["net"])]
+    power.sort(key=lambda p: (not names.get(p["num"], "").upper().startswith("VDD"), int(p["num"]) if p["num"].isdigit() else 999))
+    pairs, used = [], set()
+    for vp in power:
+        gp = min((g for g in ground if g["num"] not in used), key=lambda g: math.hypot(g["ax"] - vp["ax"], g["ay"] - vp["ay"]), default=None)
+        if gp and math.hypot(gp["ax"] - vp["ax"], gp["ay"] - vp["ay"]) <= 1.6 * MIL:
+            used.add(gp["num"])
+            pairs.append((vp, gp))
+    pairs += [(vp, None) for vp in power if all(vp is not q[0] for q in pairs)]
+    decap_pairs = {}
+    near_main = {ref: hints[ref]["near"] for ref in decaps
+                 if hints.get(ref, {}).get("near", "").startswith(main + ".")}
+    ordered = sorted(decaps, key=lambda ref: (ref not in near_main, ref not in place, len(ref), ref))
+    for ref in ordered:
+        pwr = next(k for k, v in pins[ref].items() if is_power(v))
+        candidates = [pair for pair in pairs if pair[0]["net"] == pins[ref][pwr]]
+        if ref in near_main:
+            target = near_main[ref]
+            candidates = [pair for pair in candidates if f"{main}.{pair[0]['num']}" == target]
+            if not candidates:
+                raise SpecError([f"{ref} 的 near={target} 需要指向同电源网络上尚未配对的引脚"])
+        if not candidates:
+            notes.append(f"{ref} 没有可配对的电源引脚，按普通器件放置")
+            continue
+        vp, gp = candidates[0]
+        if ref in place and ref not in near_main:
+            fixed = place[ref]
+            pad = next(q for q in rotated_pads(fps[ref], fixed["rotation"], direction) if q["num"] == pwr)
+            point = (fixed["x"] + pad["dx"], fixed["y"] + pad["dy"])
+            vp, gp = min(candidates, key=lambda pair: math.dist(point, (pair[0]["ax"], pair[0]["ay"])))
+        pairs.remove((vp, gp))
+        decap_pairs[ref] = {"vdd": vp["num"], "vss": gp["num"] if gp else None}
+        if ref in place:
+            continue
+        n = outward(vp)
+        gnd = next(k for k, v in pins[ref].items() if is_ground(v))
+        t = ((gp["ax"] - vp["ax"], gp["ay"] - vp["ay"]) if gp else (-n[1], n[0]))
+        r = _rot_aligning(fps[ref], pwr, gnd, t, direction)
+        b = bbox(rotated_pads(fps[ref], r, direction))
+        half_n = -(b[0] if n[0] > 0 else b[2]) if n[0] else -(b[1] if n[1] > 0 else b[3])
+        reach = (vp["pw"] if n[0] else vp["ph"]) / 2
+        mx = (vp["ax"] + (gp["ax"] if gp else vp["ax"])) / 2
+        my = (vp["ay"] + (gp["ay"] if gp else vp["ay"])) / 2
+        ps = {p["num"]: p for p in rotated_pads(fps[ref], r, direction)}
+        # 法向：紧贴引脚外侧；切向：电容电源焊盘与 VDD 引脚对齐，使两者能一条直线直连（P7）
+        cx = mx + n[0] * (reach + CLEAR + abs(half_n)) if n[0] else vp["ax"] - ps[pwr]["dx"]
+        cy = my + n[1] * (reach + CLEAR + abs(half_n)) if n[1] else vp["ay"] - ps[pwr]["dy"]
+        search(ref, cx, cy, r, n, f"P3 去耦 {main}.{vp['num']}" + (f"/{gp['num']}" if gp else ""), align=True)
 
     def place_others(final: bool = False) -> list[str]:
         """P4 / P5 其余器件：沿信号网络由近到远；返回仍未放置的位号。

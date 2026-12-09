@@ -56,7 +56,8 @@ class EdgeKindTest(unittest.TestCase):
 
 class EdgePlacementTest(unittest.TestCase):
     def check(self, spec, fps, direction):
-        plan = plan_pcb(spec, fps, (0, 0), direction)
+        size = tuple(mm * MIL for mm in spec.board_mm)
+        plan = plan_pcb(spec, fps, size, direction)
         res = check_pcb(pads_from_plan(fps, plan), tuple(plan["boardMil"]), spec, plan)
         self.assertTrue(res["ok"], [r for r in res["rules"] if not r["ok"]])
         return plan, res, {p["ref"]: p for p in plan["placements"]}
@@ -86,6 +87,33 @@ class EdgePlacementTest(unittest.TestCase):
         self.assertIn("按提示靠top板边", by["LED1"]["rule"])
         p2 = next(r for r in res["rules"] if r["id"] == "P2" and r["rule"].startswith("LED1"))
         self.assertLessEqual(p2["detail"], 3)
+
+
+    def test_panel_board_honours_every_edge(self):
+        _, templates, direction = board_with_switch()
+        edges = {"SW1": "left", "H1": "right"}
+        data = {
+            "project": {"name": "panel-switch"},
+            "parts": [{"ref": "SW1", "lcsc": "C47020936"}, {"ref": "H1", "lcsc": "C492404"}],
+            "nets": {"GND": ["SW1.1", "H1.1"], "KEY": ["SW1.2", "H1.2"]},
+            "noConnect": ["SW1.3", "H1.3", "H1.4"],
+            "pcb": {"placement": {ref: {"edge": edge} for ref, edge in edges.items()}},
+        }
+        for board in ({"widthMm": 30, "heightMm": 20}, {"auto": True}):
+            with self.subTest(board=board):
+                spec = DesignSpec.from_dict({**data, "board": board})
+                pins = spec.pins_by_ref()
+                fps = {
+                    ref: {
+                        **templates[ref],
+                        "pads": [{**pad, "net": pins[ref].get(pad["num"], "")} for pad in templates[ref]["pads"]],
+                    }
+                    for ref in edges
+                }
+                _, result, by_ref = self.check(spec, fps, direction)
+                self.assertEqual({ref: part.get("edge") for ref, part in by_ref.items()}, edges)
+                edge_rules = {r["rule"].split()[0] for r in result["rules"] if r["id"] == "P2"}
+                self.assertEqual(edge_rules, set(edges))
 
 
 if __name__ == "__main__":
