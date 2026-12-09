@@ -2,7 +2,9 @@
 
 排布规则（每条在 check_pcb 中有对应检查）：
   P1 主芯片（焊盘最多的器件）放在板子中央。
-  P2 连接器放在离它所连芯片引脚最近的板边，焊盘排平行于板边，距板边 1.5 mm。
+  P2 板边器件放在离它所连芯片引脚最近的板边，距板边 1.5 mm（哪些算板边器件见 edge_kind）。
+     连接器焊盘排平行于板边、触点朝板内；开关 / 按键、天线和按提示靠边的器件让有连接的焊盘朝板内，
+     没有焊盘的一端（模块的天线端、侧拨开关的拨杆侧）朝板外。
   P3 去耦电容与芯片的 VDD/VSS 引脚对一一配对（引脚名来自手册 pinNames，缺省按网络名判断），
      紧贴该引脚对放在焊盘外侧，电源焊盘对着 VDD，地焊盘对着 VSS；电容焊盘到 VDD 焊盘 ≤ 3 mm。
   P4 信号无源器件放在所连芯片引脚外侧，连接焊盘朝向芯片；与该引脚 ≤ 6 mm。
@@ -16,10 +18,12 @@
   P7 直连对齐：P3 / P3b / P4 / P5 放置的器件，其连接焊盘与目标焊盘放在同一水平或竖直线上（只沿外法向后退避让），
      使布线时能一条直线直连（见 direct_route.py）；放不下时才左右挪，改走 45° 夹角。
 spec.pcb.placement 可逐个覆盖：{"H1": {"edge": "left"}}、{"C1": {"near": "U1.24"}}、{"U1": {"atMm": [20, 15], "rotation": 0}}。
+`edge` 对任何器件都生效：写了就把它当板边器件（如要从外面看到的指示灯、带板载天线的模块）。
 """
 from __future__ import annotations
 
 import math
+import re
 
 from .sch_layout import is_ground, is_power
 from .spec import DesignSpec, SpecError
@@ -30,6 +34,25 @@ EDGE_MARGIN = 1.5 * MIL
 CONNECTOR_GAP = 2.5 * MIL  # 自动板框时连接器与器件群的间距，留出布线通道
 VIRTUAL_BOARD = (300 * MIL, 300 * MIL)  # 自动板框时先在大画布上排布
 CONNECTOR_PREFIX = ("H", "J", "P", "CN", "CON", "USB")  # X 通常是晶振，不算连接器
+# 以下按位号的整段字母前缀认定（SW1、KEY2；不按开头字母，避免 SH1 屏蔽罩、SPK1 喇叭被当成开关）
+OPERATOR_PREFIX = {"SW", "S", "KEY", "BTN", "BUTTON"}   # 拨动开关、按键：要从板外拨、按。K 常指继电器，不算
+ANTENNA_PREFIX = {"ANT", "AE"}                          # 天线：天线端要在板边
+EDGE_LABEL = {"connector": "连接器", "operator": "开关 / 按键", "antenna": "天线", "hint": "按提示"}
+
+
+def edge_kind(ref: str, fp: dict, hint: dict | None = None) -> str | None:
+    """P2 要放到板边的器件及原因：connector（位号以 J / H / P / CN / CON / USB 开头，或焊盘全是通孔）、
+    operator（开关、按键）、antenna（天线）、hint（规格里写了 edge 的任何器件）。其余返回 None。"""
+    letters = re.match(r"[A-Za-z]*", ref).group().upper()
+    if letters in OPERATOR_PREFIX:
+        return "operator"
+    if letters in ANTENNA_PREFIX:
+        return "antenna"
+    if ref.upper().startswith(CONNECTOR_PREFIX) or all(p.get("tht") for p in fp["pads"]):
+        return "connector"
+    if "edge" in (hint or {}):
+        return "hint"
+    return None
 ALIGN_BACKOFF = 3 * MIL     # P7 对齐时沿外法向最多后退 3 mm
 ENTRY_LEN = 1.5 * MIL       # P8 电源入口走廊从焊盘端头朝板内的长度
 ENTRY_WIDTH = 20.0          # P8 走廊宽度下限（mil，与电源线宽下限一致）；网络线宽更宽时取线宽
@@ -156,8 +179,9 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         commit(ref, x, y, r, rule + "（冲突）")
 
     refs = list(fps)
-    is_conn = lambda r: r.upper().startswith(CONNECTOR_PREFIX) or all(p.get("tht") for p in fps[r]["pads"])
-    main = max([r for r in refs if not is_conn(r)] or refs, key=lambda r: (len(fps[r]["pads"]), r))  # 连接器不当主芯片
+    kind = {r: edge_kind(r, fps[r], hints.get(r)) for r in refs}
+    is_conn = lambda r: kind[r] is not None          # 板边器件（连接器、开关、天线、写了 edge 的器件）
+    main = max([r for r in refs if not is_conn(r)] or refs, key=lambda r: (len(fps[r]["pads"]), r))  # 板边器件不当主芯片
     h = hints.get(main, {})
     if "atMm" in h:
         commit(main, h["atMm"][0] * MIL, h["atMm"][1] * MIL, int(h.get("rotation", 0)), "P1 提示坐标")
@@ -277,7 +301,8 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         search(ref, cx, cy, r, n, f"P3 去耦 {main}.{vp['num']}" + (f"/{gp['num']}" if gp else ""), align=True)
 
     def place_connectors() -> None:
-        """P2 连接器：固定板框时靠最近的板边；自动板框时放在器件群对应一侧，最后板框按它收边。"""
+        """P2 板边器件（连接器、开关、天线、写了 edge 的器件）：固定板框时靠最近的板边；自动板框时放在器件群对应一侧，
+        最后板框按它收边。"""
         cb = (min(r[0] for r in board.rects.values()), min(r[1] for r in board.rects.values()),
               max(r[2] for r in board.rects.values()), max(r[3] for r in board.rects.values()))
         for ref in connectors:
@@ -305,10 +330,16 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                 ps = rotated_pads(fps[ref], r, direction)
                 b = bbox(ps)
                 along = (b[3] - b[1]) if edge in ("left", "right") else (b[2] - b[0])
-                # 触点（贴片信号 / 电源焊盘）朝板内：其中心离板边越远越好（外壳脚、通孔脚不计）
-                contacts = [q for q in ps if not q.get("tht")] or ps
-                inward = -sum(q["dx"] * nv[0] + q["dy"] * nv[1] for q in contacts) / len(contacts)
-                key = (round(along, 1), round(inward, 1))
+                if kind[ref] == "connector":
+                    # 连接器：长边贴板边；触点（贴片信号 / 电源焊盘）朝板内，其中心离板边越远越好（外壳脚、通孔脚不计）
+                    contacts = [q for q in ps if not q.get("tht")] or ps
+                    inward = -sum(q["dx"] * nv[0] + q["dy"] * nv[1] for q in contacts) / len(contacts)
+                    key = (round(along, 1), round(inward, 1))
+                else:
+                    # 开关、天线、模块等：有连接的焊盘朝板内优先，没有焊盘的一端（天线端、侧拨开关的拨杆侧）朝板外
+                    contacts = [q for q in ps if pins.get(ref, {}).get(q["num"])] or ps
+                    inward = -sum(q["dx"] * nv[0] + q["dy"] * nv[1] for q in contacts) / len(contacts)
+                    key = (round(inward, 1), round(along, 1))
                 if best is None or key > best[0]:
                     best = (key, r, b)
             _, r, b = best
@@ -323,7 +354,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             else:
                 x = {"left": EDGE_MARGIN - b[0], "right": board.w - EDGE_MARGIN - b[2]}.get(edge, min(max(ax, -b[0] + EDGE_MARGIN), board.w - b[2] - EDGE_MARGIN))
                 y = {"bottom": EDGE_MARGIN - b[1], "top": board.h - EDGE_MARGIN - b[3]}.get(edge, min(max(ay, -b[1] + EDGE_MARGIN), board.h - b[3] - EDGE_MARGIN))
-            search(ref, x, y, r, (-nv[1], nv[0]), f"P2 连接器靠{edge}板边")
+            search(ref, x, y, r, (-nv[1], nv[0]), f"P2 {EDGE_LABEL[kind[ref]]}靠{edge}板边")
             place[ref]["edge"] = edge
             reserve_entry(ref, nv)
 
@@ -813,7 +844,7 @@ def plan_pcb(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, flo
                          + f"（面积 + 飞线 {v:.0f}，默认方案 {cost(base)[1]:.0f}）")
     for pl in plan["placements"]:
         if pl["ref"] in conns:
-            pl["rule"] = pl["rule"].replace("P2 连接器", "P2b 自动选板边：连接器", 1)
+            pl["rule"] = pl["rule"].replace("P2 ", "P2b 自动选板边：", 1)
     return plan
 
 

@@ -1,0 +1,92 @@
+"""P2 板边器件：连接器之外，开关 / 按键、天线和写了 edge 的器件也放到板边，并由 check_pcb 核对距板边距离。"""
+import json
+import unittest
+from pathlib import Path
+
+from easyboard.design.pcb_place import EDGE_NORMAL, MIL, check_pcb, edge_kind, pads_from_plan, plan_pcb
+from easyboard.design.route_plan import load_footprints
+from easyboard.design.spec import DesignSpec
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# 侧拨开关 MSK12C02 的封装焊盘（555-breathe 实测读回）：1–3 脚一排在一条长边，4 脚是四个固定脚
+SLIDE_SWITCH = [
+    {"num": "1", "dx": -88.6, "dy": 66.9, "rot": 90, "w": 60, "h": 23.6, "tht": False},
+    {"num": "2", "dx": 29.5, "dy": 66.9, "rot": 90, "w": 60, "h": 23.6, "tht": False},
+    {"num": "3", "dx": 88.6, "dy": 66.9, "rot": 90, "w": 60, "h": 23.6, "tht": False},
+    {"num": "4", "dx": -141.7, "dy": 23.6, "rot": 180, "w": 47.2, "h": 27.6, "tht": False},
+    {"num": "4", "dx": -141.7, "dy": -66.9, "rot": 180, "w": 47.2, "h": 27.6, "tht": False},
+    {"num": "4", "dx": 141.7, "dy": -66.9, "rot": 180, "w": 47.2, "h": 27.6, "tht": False},
+    {"num": "4", "dx": 141.7, "dy": 23.6, "rot": 180, "w": 47.2, "h": 27.6, "tht": False},
+]
+
+
+def board_with_switch(hints: dict | None = None):
+    """stm32-min 加一颗侧拨开关 SW1：1 脚接地，2 脚接 U1.10（按键输入）。"""
+    data = json.loads((ROOT / "examples/stm32-min/spec.json").read_text(encoding="utf-8"))
+    data["parts"].append({"ref": "SW1", "lcsc": "C47020936"})
+    data["nets"]["GND"].append("SW1.1")
+    data["nets"]["KEY"] = ["U1.10", "SW1.2"]
+    data["noConnect"] = ["SW1.3"]
+    if hints:
+        data.setdefault("pcb", {})["placement"] = hints
+    spec = DesignSpec.from_dict(data)
+    fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-min.footprints.json")
+    net_of = {pin: net for net, ends in spec.nets.items() for pin in ends}
+    fps["SW1"] = {"primitiveId": "sw1", "pads": [{**p, "net": net_of.get(f"SW1.{p['num']}", "")} for p in SLIDE_SWITCH]}
+    return spec, fps, direction
+
+
+class EdgeKindTest(unittest.TestCase):
+    def test_recognised_by_whole_letter_prefix(self):
+        smd = {"pads": [{"tht": False}, {"tht": False}]}
+        tht = {"pads": [{"tht": True}, {"tht": True}]}
+        self.assertEqual(edge_kind("J1", smd), "connector")
+        self.assertEqual(edge_kind("USB2", smd), "connector")
+        self.assertEqual(edge_kind("X1", tht), "connector")          # 焊盘全是通孔
+        self.assertEqual(edge_kind("SW1", smd), "operator")
+        self.assertEqual(edge_kind("SW2", tht), "operator")         # 通孔按键仍按开关处理
+        self.assertEqual(edge_kind("KEY1", smd), "operator")
+        self.assertEqual(edge_kind("ANT1", smd), "antenna")
+        self.assertIsNone(edge_kind("SH1", smd))                    # 屏蔽罩不是开关
+        self.assertIsNone(edge_kind("K1", smd))                     # K 常指继电器
+        self.assertIsNone(edge_kind("LED1", smd))
+        self.assertEqual(edge_kind("LED1", smd, {"edge": "top"}), "hint")
+
+
+class EdgePlacementTest(unittest.TestCase):
+    def check(self, spec, fps, direction):
+        plan = plan_pcb(spec, fps, (0, 0), direction)
+        res = check_pcb(pads_from_plan(fps, plan), tuple(plan["boardMil"]), spec, plan)
+        self.assertTrue(res["ok"], [r for r in res["rules"] if not r["ok"]])
+        return plan, res, {p["ref"]: p for p in plan["placements"]}
+
+    def test_switch_goes_to_an_edge_with_its_pins_inward(self):
+        spec, fps, direction = board_with_switch()
+        plan, res, by = self.check(spec, fps, direction)
+        sw = by["SW1"]
+        self.assertIn("开关 / 按键靠", sw["rule"])
+        self.assertIn("edge", sw)
+        p2 = next(r for r in res["rules"] if r["id"] == "P2" and r["rule"].startswith("SW1"))
+        self.assertLessEqual(p2["detail"], 3)
+        # 接线的一排焊盘朝板内：它离板边比器件中心远（拨杆一侧朝板外）
+        nx, ny = EDGE_NORMAL[sw["edge"]]
+        pads = pads_from_plan(fps, plan)["SW1"]["pads"]
+        wired = [q for q in pads if q["num"] in ("1", "2")]
+        outward = sum(q["x"] * nx + q["y"] * ny for q in wired) / len(wired)
+        self.assertLess(outward, sw["x"] * nx + sw["y"] * ny - 20)
+
+    def test_edge_hint_applies_to_any_part(self):
+        spec, fps, direction = board_with_switch()
+        _, _, by = self.check(spec, fps, direction)
+        self.assertNotIn("edge", by["LED1"])                       # 没写 edge 的指示灯照常靠限流电阻
+        spec, fps, direction = board_with_switch({"LED1": {"edge": "top"}})
+        _, res, by = self.check(spec, fps, direction)
+        self.assertEqual(by["LED1"]["edge"], "top")
+        self.assertIn("按提示靠top板边", by["LED1"]["rule"])
+        p2 = next(r for r in res["rules"] if r["id"] == "P2" and r["rule"].startswith("LED1"))
+        self.assertLessEqual(p2["detail"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
