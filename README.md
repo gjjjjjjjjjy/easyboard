@@ -14,11 +14,11 @@
   <a href="https://gjjjjjjjjjy.github.io/easyboard">在线展示</a>
 </p>
 
-说出你想要的板子，EasyBoard Agent 制定方案、核对立创器件、写设计规格，通过**嘉立创 EDA 专业版**完成原理图、电源仿真和 PCB 布局布线，并导出与核对制造文件。全流程还包括根据硬件引脚和接口编写软件、本地编译并烧录固件。每一阶段的核对结果交回 Agent，供它定位问题、修改方案和重跑。
+说出你想要的板子，EasyBoard Agent 制定方案、核对立创器件、写设计规格，通过**嘉立创 EDA 专业版**完成原理图、电源仿真和 PCB 布局布线，并导出与核对制造文件。每个硬件阶段的核对结果交回 Agent，供它定位问题、修改方案和重跑。
 
-**当前进度**　硬件设计与发版闭环已经实跑验证。**软件编写、固件编译与烧录处于开发中**，计划接入构建、烧录和相关错误的自动调试。
+**当前进度**　硬件设计与发版闭环已经实跑验证。**软件编写、固件编译与烧录处于开发中**。计划根据硬件引脚和接口编写软件，接入本地编译、目标板烧录和相关错误的自动调试。
 
-当前面向以 MCU 为核心的中小型板卡，包括控制板、传感器与采集板、USB 转接与调试工具、电源模块和物联网节点。板卡规格支持双层、四层、六层与八层，多层板的信号层、参考地、内层载流与制造文件按铜层核对。四层、六层已接入 USB 2.0 HS 外层差分几何核对，更多高速接口列在路线图中。 [多层板硬件资料](easyboard/skills/easyboard/references/hardware/multilayer.md) · [多层板设计](docs/design.md#多层板设计) · [路线图](docs/design.md#13-路线图)
+当前面向以 MCU 为核心的中小型板卡，包括控制板、传感器与采集板、USB 转接与调试工具、电源模块和物联网节点。板卡规格支持双层、四层、六层与八层，多层板的信号层、参考地、内层载流与制造文件按铜层核对。 [多层板硬件资料](easyboard/skills/easyboard/references/hardware/multilayer.md) · [多层板设计](docs/design.md#多层板设计) · [路线图](docs/design.md#13-路线图)
 
 ## 工作流程
 
@@ -41,7 +41,7 @@ flowchart LR
 | 选型与规格 | 根据输入范围、电流、散热和封装定方案，把立创料号、引脚、网络和功能块写进 `spec.json`。 | 核对料号、封装及基础库归属，按电路模板算元件值，检查悬空网络、电流预算和引脚名。 |
 | 原理图与仿真 | 根据网表、数据手册和仿真结果复核方案。 | 按功能块绘图，回读网表逐脚校验。用 ngspice 检查电压、压差余量、功耗、LED 电流等，另做器件降额核对。 |
 | PCB 与发版 | 根据报告调整功能分组、连接器朝向和机械约束。 | 规则排布、电源主干先布、直连、铺铜和过孔，回读连通性及 DRC，导出并核对制造文件。 |
-| 独立评审 | 主 Agent 按改动派遣电气、PCB 和验证角色，接受的缺陷修订后复核。 | 提供同一次运行的网表、PCB 读回和制造文件，供各角色按用户需求查证。 |
+| 独立评审 | 新板和电气改版先做独立预审。构建后，主 Agent 按改动派遣电气、PCB 和验证角色，根据确认的缺陷修订设计并重跑。 | `easyboard review` 整理规格、符号和同一版次的网表、PCB 读回及发版来源，供各角色按用户需求查证。 |
 | 软件与固件 · 开发中 | 根据硬件规格编写应用逻辑，按编译和烧录报告定位问题。 | 计划从回读网表生成引脚配置、时钟和外设初始化，接入本地编译和目标板烧录。 |
 | 自动调试 | 读失败摘要，修正规格或方案后重跑。 | 写入各步骤的输入输出、失败原因和位置，保留文字版与图形版检查资料。硬件阶段已接入。 |
 
@@ -54,13 +54,14 @@ flowchart LR
 | 硬件闭环 | 规格检查、原理图、引脚与网表核对、仿真、布局、布线、覆铜与过孔、DRC 和发版，每步回读核对。 | `build` |
 | 立创选型 | 按关键词查候选，按 C 编号核对型号、符号、封装和基础库 / 扩展库，筛除社区伪编号。 | `parts --search`、`parts`、`pins` |
 | 数据手册 | 下载 PDF 后在本地提取引脚编号、名称、类型和可识别的复用功能，与编辑器符号比对，支持写入规格 `pinNames`。摘要标出待人工核对的引脚。 | `datasheet` |
+| 未接引脚核对 | 画图前按实际符号逐脚检查 `nets` 和 `noConnect`。必接脚漏连或脚号不存在时停止，并列出位号和脚号。有意不接的其他引脚用 `noConnect` 声明。 | `build` 的 `floating_pins`、`review --read-symbols` |
 | 常用器件表 | 收录 1,014 个已从器件库核对的常用器件，基础库优先。包括 E24 电阻、常用电容、二极管、TVS、MOSFET、晶振、磁珠、保险丝、连接器、运放和接口芯片，并提供可用的符号脚序。 | `common` |
 | 电路模板 | 16 个模板覆盖降压、线性稳压、输入防护、USB-C、RS-485、光耦输入、继电器、传感器、指示灯、按键、复位、晶振和分压等，元件值由程序计算。 | `circuit list`、`circuit show`、`circuit add` |
 | 电源设计 | 生成电源树及电流预算，按输入、负载与热条件对比 LDO 和降压方案。电源主干优先布线，报告最窄处承载电流并按需铺铜。 | `circuit power`、`build` |
 | 硬件知识与计算 | 按主题查器件、拓扑、布局、EMC 与安规、接口、热设计、信号完整性和量产验证。计算占空比、纹波、损耗、效率、降额、电解电容寿命、死区、I²C 上拉和 ADC 源阻抗等。 | `calc`、[硬件知识索引](easyboard/skills/easyboard/references/hardware/index.md) |
 | 降额核对 | 用立创参数和规格电压、电流估算应力，覆盖电容、二极管、TVS 钳位电压、MOSFET、保险丝、稳压器、降压电感饱和电流及电阻最坏功耗。依据不足的项目列出原因。 | `lint --parts`、`build` |
-| 发版核对 | 导出 Gerber、BOM、坐标与 IPC 网表。核对必需层、料号及位号、坐标在板框内、过孔压焊盘和 PCB 网络连通性，并列出扩展库及可用的同值同封装基础库替代料。 | `release`、`build` |
-| 原位修改 | 在指定板上更新原理图与 PCB，支持跨页移动规格中的器件。可独立重布信号线，也可保留器件对象重新规划板框、排布、覆铜与布线。 | `build --target modify`、`build --target modify --relayout`、`reroute` |
+| 发版核对 | 导出 Gerber、BOM、坐标与 IPC 网表。核对必需层、料号及位号、坐标在板框内、过孔压焊盘和 PCB 网络连通性，并列出扩展库及可用的同值同封装基础库替代料。记录 PCB ID、构建和设计规格的对应关系。 | `release`、`build` |
+| 原位修改 | 在指定板上更新原理图与 PCB，支持换料和跨原理图页移动器件。导入 PCB 后按位号和料号核对新件及旧件残留。可独立重布信号线，也可原位重规划板框、排布、覆铜与布线。 | `build --target modify`、`build --target modify --relayout`、`reroute` |
 | 复现与自检 | 离线生成排布与布线计划。现有三个回归用例覆盖排布、直连、过孔、铺铜和电源策略。 | `plan`、`selftest`、`golden` |
 | Agent 运行与诊断 | 一步一行摘要，报告保存完整记录。支持 Claude Code、Codex、OpenCode 和 DeepSeek Harness，提供客户端连接及会话排查。 | `summary`、`doctor`、`skills install` |
 
@@ -202,6 +203,12 @@ macOS 可用 `brew install ngspice`。Linux 可使用 `sudo apt install ngspice`
 
 程序用相同的间距规则做排布与读回核对。`atMm` 用于固定板框下的机械约束，例如安装孔、按键和接口。 [完整布局规则](easyboard/skills/easyboard/references/layout-rules.md) · [布线指南](easyboard/skills/easyboard/references/routing-guide.md)
 
+### 实际铜线验收
+
+布线完成后，从嘉立创 EDA 回读实际铜线，按网络和铜层追踪连续线段。在线宽、间距、连通性和回流满足要求时，优先用直线，尽量减少转角。连续铜线用 **45° 过渡，禁止直接折成 90°**。走线形状和 DRC 分别核对。
+
+采用 `chamfer45` 或 `free45` 时，EasyBoard 会检查实际铜线上的同向短台阶。在间距允许且能保留端点、线宽和同网接点时，将短台阶合并为一次 45° 转接，再重铺铜并复查 DRC。`routing.md` 列出待复核的网络、铜层和位置。 [走线形状验收规则](easyboard/skills/easyboard/references/routing-guide.md#走线形状验收)
+
 ## 命令示例
 
 ### 查料、生成电路和计算参数
@@ -228,6 +235,8 @@ easyboard lint examples/stm32-ldo/spec.json --parts tests/fixtures/stm32-ldo.par
 easyboard sim examples/stm32-ldo/spec.json --parts tests/fixtures/stm32-ldo.parts.json
 easyboard plan examples/stm32-ldo/spec.json --footprints tests/fixtures/stm32-ldo.footprints.json
 easyboard summary --board stm32-ldo
+easyboard review --spec examples/stm32-ldo/spec.json --read-symbols
+easyboard review "runs/构建目录" --spec examples/stm32-ldo/spec.json --release "runs/发版目录/release"
 easyboard boards --project demo1
 easyboard inspect --project demo1 --board stm32-ldo
 easyboard release --project demo1 --board stm32-ldo --spec examples/stm32-ldo/spec.json
@@ -247,18 +256,6 @@ easyboard showcase "runs/运行目录名" --meta meta.json
 
 `selftest` 在不开编辑器的情况下跑测试和规格检查。规则有意变更时用 `golden` 更新已有的回归存档。`evidence` 按示例规格中的工程名和板名查找最近一次通过的设计运行，汇总到 `docs/evidence/<示例目录名>/`。`showcase` 使用指定的运行目录与元数据生成展示页。 [在线展示](https://gjjjjjjjjjy.github.io/easyboard/)
 
-## 设计规格与验证
-
-同一份 JSON 描述器件、网络、电源属性、功能块、板框和排布约束。仓库中的三个回归用规格可以用于离线核对，也可在编辑器中运行完整流程。 [规格字段说明](easyboard/skills/easyboard/references/spec-format.md)
-
-| 回归用规格 | 用来验证 |
-| --- | --- |
-| [STM32 最小系统](examples/stm32-min/spec.json) | STM32F103C8T6、去耦、BOOT0 下拉、指示灯、SWD |
-| [STM32 + LDO](examples/stm32-ldo/spec.json) | 5 V 输入与 AMS1117-3.3、网络电流和分区铺铜 |
-| [CH340 转串口](examples/ch340-usb-serial/spec.json) | USB-C、CH340C、CC 下拉、VBUS 电容、指示灯、串口排针 |
-
-现有测试覆盖规格检查、原理图和 PCB 排布、走线、过孔、降额、仿真及发版数据核对。复杂板验证计划包括工业采集 / 控制节点、双路电机驱动板，以及按原需求复刻已有板卡并与人工设计对照。 [验收标准与记录](docs/acceptance.md) · [运行证据](docs/evidence/)
-
 ## 运行结果
 
 每次运行在 `runs/<时间>-<工程>/` 留下可逐步核对的记录。
@@ -272,7 +269,7 @@ easyboard showcase "runs/运行目录名" --meta meta.json
 | `pcb_routed.png`、`routing.md` | 布线图和文字版本，显示各铜层走线（多层板内层分色）、过孔、直连与读回结果 |
 | `routing_plan.json`、`pcb_rules.json` | 电源树、直连、线宽及依据、铺铜、过孔与布线参数 |
 | `sim/sim.md`、`sim/sim.cir` | 电源仿真结果与 ngspice 网表 |
-| `release/` | Gerber、BOM、坐标文件及 IPC 网表 |
+| `release/` | Gerber、BOM、坐标文件及 IPC 网表。`release.json` 关联 PCB ID、构建和规格。声明差分对时，`impedance.json` 记录生产叠层与几何读回结果。 |
 
 ## 项目文档
 
