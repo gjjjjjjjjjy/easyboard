@@ -69,6 +69,19 @@ class PinEvidence(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("shapely"),"optional geometry dependencies")
 class CopperEvidence(unittest.TestCase):
+    def test_common_supply_pad_exits_keep_local_width_and_layer(self):
+        m=script("trace_span")
+        pad=dict(num="2",x=100,y=100,w=20,h=10,rot=0,shape="RECT",net="VIN",tht=False,layer=1)
+        def line(ly,x,y,X,Y,w):return dict(net="VIN",layer=ly,x0=x,y0=y,x1=X,y1=Y,width=w)
+        data={"pads":{"U2":{"pads":[pad]}},"lines":[line(1,100,100,125,100,5),
+              line(1,125,100,300,100,48),line(2,100,100,130,100,20)],
+              "vias":[],"fills":[{"net":"VIN","layer":2}],"arcNets":[]}
+        rows=m.pad_exits(data,"VIN",["U2.2"])
+        self.assertEqual(rows["sameNetFillLayers"],[2])
+        exits=rows["pads"][0]["trackExits"]
+        self.assertEqual([(q["widthMil"],q["layer"]) for q in exits],[(5,1)])
+        self.assertAlmostEqual(exits[0]["firstSegmentMm"],15*.0254)
+
     def test_mirrored_contacts_include_full_branch_and_layer_change(self):
         m=script("trace_span")
         def pad(n,x,y):return {"num":n,"x":x,"y":y,"rot":0,"w":2,"h":2,"net":"D","layer":1,"shape":"RECT","tht":False}

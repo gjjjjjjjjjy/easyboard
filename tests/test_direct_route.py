@@ -55,6 +55,15 @@ class ShapeTest(unittest.TestCase):
 class PlanTest(unittest.TestCase):
     props = {"A": {"kind": "signal", "widthMil": 8}, "B": {"kind": "signal", "widthMil": 8}, "GND": {"kind": "ground"}}
 
+    def test_short_power_entry_keeps_its_simultaneous_load_width(self):
+        pads={"J1":{"pads":[pad("1",100,200,"5V_IN",40,40)]},
+              "U1":{"pads":[pad("2",195,200,"5V_IN",12,28)]}}
+        for current,expected in ((1200,48),(100,12)):
+            props={"5V_IN":{"kind":"power","currentMa":current,"widthMil":48}}
+            tracks=plan_direct(pads,(420,370),props,None)["tracks"]
+            self.assertEqual(len(tracks),1)
+            self.assertEqual(tracks[0]["width"],expected)
+
     def test_straight_when_clear(self):
         pads = {"R1": {"pads": [pad("1", 100, 100, "A"), pad("2", 140, 100, "GND")]},
                 "U1": {"pads": [pad("1", 200, 100, "A"), pad("2", 200, 160, "B")]},

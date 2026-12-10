@@ -122,12 +122,50 @@ def measure(data, net, first, last):
             "widthsMil":sorted({t["width"] for t in tracks}),
             "scope":"实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"}
 
+def pad_exits(data, net, pins):
+    """从所选焊盘边缘向外量真实铜线，保留每个出口的层、宽度、坐标和首段长度。"""
+    out=[]
+    for name in pins:
+        ref,num=name.rsplit(".",1)
+        selected=[p for p in data["pads"][ref]["pads"] if p["num"]==num and p["net"]==net]
+        if len(selected)!=1:
+            raise ValueError(f"{name} 在 {net} 上匹配 {len(selected)} 个焊盘，需查原生焊盘编号")
+        pad,=selected
+        poly=land(pad)
+        rows=[]
+        for line in data["lines"]:
+            if line["net"]!=net or not (pad["tht"] or line["layer"]==pad["layer"]):
+                continue
+            copper=LineString([(line["x0"],line["y0"]),(line["x1"],line["y1"])])
+            if copper.is_empty or copper.distance(poly)>EPS:
+                continue
+            for segment in chunks(copper.difference(poly)):
+                ends=list(segment.coords)
+                for i,xy in enumerate(ends):
+                    if Point(xy).distance(poly.boundary)<=EPS and not poly.covers(Point(ends[1-i])):
+                        rows.append({"layer":line["layer"],"widthMil":line["width"],
+                                     "edgeMm":[round(v*MIL,5) for v in xy],
+                                     "nextVertexMm":[round(v*MIL,5) for v in ends[1-i]],
+                                     "firstSegmentMm":round(segment.length*MIL,5)})
+        rows.sort(key=lambda row:(row["widthMil"],row["layer"],row["edgeMm"]))
+        out.append({"pad":name,"trackExits":rows,"viaCentersInLand":[[round(v["x"]*MIL,5),round(v["y"]*MIL,5)]
+                    for v in data["vias"] if v["net"]==net and poly.covers(Point(v["x"],v["y"]))]})
+    return {"net":net,"pads":out,"sameNetFillLayers":sorted({f["layer"] for f in data["fills"] if f["net"]==net}),
+            "containsArcs":net in data["arcNets"],
+            "scope":"所选焊盘的直线中心线出口。并行分流、覆铜、焊盘铜皮侧面相接和过孔载流需从 CAM 与负载工况另行核对。"}
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for k in ("readback","net","first","last"):
+    for k in ("readback","net"):
         p.add_argument(k)
-    a=p.parse_args();data=json.loads(Path(a.readback).read_text())
+    p.add_argument("pins",nargs="+")
+    p.add_argument("--pad-exits",action="store_true",help="量各焊盘出线宽度及首段长度")
+    a=p.parse_args()
+    if not a.pad_exits and len(a.pins)!=2:p.error("追踪长度需要起点和终点两个焊盘")
+    data=json.loads(Path(a.readback).read_text())
     try:
-        print(json.dumps(measure(data["output"] if "output" in data else data,a.net,a.first,a.last),ensure_ascii=False,indent=2))
+        pcb=data["output"] if "output" in data else data
+        result=pad_exits(pcb,a.net,a.pins) if a.pad_exits else measure(pcb,a.net,*a.pins)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
     except ValueError as exc:
         p.exit(1,f"{exc}\n")

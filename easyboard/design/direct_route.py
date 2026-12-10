@@ -376,7 +376,11 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
         if e.get("trunk") and e["sameRef"] and not e.get("bridge"):  # 稳压器同网络的两脚（如 AMS1117 的 VOUT 脚与散热片）：按焊盘宽度连，不让它成为瓶颈
             return round(max(w, min(e["padMin"], TRUNK_SAME_REF_MAX)), 2)
         if e["length"] <= NECK_LEN and e["padMin"] < w:
-            w = max(e["padMin"], min(w, signal_floor))
+            neck = max(e["padMin"], min(w, signal_floor))
+            # 整轨电流用于入口和公共主干；个别 MCU 供电脚的本地去耦支路不能按整板满载计。
+            common_path = e["trunk"] or e["entry"]
+            if not common_path or _carries(neck,props[e["net"]]):
+                w = neck
         return round(w, 2)
 
     done = set()
