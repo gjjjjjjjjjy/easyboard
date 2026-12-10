@@ -14,7 +14,7 @@ OUTER_COPPER_MM = 0.035   # 外层 1 oz（IPC-2221 线宽公式的 1 oz = 1.378 
 
 
 # 1.6 mm 外层非共面微带，90 Ω。取 docs/design.md 的 USB 2.0 专项估算。
-USB2_OUTER_GEOMETRY = {"JLC04161H-7628": (11.0, 8.0), "JLC06161H-3313": (6.7, 12.0)}
+USB2_OUTER_GEOMETRY = {"JLC04161H-7628": (11.0, 8.0), "JLC04161H-3313": (6.7, 12.0), "JLC06161H-3313": (6.7, 12.0)}
 
 
 def inner_copper_oz(layers: int, fab_reference: str | None = None) -> float | None:

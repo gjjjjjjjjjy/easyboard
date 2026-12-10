@@ -142,6 +142,46 @@ class DifferentialTest(unittest.TestCase):
         self.assertFalse(outcome["ok"])
         self.assertIn("线距"," ".join(outcome["pairs"][0]["problems"]))
 
+    def test_four_layer_3313_matches_both_physical_outer_sections(self):
+        from easyboard.fab import profile
+        from easyboard.design.stackup import USB2_OUTER_GEOMETRY
+        four,six="JLC04161H-3313","JLC06161H-3313"
+        c4,c6=profile(4),profile(6)
+        a,b=c4["stackups"][four]["layers"],c6["stackups"][six]["layers"]
+        self.assertEqual(a[:3],b[:3])
+        self.assertEqual(a[-3:],[[x.replace("L5","L3").replace("L6","L4"),y] for x,y in b[-3:]])
+        self.assertEqual(c4["dielectric"],c6["dielectric"])
+        self.assertEqual(USB2_OUTER_GEOMETRY[four],USB2_OUTER_GEOMETRY[six])
+        raw,pads=fixture(4);raw["board"]["stackup"]=four
+        raw["pcb"]["routing"]["differentialPairs"][0]["endLayer"]="top"
+        for p,y in zip(pads["H2"]["pads"],(407.9,392.1)):
+            p.update(y=y,w=33.5,h=7.9,layer=1,tht=False)
+        for num,y in (("3",423.7),("4",376.3)):
+            pads["H2"]["pads"].append(dict(num=num,net="3V3",x=1050,y=y,w=33.5,h=7.9,layer=1,tht=False))
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(4,four),"GND")
+        tracks,vias=route_pairs(pairs,pads,(1200,800),[],[],[])
+        geom={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+              "fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1200,800)]} for ly in (15,16)]}
+        result=check_pairs(pairs,geom,"GND",1.6)
+        self.assertTrue(result["ok"],result)
+
+    def test_small_longitudinal_margin_with_two_45_degree_turns(self):
+        raw,pads=fixture(4);raw["board"]["stackup"]="JLC04161H-3313"
+        raw["pcb"]["routing"]["differentialPairs"][0]["endLayer"]="top"
+        for i,pad in enumerate(pads["H1"]["pads"]):
+            pad.update(x=150,y=400+(1,-1)[i]*9.35,w=8,h=6)
+        for i,pad in enumerate(pads["H2"]["pads"]):
+            pad.update(x=464,y=700+(1,-1)[i]*9.35,w=8,h=6)
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")
+        tracks,vias=route_pairs(pairs,pads,(1000,950),[],[],[])
+        geom={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+              "fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1000,950)]} for ly in (15,16)]}
+        result=check_pairs(pairs,geom,"GND",1.6)
+        self.assertTrue(result["ok"],result)
+        self.assertLess(result["pairs"][0]["skewMm"],0.01)
+
     def test_pair_rejects_a_missing_or_wrong_production_stackup(self):
         raw, _ = fixture(4)
         raw["board"].pop("stackup")

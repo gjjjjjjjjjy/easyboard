@@ -141,7 +141,13 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
             corners=[(x-center[0],y-center[1]) for x in (x0,x1) for y in (y0,y1)]
             along=[dot(c,direction) for c in corners]
             across=[dot(c,normal) for c in corners]
-            if min(along)<=0<=max(along) and min(across)<half and max(across)>-half:
+            # 细脚距封装需向外展开，两侧相邻的电源或信号脚也可能挡住扇出。
+            # 把两线中心从实际脚距到目标节距的扫过范围投影到焊盘列上。
+            clearance=TRACK_CLEAR+pair["widthMil"]/2
+            bands=[sorted((sg*half,sg*pitch/2)) for sg in (-1,1)]
+            near_launch=any(min(across)-clearance<high and max(across)+clearance>low for low,high in bands)
+            between=min(across)<half and max(across)>-half
+            if min(along)<=0<=max(along) and (near_launch or between):
                 escape=max(escape,max(along)+TRACK_CLEAR+pair["widthMil"]/2+0.01)
         return escape
     head=straight_escape(start,a,forward)
@@ -189,8 +195,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
     for peak in peaks:
         up,down=abs(peak),abs(delta-peak)
         spare=right-left-up-down
-        # 斜线过短时，内侧平移线会退回到前一段。平行起落各至少留一倍节距。
-        if spare<pitch or (0.01<up<pitch/2) or (0.01<down<pitch/2): continue
+        if spare<=0: continue
         for xfrac,yfrac in ((.25,.5),(.05,.9),(.05,.4),(.55,.4),(.4,.2)):
             x0=left+spare*xfrac
             x1=x0+up+spare*yfrac
@@ -201,6 +206,12 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
                 if len(spine)>1 and dot(unit(spine[-2],spine[-1]),unit(spine[-1],v))>.999999:
                     spine[-1]=v
                 else: spine.append(v)
+            # 内侧偏移线在折点切掉 d*tan(theta/2)。逐段用实际角度核算，避免短段回折，
+            # 也避免把不足一个完整节距、却能合法容纳两个 45° 转角的走廊拒掉。
+            dirs=[(1,0)]+[unit(p,q) for p,q in zip(spine,spine[1:])]+[(1,0)]
+            cut=[pitch/2*abs(u[0]*v[1]-u[1]*v[0])/(1+dot(u,v)) for u,v in zip(dirs,dirs[1:])]
+            if any(math.dist(p,q)<=cut[j]+cut[j+1]+0.01 for j,(p,q) in enumerate(zip(spine,spine[1:]))):
+                continue
             paths=build(spine)
             bad=next((why for tr in paths if (why:=obstacles.clear(tr["net"],tr["points"],tr["width"],identify_pad=True))),None)
             if bad is None: return paths

@@ -238,7 +238,7 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
         problems.append("pcb.routing.differentialPairs 需要填写数组")
         return []
     if raw and (not isinstance(stackup_name, str) or stackup_name not in USB2_OUTER_GEOMETRY):
-        problems.append("USB 2.0 高速差分对需要明确的 board.stackup（四层 JLC04161H-7628 或六层 JLC06161H-3313；八层没有收录板厂公开叠层，暂不支持）")
+        problems.append("USB 2.0 高速差分对需要明确的 board.stackup（四层 JLC04161H-7628、JLC04161H-3313 或六层 JLC06161H-3313；八层没有收录板厂公开叠层，暂不支持）")
     pairs, names, used = [], set(), set()
     for index, item in enumerate(raw):
         if not isinstance(item, dict):
