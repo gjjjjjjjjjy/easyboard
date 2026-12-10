@@ -115,6 +115,25 @@ class GoldenTest(unittest.TestCase):
         b = json.dumps(plan_offline(spec, fps, direction), sort_keys=True)
         self.assertEqual(a, b)
 
+    def test_p3_pairs_capacitors_on_supply_rails_only(self):
+        from easyboard.design.spec import Part
+        from copy import deepcopy
+        spec = DesignSpec.load(ROOT / "examples/stm32-min/spec.json")
+        fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-min.footprints.json")
+        ref = "C1"
+        pp = spec.pins_by_ref()[ref]
+        supply = next(n for n in pp.values() if n != "GND")
+        spec.parts.append(Part("R88","C25744"))
+        fps["R88"] = deepcopy(fps[ref])
+        for k,n in pp.items():
+            spec.nets[n].append(f"R88.{k}")
+        plan = plan_pcb(spec,fps,(40*MIL,40*MIL),direction)
+        self.assertNotIn("R88",plan["decapPairs"])
+        self.assertIn(ref,plan["decapPairs"])
+        spec.net_props[supply] = {"kind":"signal"}
+        plan = plan_pcb(spec,fps,(40*MIL,40*MIL),direction)
+        self.assertNotIn(ref,plan["decapPairs"])
+
     def test_fixed_capacitor_still_claims_its_power_pin_and_checks_distance(self):
         spec = DesignSpec.load(ROOT / "examples/stm32-ldo/spec.json")
         spec.board_auto = False

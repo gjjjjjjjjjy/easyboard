@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 import re
 
-from .sch_layout import is_ground, is_power
+from .netclass import net_kind
 from .spec import DesignSpec, SpecError
 from .stackup import USB2_OUTER_GEOMETRY
 
@@ -161,6 +161,10 @@ def _rot_aligning(fp: dict, a: str, b: str, target: tuple[float, float], directi
 
 def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[float, float], direction: str, compact_pass: bool = True) -> dict:
     spec.validate_placement_frame()
+    def is_power(net):
+        return net_kind(net, spec.net_props) == "power"
+    def is_ground(net):
+        return net_kind(net, spec.net_props) == "ground"
     hints = spec.pcb_placement
     pins = spec.pins_by_ref()
     from .netclass import net_props
@@ -228,8 +232,12 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
 
     connectors = [r for r in refs if kind[r] is not None]
     two_pad = [r for r in refs if r != main and r not in connectors and len(fps[r]["pads"]) == 2]
-    all_decaps = [r for r in two_pad if {is_ground(n) or is_power(n) for n in pins.get(r, {}).values()} == {True}
-                  and any(is_ground(n) for n in pins[r].values()) and any(is_power(n) for n in pins[r].values())]
+    from ..library import parts as catalog_parts
+    types = {p["lcsc"]:p["kind"] for p in catalog_parts()}
+    capacitors = {p.ref for p in spec.parts if types.get(p.lcsc) == "C"
+                  or (p.lcsc not in types and re.match(r"^(?:C|CAP|EC)(?:[0-9]|_)", p.ref, re.I))}
+    all_decaps = [r for r in two_pad if r in capacitors
+                  and {net_kind(n, spec.net_props) for n in pins[r].values()} == {"power","ground"}]
     hubs = [r for r in refs if r != main and r not in connectors and len(fps[r]["pads"]) >= 3]  # 次级芯片，如稳压器
     block_of = {r: name for name, rs in spec.blocks for r in rs}
 
@@ -1137,6 +1145,8 @@ def _mst(points: list[tuple[float, float]]) -> tuple[float, list]:
 
 def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan: dict | None = None) -> dict:
     """pads: 位号 → {x, y, rotation, pads: [{num, x, y, w, h, rot, net}]}（读回的绝对坐标，mil）。"""
+    def is_power(net):
+        return net_kind(net, spec.net_props) == "power"
     w, h = board_mil
     rect = {}
     for ref, c in pads.items():          # 焊盘实际外接框（按旋转取宽高）
@@ -1173,7 +1183,7 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
             ix, iy = (-EDGE_NORMAL[edge][0], -EDGE_NORMAL[edge][1])
             for q in pads[ref]["pads"]:
                 net = pins.get(ref, {}).get(q["num"]) or q.get("net") or ""
-                if not net or is_ground(net) or not is_power(net):
+                if not is_power(net):
                     continue
                 e = _pad_extent(q)
                 wd = max(ENTRY_WIDTH, float((widths.get(net) or {}).get("widthMil") or 0))
