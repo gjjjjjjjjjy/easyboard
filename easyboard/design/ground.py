@@ -48,6 +48,38 @@ def _seg_dist(a, b, c, d) -> float:
     return min(_pt_seg(a, c, d), _pt_seg(b, c, d), _pt_seg(c, a, b), _pt_seg(d, a, b))
 
 
+def validate_input_straps(spec) -> list[str]:
+    """Only a named static configuration input can use its own short ground conductor."""
+    import re
+    from ..fab import profile
+    from .netclass import reference_ground
+    from .stackup import OUTER_COPPER_MM
+    entries = spec.routing["groundInputStraps"]
+    if not isinstance(entries, dict):
+        return ["pcb.routing.groundInputStraps 须为引脚到线宽 mil 的映射"]
+    if not entries:
+        return []
+    fab = profile(spec.copper_layers)
+    if spec.stackup_name is None:
+        return ["groundInputStraps 需要指定有外层铜厚资料的 board.stackup"]
+    top = fab["stackups"][spec.stackup_name]["layers"][0]
+    if top[1] != OUTER_COPPER_MM:
+        return [f"groundInputStraps 尚无 {top[1]} mm 外层铜的局部线宽规则"]
+    ground = reference_ground(spec)
+    ground_pins = spec.nets.get(ground, [])
+    # 这些名称对应常见的配置、地址、选择或测试输入。通用 VSS/散热盘不是逻辑输入。
+    static_name = r"(?:TEST(?:EN|MODE)?|BOOT(?:SEL|MODE)?[0-9]*|CFG[0-9A-Z_]*|ADDR[0-9]*|A[0-3]|MODE[0-9]*|STRAP[0-9]*|SEL[0-9]*|EN(?:ABLE)?[0-9]*)"
+    issues = []
+    for pin, width in entries.items():
+        ref, dot, number = pin.partition(".")
+        name = spec.pin_names.get(ref, {}).get(number,"").upper()
+        if pin not in ground_pins or not dot or re.fullmatch(static_name, name) is None:
+            issues.append(f"{pin} ({name}) 需要是有手册脚名、接主参考地的静态配置输入")
+        if type(width) not in (int,float) or not math.isfinite(width) or not (fab["drc"]["trackMin"]["1oz"] <= width*0.0254 and width <= round(TRACK,2)):
+            issues.append(f"{pin} 的 groundInputStraps 线宽须满足 {spec.stackup_name} 的 1 oz 工艺下限及默认短线宽度")
+    return issues
+
+
 def _spoke_box_distance(a, b, rect) -> float:
     """A ground spoke is horizontal or vertical. Measure its full centreline to the pad or slot."""
     x0, y0, x1, y1 = rect
@@ -59,7 +91,7 @@ def _spoke_box_distance(a, b, rect) -> float:
 def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_keepout: float = 0.5 / 0.0254,
                      tracks: list[dict] | None = None, connectors: set[str] | None = None, slots: list[dict] | None = None,
                      only: set[str] | None = None, skip: set[str] | None = None, existing: list[dict] | None = None,
-                     skip_pads: set[str] | None = None) -> dict:
+                     skip_pads: set[str] | None = None, strap_widths: dict | None = None) -> dict:
     """pads: 位号 → {x, y, pads: [{num, x, y, w, h, rot, net}]}（读回的绝对坐标）。
     tracks：已规划的直连走线（direct_route），过孔与焊盘到过孔的短线都要避开。
     connectors：连接器位号。连接器本体下常有开槽、外壳脚（如 Type-C），过孔不打进其焊盘外接框，
@@ -69,6 +101,7 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
     segs = [((t["points"][i][0], t["points"][i][1]), (t["points"][i + 1][0], t["points"][i + 1][1]), t["width"] / 2)
             for t in tracks or [] if t["net"] != net for i in range(len(t["points"]) - 1)]
     boxes = [(_pad_box(p), f"{r}.{p['num']}") for r, c in pads.items() for p in c["pads"]]
+    widths = {} if strap_widths is None else strap_widths
     foreign_pads = [_pad_box(p) for c in pads.values() for p in c["pads"] if p["net"] != net]
     connectors = connectors or set()
     hulls = {r: (min(_pad_box(p)[0] for p in pads[r]["pads"]), min(_pad_box(p)[1] for p in pads[r]["pads"]),
@@ -80,13 +113,15 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
     prior = list(existing or [])
     for v in prior:   # 已打的过孔及其引线也是障碍
         boxes.append(((v["x"] - r_via - CLEAR, v["y"] - r_via - CLEAR, v["x"] + r_via + CLEAR, v["y"] + r_via + CLEAR), f"via@{v['ref']}.{v['pin']}"))
-        segs.append(((v["fromX"], v["fromY"]), (v["x"], v["y"]), TRACK / 2))
+        segs.append(((v["fromX"], v["fromY"]), (v["x"], v["y"]), v.get("widthMil", TRACK) / 2))
     for ref, c in pads.items():
         if (only is not None and ref not in only) or (skip and ref in skip):
             continue
         for p in c["pads"]:
             if p["net"] != net or p.get("tht") or f"{ref}.{p['num']}" in (skip_pads or ()):   # 已直连到通孔地焊盘的不打（R10）
                 continue
+            key = f"{ref}.{p['num']}"
+            width = widths.get(key, round(TRACK, 2))
             box = _pad_box(p)
             # 方向取水平或竖直。多引脚芯片（≥8 焊盘）向内打到芯片本体下方，不挡相邻引脚向外的出线；
             # 两脚器件和连接器向外打。
@@ -118,12 +153,12 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
                     hit += [f"hull@{r}" for r, hb in hulls.items() if hb[0] < vb[2] and vb[0] < hb[2] and hb[1] < vb[3] and vb[1] < hb[3]]
                     hit += [f"slot@{sh.get('ref', '')}" for sh in slots or [] if _slot_dist((vx, vy), sh) < r_via + SLOT_CLEAR]
                     hit += ["track" for a, b, hw in segs
-                            if _pt_seg((vx, vy), a, b) < r_via + CLEAR + hw or _seg_dist((p["x"], p["y"]), (vx, vy), a, b) < TRACK / 2 + CLEAR + hw]
+                            if _pt_seg((vx, vy), a, b) < r_via + CLEAR + hw or _seg_dist((p["x"], p["y"]), (vx, vy), a, b) < width / 2 + CLEAR + hw]
                     if hit:
                         continue
                     # 过孔位置有空间时，仍须核对连接焊盘与过孔的整条铜线。
                     start, end = (p["x"], p["y"]), (round(vx, 2), round(vy, 2))
-                    half = round(TRACK, 2) / 2
+                    half = width / 2
                     if any(_spoke_box_distance(start, end, b) < half + TRACK_CLEAR for b in foreign_pads):
                         continue
                     if any((_pt_seg(sh["c"], start, end) - sh["r"] if sh["kind"] == "circle"
@@ -132,6 +167,8 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
                         continue
                     vias.append({"ref": ref, "pin": p["num"], "x": round(vx, 2), "y": round(vy, 2),
                                  "fromX": p["x"], "fromY": p["y"]})
+                    if key in widths:
+                        vias[-1]["widthMil"] = width
                     boxes.append((vb, f"via@{ref}.{p['num']}"))
                     done = True
                     break

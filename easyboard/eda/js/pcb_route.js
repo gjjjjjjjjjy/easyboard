@@ -100,7 +100,7 @@ if (a.createGround !== false) {
   await step('groundVias', async () => {
     for (const v of a.vias || []) {
       await eda.pcb_PrimitiveVia.create(a.pourNet, v.x, v.y, a.holeMil, a.diameterMil);
-      await eda.pcb_PrimitiveLine.create(a.pourNet, 1, v.fromX, v.fromY, v.x, v.y, a.trackMil);
+      await eda.pcb_PrimitiveLine.create(a.pourNet, 1, v.fromX, v.fromY, v.x, v.y, Object.hasOwn(v, "widthMil") ? v.widthMil : a.trackMil);
     }
     return (a.vias || []).length;
   });

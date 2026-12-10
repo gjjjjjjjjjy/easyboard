@@ -34,6 +34,7 @@
 | `netProps.<网>.voltageV` | 电压；名字里读不出时写（如 `VCC_MCU`） |
 | `netProps.<网>.source` | 这路电源的来源器件（多个连接器都接这路电源时指定，如 `J1`） |
 | `netProps.<网>.pour` | true / false：强制铺 / 不铺电源铜皮；一般不写，由规则判断（散热、≥ 1 A） |
+| `pcb.routing.groundInputStraps` | 仅用于原厂明确要求接地的静态配置输入。例：`{"U1.19":5}` 表示该焊盘到地过孔的短线宽 5 mil。先核对订货号、手册脚名、输入用途和已指定叠层的外层铜厚。原有地网、地孔、间距和其他电源回流保持原尺寸。在最终 PCB 和制造图量本脚引线和孔，再查它接入主地。 |
 | `netProps.<网>.topOnly` | 独立的顶层敏感信号写 true。优先在器件面预布，极速引擎将余线限在顶层。发版从实际 PCB 核对走线、弧线和过孔。 |
 | `netProps.<网>.widthMil` | 强制线宽（一般不写，按电流计算） |
 | `pcb.placement.<位号>` | `edge` 为任意器件指定板边（`left` / `right` / `top` / `bottom`）。`near` 为主芯片去耦电容指定目标引脚，如 `U1.24`。精确机械位置用 `atMm` 和 `rotation`。坐标以固定板框左下角为原点，单位 mm，旋转角度单位为度。 [放置顺序与复核](layout-rules.md#放置顺序与复核) |

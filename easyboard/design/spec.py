@@ -209,6 +209,11 @@ class DesignSpec:
                    dict((d.get("pcb") or {}).get("power") or {}), copper_layers=copper_layers,
                    stackup_name=stackup_name, differential_pairs=pairs, no_connect=no_connect,
                    fingerprint=spec_fingerprint(d))
+        if "groundInputStraps" in routing:
+            from .ground import validate_input_straps
+            errors = validate_input_straps(spec)
+            if errors:
+                raise SpecError(errors)
         spec.validate_placement_frame()
         return spec
 

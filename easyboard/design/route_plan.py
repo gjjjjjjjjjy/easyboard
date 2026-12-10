@@ -51,7 +51,13 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     links, linked = plan_ground_links(pads, board_mil, ground, slots) if ground and make_ground else ([], set())
     link_lines = [{"x0": t["points"][i][0], "y0": t["points"][i][1], "x1": t["points"][i + 1][0], "y1": t["points"][i + 1][1],
                    "width": t["width"], "net": ground} for t in links for i in range(len(t["points"]) - 1)]
-    gv_conn = (plan_ground_vias(pads, board_mil, ground, tracks=links, connectors=conns, slots=slots, only=conns, skip_pads=linked)
+    strap_widths = spec.routing.get("groundInputStraps", {})
+    for key in strap_widths:
+        ref, pin = key.split(".")
+        eligible = [pad for pad in pads[ref]["pads"] if str(pad["num"]) == pin and pad["net"] == ground and pad.get("layer", 1) == 1 and not pad.get("tht")]
+        if len(eligible) != 1:
+            raise ValueError(f"{key} 的主地静态输入在实际顶层 SMT 封装中没有唯一焊盘")
+    gv_conn = (plan_ground_vias(pads, board_mil, ground, tracks=links, connectors=conns, slots=slots, only=conns, skip_pads=linked, strap_widths=strap_widths)
                if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
     occupied = list(existing_lines or []) + link_lines
     used_vias = list(existing_vias or [])
@@ -65,7 +71,7 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     bridge_as_vias = [{"ref": "bridge", "pin": f"{v['x']},{v['y']}", "x": v["x"], "y": v["y"], "fromX": v["x"], "fromY": v["y"]}
                       for v in direct.get("vias", [])]
     gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"] + links, connectors=conns, slots=slots, skip=conns,
-                           existing=gv_conn["vias"] + bridge_as_vias, skip_pads=linked)
+                           existing=gv_conn["vias"] + bridge_as_vias, skip_pads=linked, strap_widths=strap_widths)
           if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
     gv = {**gv, "vias": gv_conn["vias"] + gv["vias"], "skipped": gv_conn["skipped"] + gv["skipped"], "linked": sorted(linked),
           # 过孔尺寸总要带上：原位重布（make_ground=False）不新建地过孔，但底层桥接过孔仍按这个尺寸创建（2026-12-07 曾传成 null，桥接过孔建不出来）

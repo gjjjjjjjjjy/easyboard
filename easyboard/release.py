@@ -417,6 +417,48 @@ def extended_report(rows: list[dict], part_class: dict | None = None) -> dict:
     return {**out, "suggestions": suggestions}
 
 
+def _check_ground_straps(spec, pcb, items):
+    """Measure the declared straight pad-to-via copper using the native release readback."""
+    from .design.direct_route import verify_kept
+    from .design.ground import VIA_DIA, CLEAR
+    from .design.netclass import reference_ground
+    net = reference_ground(spec)
+    metrics = {}
+    for key, width in spec.routing.get("groundInputStraps", {}).items():
+        if pcb is None or any(k not in pcb for k in ("pads","lines","vias")):
+            items.append(err("error","R01",f"{key} 静态接地输入缺少焊盘、铜线或孔的实际回读"))
+            continue
+        ref, number = key.split(".")
+        lands = [p for p in pcb["pads"].get(ref,{}).get("pads",[]) if str(p["num"]) == number and p["net"] == net and p.get("layer") == 1]
+        if len(lands) != 1:
+            items.append(err("error","R01",f"{key} 没有读回唯一的顶层主地焊盘"))
+            continue
+        p = lands[0]
+        a = (p["x"],p["y"])
+        ends = []
+        lines = [l for l in pcb["lines"] if l["net"] == net and l["layer"] == 1 and abs(l["width"]-width) <= .01]
+        for v in pcb["vias"]:
+            if v["net"] != net:
+                continue
+            b = (v["x"],v["y"])
+            dx,dy = abs(a[0]-b[0]),abs(a[1]-b[1])
+            if min(dx,dy) > .11:
+                continue
+            length = max(dx,dy)
+            edge = p["w"]/2 if dx>dy else p["h"]/2
+            if length <= edge or length > edge+CLEAR+VIA_DIA/2+40.11:
+                continue
+            track = {"net":net,"layer":1,"from":key,"to":"地过孔","points":[a,b]}
+            if verify_kept([track],lines,tol=.11)["kept"] == 1:
+                ends.append((length,b))
+        if ends:
+            length, via = min(ends)
+            metrics[key] = {"net":net,"widthMil":width,"lengthMil":round(length,2),"viaMil":list(via)}
+        else:
+            items.append(err("error","R01",f"{key} 未读到从焊盘连续走至邻近同网孔的 {width:g} mil 顶层铜线"))
+    return metrics
+
+
 def _check_top_routes(spec, pcb, items):
     nets = [net for net, props in spec.net_props.items() if props.get("topOnly")]
     metrics = {}
@@ -452,6 +494,9 @@ def check(files: dict[str, bytes], spec=None, pcb: dict | None = None, part_clas
     want_parts: dict[str, str | None] = {}
     if spec is not None:
         want_parts = {p.ref: p.lcsc for p in spec.parts}
+        straps = _check_ground_straps(spec, pcb, items)
+        if straps:
+            stats["groundInputStraps"] = straps
         top_routes = _check_top_routes(spec, pcb, items)
         if top_routes:
             stats["topRoutes"] = top_routes

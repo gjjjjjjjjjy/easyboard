@@ -189,7 +189,7 @@ class Obstacles:
         self.pads = sorted((pad_box(p), p["net"]) for c in pads.values() for p in c["pads"])  # 排序：结果与读取顺序无关
         self.vias = [((v["x"], v["y"]), via_dia / 2, ground_net) for v in ground_vias]
         self.vias += [((v["x"], v["y"]), (v.get("d") or via_dia) / 2, v["net"]) for v in existing_vias or []]
-        self.tracks = [((v["fromX"], v["fromY"]), (v["x"], v["y"]), ground_track / 2, ground_net) for v in ground_vias]
+        self.tracks = [((v["fromX"], v["fromY"]), (v["x"], v["y"]), v.get("widthMil", ground_track) / 2, ground_net) for v in ground_vias]
         for t in existing or []:
             self.tracks.append(((t["x0"], t["y0"]), (t["x1"], t["y1"]), t["width"] / 2, t["net"]))
 
