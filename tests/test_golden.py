@@ -55,6 +55,24 @@ class GoldenTest(unittest.TestCase):
         failed=[r for r in result["rules"] if not r["ok"]]
         self.assertTrue(any("LED1" in str(r["detail"]) and "R1" in str(r["detail"]) for r in failed))
 
+    def test_previous_footprint_capture_preserves_geometry_but_uses_current_connections(self):
+        from easyboard.design.route_plan import spec_footprints
+        data = json.loads((ROOT / "examples/stm32-min/spec.json").read_text())
+        fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-min.footprints.json")
+        old = DesignSpec.from_dict(data)
+        source, dest = "LED_K", "BOOT0"
+        a, b = data["nets"][source][0], data["nets"][dest][0]
+        data["nets"][source][0], data["nets"][dest][0] = b, a
+        spec = DesignSpec.from_dict(data)
+        def read(pads, pin):
+            ref, num = pin.split(".")
+            return next(p["net"] for p in pads[ref]["pads"] if p["num"] == num)
+        self.assertEqual(read(spec_footprints(old, fps), a), read(fps, a))
+        out = plan_offline(spec, fps, direction)
+        self.assertEqual(read(out["pads"], a), dest)
+        self.assertEqual(read(out["pads"], b), source)
+        self.assertTrue(read(fps, a).startswith("$"))
+
     def test_multilayer_plan_reserves_internal_ground_planes(self):
         data = json.loads((ROOT / "examples/stm32-min/spec.json").read_text(encoding="utf-8"))
         fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-min.footprints.json")

@@ -197,10 +197,43 @@ def load_footprints(path) -> tuple[dict, str]:
     return fps, d["rotation"]
 
 
+def spec_footprints(spec: DesignSpec, fps: dict) -> dict:
+    """复用封装几何。连接关系取本次规格；端点集合相同的编辑器局部网络可保留原标识。"""
+    from collections import defaultdict
+    from .spec import SpecError
+
+    pins = spec.pins_by_ref()
+    if set(fps) != set(pins):
+        raise SpecError([f"规格与封装读回位号不同：{sorted(set(fps) ^ set(pins))}；重新读取封装后再比较布局。"])
+    previous = defaultdict(set)
+    for ref, part in fps.items():
+        missing = pins[ref].keys() - {str(p["num"]) for p in part["pads"]}
+        if missing:
+            raise SpecError([f"{ref} 缺少与规格对应的实际焊盘 {sorted(missing)}"])
+        for pad in part["pads"]:
+            name = pad["net"]
+            if name:
+                previous[name].add(f"{ref}.{pad['num']}")
+    aliases = {frozenset(ends): n for n, ends in previous.items()
+               if n.startswith("$") and n not in spec.nets}
+    names = {net: aliases.get(frozenset(ends), net) for net, ends in spec.nets.items()}
+    result = {}
+    for ref, part in fps.items():
+        pads = []
+        for pad in part["pads"]:
+            net = pins[ref].get(str(pad["num"]))
+            # 未联网焊盘沿用该封装源的空值格式，原来的带网焊盘明确置空。
+            value = names[net] if net is not None else (None if pad["net"] is None else "")
+            pads.append({**pad, "net": value})
+        result[ref] = {**part, "pads": pads}
+    return result
+
+
 def plan_offline(spec: DesignSpec, fps: dict, direction: str, route_style: str = "chamfer45",
                  signal_width: float | None = 8.0) -> dict:
     """不连接编辑器，从规格与封装焊盘算出排布与完整布线计划。同样的输入得到同样的输出（golden 测试即比对此结果）。"""
     from .pcb_place import MIL, check_pcb, pads_from_plan, plan_pcb
+    fps = spec_footprints(spec, fps)
     pplan = plan_pcb(spec, fps, (spec.board_mm[0] * MIL, spec.board_mm[1] * MIL), direction)
     pads = pads_from_plan(fps, pplan)
     board = tuple(pplan["boardMil"])

@@ -701,17 +701,8 @@ def cmd_plan(a) -> int:
     fps, direction = load_footprints(a.footprints)
     if a.stage == "placement":
         from .design.pcb_place import MIL, plan_pcb, pads_from_plan, check_pcb
-        from .design.spec import SpecError
-        refs = {part.ref for part in spec.parts}
-        if set(fps) != refs:
-            raise SpecError([f"规格与封装读回位号不同：{sorted(refs.symmetric_difference(fps))}；重新读取封装后再比较布局。"])
-        pins=spec.pins_by_ref()
-        for ref,part in fps.items():
-            missing=set(pins[ref])-{p["num"] for p in part["pads"]}
-            if missing:
-                raise SpecError([f"{ref} 缺少与规格对应的实际焊盘 {sorted(missing)}"])
-            for pad in part["pads"]:
-                pad["net"]=pins[ref].get(pad["num"],"")
+        from .design.route_plan import spec_footprints
+        fps = spec_footprints(spec, fps)
         layout=plan_pcb(spec,fps,tuple(n*MIL for n in spec.board_mm),direction)
         pads=pads_from_plan(fps,layout)
         verified=check_pcb(pads,tuple(layout["boardMil"]),spec,layout)
