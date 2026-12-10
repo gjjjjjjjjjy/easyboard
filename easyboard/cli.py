@@ -1044,7 +1044,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("lint", help="检查设计规格的缺漏与不规范之处（不连接编辑器）；给 --parts 时同时做器件降额核对")
     p.add_argument("spec")
-    p.add_argument("--parts", help="器件参数 JSON（easyboard parts --json C… 的输出）；给了就核对器件降额（D01–D11）")
+    p.add_argument("--parts", help="器件参数 JSON（easyboard parts --json C… 的输出）；核对器件降额与晶振配套参数")
     p.set_defaults(fn=cmd_lint)
 
     p = sub.add_parser("verify-netlist", help="核对导出的网表与设计规格")
