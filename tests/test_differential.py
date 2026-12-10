@@ -43,6 +43,34 @@ class DifferentialTest(unittest.TestCase):
         geometry["vias"].extend({**v, "net": "GND", "type": 0, "d": 23.62} for v in returns)
         return pairs, geometry
 
+    def test_inline_esd_path_checks_every_physical_pad_and_the_entire_channel(self):
+        raw,pads=fixture()
+        pair=raw["pcb"]["routing"]["differentialPairs"][0]
+        pair.update(endLayer="top",path=[["H1.1","H1.2"],["U2.6","U2.4"],["H2.1","H2.2"]])
+        raw["parts"].append({"ref":"U2","lcsc":"C1"})
+        for net,pin in (("P","6"),("N","4")):raw["nets"][net].append("U2."+pin)
+        for ref in ("H1","H2"):
+            for i,p in enumerate(pads[ref]["pads"]):
+                p.update(y=400+(1,-1)[i]*9.5,h=8,w=15,tht=False,layer=1)
+        pads["U2"]={"pads":[dict(pads["H1"]["pads"][i],x=610,num=n) for i,n in enumerate(("6","4"))]}
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")
+        tracks,vias=route_pairs(pairs,pads,(1200,800),[],[],[])
+        geom={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+              "fills":[{"layer":layer,"net":"GND","polygon":[rect(0,0,1200,800)]} for layer in (15,16)]}
+        result=check_pairs(pairs,geom,"GND",1.6)
+        self.assertTrue(result["ok"],result)
+        self.assertEqual(result["pairs"][0]["lengthsMm"],[22.86,22.86])
+        # 连续线段可横穿焊盘。整段线偏离任意必经焊盘时，即使 USB 端到端等长也应报告。
+        pads["U2"]["pads"][0]["y"]+=30
+        self.assertIn("中间焊盘",str(check_pairs(pairs,geom,"GND",1.6)["pairs"][0]["problems"]))
+        for path in ([["H1.1","H1.2"],["H2.1","H2.2"]],
+                     [["H1.1","H1.2"],["U2.4","U2.6"],["H2.1","H2.2"]],
+                     [["H1.1","H1.2"],["U2.6","U2.4"],["U2.6","U2.4"],["H2.1","H2.2"]]):
+            pair["path"]=path
+            with self.assertRaisesRegex(SpecError,"path"):
+                DesignSpec.from_dict(raw)
+
     def test_paired_termination_follows_actual_mcu_pad_order(self):
         from easyboard.design.pcb_place import plan_pcb, pads_from_plan, check_pcb, MIL
         def fp(ref, rows):
@@ -199,6 +227,25 @@ class DifferentialTest(unittest.TestCase):
         geom={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
               "fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1200,800)]} for ly in (15,16)]}
         result=check_pairs(pairs,geom,"GND",1.6)
+        self.assertTrue(result["ok"],result)
+
+    def test_lateral_shift_larger_than_forward_room_has_no_square_turn(self):
+        import math
+        raw,pads=fixture(4)
+        raw["pcb"]["routing"]["differentialPairs"][0]["endLayer"]="top"
+        for ref,x,y in (("H1",150,200),("H2",400,700)):
+            for i,pad in enumerate(pads[ref]["pads"]):
+                pad.update(x=x,y=y+(1,-1)[i]*9.5,w=12,h=7,layer=1,tht=False)
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")
+        tracks,vias=route_pairs(pairs,pads,(1000,950),[],[],[])
+        for track in tracks:
+            pts=track["points"]
+            for a,b,c in zip(pts,pts[1:],pts[2:]):
+                u=(b[0]-a[0],b[1]-a[1]);v=(c[0]-b[0],c[1]-b[1])
+                self.assertGreaterEqual(sum(x*y for x,y in zip(u,v))/(math.hypot(*u)*math.hypot(*v)),math.cos(math.radians(45.05)))
+        result=check_pairs(pairs,{"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+                 "fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1000,950)]} for ly in (15,16)]},"GND",1.6)
         self.assertTrue(result["ok"],result)
 
     def test_small_longitudinal_margin_with_two_45_degree_turns(self):

@@ -32,18 +32,27 @@ def plan_pairs(spec, pads: dict, stack: dict, ground: str | None) -> tuple[dict,
     by_pin = {f"{ref}.{p['num']}": p for ref, comp in pads.items() for p in comp["pads"]}
     result = []
     for pair in spec.differential_pairs:
-        endpoints = [spec.nets[n] for n in (pair.positive, pair.negative)]
+        endpoints = [list(side) for side in zip(*pair.path)] if pair.path else [spec.nets[n] for n in (pair.positive,pair.negative)]
         lands = [[by_pin.get(pin) for pin in ends] for ends in endpoints]
         if any(None in terminals for terminals in lands):
             raise ValueError(f"{pair.name} 的端点焊盘缺失：{endpoints}")
         nets = [[pad["net"] for pad in terminals] for terminals in lands]
-        if any(not a or a != b or a == ground for a, b in nets) or nets[0][0] == nets[1][0]:
+        if any(not side[0] or len(set(side))!=1 or ground in side for side in nets) or nets[0][0] == nets[1][0]:
             raise ValueError(f"{pair.name} 的 PCB 网络未正确导入：{nets}")
         result.append({"name": pair.name, "positive": nets[0][0], "negative": nets[1][0], "pads": lands,
                        "widthMil": width, "gapMil": gap, "maxSkewMm": pair.max_skew_mm,
                        "references": references, "targetOhm": 90, "endpoints": endpoints,
                        "terminalLayers": (pair.start_layer, pair.end_layer)})
     return tuple(result)
+
+
+def _legs(pair):
+    """中间站为真实焊盘。先按空间顺序逐段画，验收仍追整条网络。"""
+    ps,ns=pair["pads"]
+    for i in range(len(ps)-1):
+        yield {**pair,"pads":[ps[i:i+2],ns[i:i+2]],"endpoints":[s[i:i+2] for s in pair["endpoints"]],
+               "terminalLayers":(pair["terminalLayers"][0] if i==0 else None,
+                                 pair["terminalLayers"][1] if i+2==len(ps) else None)}
 
 
 def _point(v: dict) -> tuple[float, float]:
@@ -84,14 +93,30 @@ def _path(net: str, pads: list[dict], lines: list[dict], vias: list[dict], layer
         return (pad["tht"] or pad["layer"] == layer) and x0 - 0.1 <= x <= x1 + 0.1 and y0 - 0.1 <= y <= y1 + 0.1
 
     start, end = ends if reaches(ends[0], pads[0]) else ends[::-1]
-    if not reaches(start, pads[0]) or not reaches(end, pads[1]):
+    if not reaches(start, pads[0]) or not reaches(end, pads[-1]):
         raise ValueError(f"{net} 的走线路径未到达指定焊盘")
     prev, current = None, start
     ordered_tracks, ordered_vias = [], []
+    position=0
+    visited_stops=[]
     while current != end:
         nxt, kind, item = next(edge for edge in graph[current] if edge[0] != prev)
+        if kind=="track" and len(pads)>2:
+            a,b=current[1:],nxt[1:]
+            length=math.dist(a,b)
+            if length>0:
+                for index,pad in enumerate(pads[1:-1],1):
+                    if (pad["tht"] or pad.get("layer",1)==current[0]) and _pt_seg(_point(pad),a,b)<=0.15:
+                        offset=math.dist(a,_point(pad))
+                        visited_stops.append((position+offset,index))
+            position+=length
         (ordered_tracks if kind == "track" else ordered_vias).append(item)
         prev, current = current, nxt
+    sequence=[]
+    for _,i in sorted(visited_stops):
+        if not sequence or i!=sequence[-1]:sequence.append(i)
+    if sequence!=list(range(1,len(pads)-1)):
+        raise ValueError(f"{net} 实际中心线未按声明次序经过中间焊盘中心")
     if len(ordered_tracks) != len(tracks) or len(ordered_vias) != len(holes):
         raise ValueError(f"{net} 存在额外铜线或过孔")
     return ordered_tracks, ordered_vias
@@ -187,35 +212,53 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
                            "shape":"差分并行","from":pair["endpoints"][j][0],"to":pair["endpoints"][j][1],
                            "lengthMil":sum(math.dist(p,q) for p,q in zip(pts,pts[1:]))})
         return result
-    if right-left<=abs(delta)+0.01:
-        raise ValueError(f"{pair['name']} 焊盘前向净距 {length/MM:.2f} mm 不足以容纳扇出与 {abs(delta)/MM:.2f} mm 横移")
+    clearance_run=right-left
+    if clearance_run<=0.01:
+        raise ValueError(f"{pair['name']} 两端焊盘扇出区重叠，前向空间 {length/MM:.2f} mm")
     peaks=sorted({0,delta,*[origin+s*pitch*k for origin in (0,delta) for s in (-1,1) for k in (2,4,8,16)]},
                  key=lambda y:(abs(y)+abs(delta-y),abs(y)))
+    def candidates():
+        for peak in peaks:
+            up,down=abs(peak),abs(delta-peak)
+            spare=clearance_run-up-down
+            if spare<=0: continue
+            for xfrac,yfrac in ((.25,.5),(.05,.9),(.05,.4),(.55,.4),(.4,.2)):
+                x0=left+spare*xfrac
+                x1=x0+up+spare*yfrac
+                yield [(left,0),(x0,0),(x0+up,peak),(x1,peak),(x1+down,delta),(right,delta)]
+        # 横向偏移可超过两端的前向空间。以两个 45° 折角转至横向，越过间隔后对称转回。
+        direction=1 if delta>=0 else -1
+        # 分别选择两段斜线的总跨度、入口直段和两段斜线的分界，窄通道可能只在一端留有空位。
+        cuts=(.5,.25,.75,.125,.875,.375,.625,.0625,.9375,.1875,.8125,.3125,.6875,.4375,.5625)
+        for fraction in sorted(cuts,reverse=True):
+            diagonals=min(abs(delta),clearance_run)*fraction
+            if diagonals<=0.01:continue
+            for lead in cuts:
+                x0=left+(clearance_run-diagonals)*lead
+                for balance in cuts:
+                    first=diagonals*balance
+                    second=diagonals-first
+                    x1=x0+first
+                    yield [(left,0),(x0,0),(x1,direction*first),(x1,delta-direction*second),
+                           (x1+second,delta),(right,delta)]
     first_hit=None
-    for peak in peaks:
-        up,down=abs(peak),abs(delta-peak)
-        spare=right-left-up-down
-        if spare<=0: continue
-        for xfrac,yfrac in ((.25,.5),(.05,.9),(.05,.4),(.55,.4),(.4,.2)):
-            x0=left+spare*xfrac
-            x1=x0+up+spare*yfrac
-            raw=[(left,0),(x0,0),(x0+up,peak),(x1,peak),(x1+down,delta),(right,delta)]
-            spine=[raw[0]]
-            for v in raw[1:]:
-                if same(v,spine[-1]): continue
-                if len(spine)>1 and dot(unit(spine[-2],spine[-1]),unit(spine[-1],v))>.999999:
-                    spine[-1]=v
-                else: spine.append(v)
-            # 内侧偏移线在折点切掉 d*tan(theta/2)。逐段用实际角度核算，避免短段回折，
-            # 也避免把不足一个完整节距、却能合法容纳两个 45° 转角的走廊拒掉。
-            dirs=[(1,0)]+[unit(p,q) for p,q in zip(spine,spine[1:])]+[(1,0)]
-            cut=[pitch/2*abs(u[0]*v[1]-u[1]*v[0])/(1+dot(u,v)) for u,v in zip(dirs,dirs[1:])]
-            if any(math.dist(p,q)<=cut[j]+cut[j+1]+0.01 for j,(p,q) in enumerate(zip(spine,spine[1:]))):
-                continue
-            paths=build(spine)
-            bad=next((why for tr in paths if (why:=obstacles.clear(tr["net"],tr["points"],tr["width"],identify_pad=True))),None)
-            if bad is None: return paths
-            if first_hit is None: first_hit=bad
+    for raw in candidates():
+        spine=[raw[0]]
+        for v in raw[1:]:
+            if same(v,spine[-1]): continue
+            if len(spine)>1 and dot(unit(spine[-2],spine[-1]),unit(spine[-1],v))>.999999:
+                spine[-1]=v
+            else: spine.append(v)
+        # 内侧偏移线在折点切掉 d*tan(theta/2)。逐段用实际角度核算，避免短段回折，
+        # 也避免把不足一个完整节距、却能合法容纳两个 45° 转角的走廊拒掉。
+        dirs=[(1,0)]+[unit(p,q) for p,q in zip(spine,spine[1:])]+[(1,0)]
+        cut=[pitch/2*abs(u[0]*v[1]-u[1]*v[0])/(1+dot(u,v)) for u,v in zip(dirs,dirs[1:])]
+        if any(math.dist(p,q)<=cut[j]+cut[j+1]+0.01 for j,(p,q) in enumerate(zip(spine,spine[1:]))):
+            continue
+        paths=build(spine)
+        bad=next((why for tr in paths if (why:=obstacles.clear(tr["net"],tr["points"],tr["width"],identify_pad=True))),None)
+        if bad is None: return paths
+        if first_hit is None: first_hit=bad
     why = first_hit if first_hit is not None else "没有足够的扇出和折角距离"
     raise ValueError(f"{pair['name']} 的同层差分走廊受阻：{why}；端点 {pair['endpoints']}")
 
@@ -223,7 +266,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
 def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[list[dict], list[dict]]:
     """对向端点先成对扇出，再保持固定中心距。需要换层时，两根线在同一处对称过孔。"""
     tracks, vias = [], []
-    for pair in pairs:
+    for pair in (leg for group in pairs for leg in _legs(group)):
         layers = list(pair["references"])
         layer_for = {"top": layers[0], "bottom": layers[1]}
         allowed = []

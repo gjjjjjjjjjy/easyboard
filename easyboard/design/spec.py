@@ -48,6 +48,7 @@ class DifferentialPair:
     max_skew_mm: float
     start_layer: str | None = None
     end_layer: str | None = None
+    path: tuple[tuple[str,str], ...] = ()
 
 
 @dataclass
@@ -253,8 +254,22 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name) or name in names:
             problems.append(f"differentialPairs[{index}] 需要唯一的字母、数字、下划线或中划线名称")
             continue
-        if not all(isinstance(net, str) and len(nets.get(net, [])) == 2 for net in (p, n)) or p == n:
-            problems.append(f"差分对 {name} 需要两个不同的点对点网络，每个网络恰有两个端点")
+        if not all(isinstance(net,str) and net in nets for net in (p,n)) or p==n:
+            problems.append(f"差分对 {name} 需要两个不同的实际网络")
+            continue
+        path=()
+        if "path" in item:
+            rows=item["path"]
+            if not isinstance(rows,list) or len(rows)<2 or any(not isinstance(row,list) or len(row)!=2 or
+                    any(not isinstance(pin,str) for pin in row) for row in rows):
+                problems.append(f"差分对 {name} 的 path 需要按物理顺序列出每站的正负焊盘")
+                continue
+            if any(sorted(row[i] for row in rows)!=sorted(nets[net]) for i,net in enumerate((p,n))):
+                problems.append(f"差分对 {name} 的 path 需要逐极各经过本网上所有焊盘一次")
+                continue
+            path=tuple(tuple(row) for row in rows)
+        elif any(len(nets[net]) != 2 for net in (p,n)):
+            problems.append(f"差分对 {name} 需要两个不同的点对点网络，每个网络恰有两个端点；经过中间焊盘时用 path 明确完整顺序")
             continue
         if p in used or n in used:
             problems.append(f"差分对 {name} 引用了已属于其他差分对的网络")
@@ -266,7 +281,7 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
         if any(layer not in (None, "top", "bottom") for layer in (start, end)):
             problems.append(f"差分对 {name} 的 startLayer/endLayer 应为 top 或 bottom")
             continue
-        pairs.append(DifferentialPair(name, p, n, float(skew), start, end))
+        pairs.append(DifferentialPair(name, p, n, float(skew), start, end, path))
         names.add(name)
         used.update((p, n))
     return pairs
