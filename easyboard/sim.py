@@ -333,7 +333,7 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
             add(False, f"{device['ref']} 栅源电压", "缺少额定导通条件的节点电压")
         else:
             add(got_s-got_g>=4.5, f"{device['ref']} 栅源电压",
-                f"VSG {got_s-got_g:.3f} V，采用 52 mΩ 的条件为 VSG ≥ 4.5 V")
+                f"VSG {got_s-got_g:.3f} V，采用 {device['resistanceOhm']*1000:g} mΩ 的条件为 VSG ≥ 4.5 V")
     tree = power_tree(spec)
     for n, r in tree["rails"].items():
         got = v(n)

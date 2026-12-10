@@ -57,6 +57,21 @@ class ModelTest(unittest.TestCase):
             self.assertGreater(vals["v(fused)"]-vals["v(5v)"],0.05)
             self.assertLess(vals["i(vsrc_j1_raw)"],-1.0)
 
+    def test_replacement_series_parts_use_their_own_datasheet_limits(self):
+        from easyboard.design.spec import Part
+        from easyboard.dc_supply import supply_paths
+        from types import SimpleNamespace
+        s=SimpleNamespace(parts=[Part("F1","C553930"),Part("Q1","C5122042")],
+            pin_names={"Q1":{"1":"G","2":"S","3":"D"}})
+        pins={"F1":{"1":"IN","2":"FUSED"},"Q1":{"1":"GATE","2":"OUT","3":"FUSED"},"R5":{"1":"GATE","2":"0"}}
+        elements,notes,used,links,outputs,devices=supply_paths(s,pins,{},{"IN","FUSED","OUT"},str,None)
+        self.assertEqual(elements,["Rfuse_F1 IN FUSED 0.041","Rpmos_Q1 FUSED OUT 0.02"])
+        self.assertEqual(devices[0]["resistanceOhm"],.020)
+        self.assertEqual(used,{"F1","Q1"})
+        self.assertIn("最大冷态电阻"," ".join(notes))
+        s.parts[0].lcsc="C999999"
+        self.assertNotIn("F1",supply_paths(s,pins,{},{"IN","FUSED","OUT"},str,None)[2])
+
     def test_zero_ohm_signal_links_use_independent_equipotential_constraints(self):
         spec,parts=load("stm32-ldo")
         from easyboard.design.spec import Part
