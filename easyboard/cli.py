@@ -833,6 +833,11 @@ def cmd_reroute(a) -> int:
             from .pipeline import clean_route_shape
             ground = reference_ground(spec_for)
             pp = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"]}, 120000)
+            from .design.ground import retained_pad_contacts
+            for clash in retained_pad_contacts(pp["pads"],pp["lines"],ground):
+                print(f"保留的 {ground} 铜线 {clash['line']} 在层 {clash['layer']} 的端点"
+                      f" ({clash['x']}, {clash['y']}) mil 落在 {clash['pad']} ({clash['net']}) 焊盘中心。"
+                      "移动器件后须一起重接旧地引线及过孔；按规格重排的副本可用 build --target modify --relayout。", file=sys.stderr)
             box = pp["outline"]
             pads = {r_: {**c, "pads": [{**q, "x": q["x"] - box[0], "y": q["y"] - box[1]} for q in c["pads"]]} for r_, c in pp["pads"].items()}
             lines = [{**l, "x0": l["x0"] - box[0], "y0": l["y0"] - box[1], "x1": l["x1"] - box[0], "y1": l["y1"] - box[1]}

@@ -32,3 +32,15 @@ async function trial(lineNet, arcNet, filled) {
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
         subprocess.run(["node","-e",js,str(script)], check=True)
+
+
+class RetainedGroundContact(unittest.TestCase):
+    def test_rotated_package_exposes_original_ground_fanout(self):
+        from easyboard.design.ground import retained_pad_contacts
+        pad={"x":1289.5,"y":1210.7,"num":"32","net":"CAN_RX","layer":1,"tht":False,"shape":"RECT"}
+        line={"id":"old","net":"GND","layer":1,"x0":1289.5,"y0":1210.7,"x1":1289.5,"y1":1259.94}
+        pads={"U1":{"pads":[pad]}}
+        self.assertEqual(retained_pad_contacts(pads,[line],"GND")[0]["pad"],"U1.32")
+        self.assertEqual(retained_pad_contacts(pads,[dict(line,layer=2)],"GND"),[])
+        pad.update(net="GND",num="8")
+        self.assertEqual(retained_pad_contacts(pads,[line],"GND"),[])

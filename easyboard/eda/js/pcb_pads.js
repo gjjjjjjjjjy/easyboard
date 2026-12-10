@@ -35,7 +35,7 @@ const vias = (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net
 const copper = (await eda.pcb_Layer.getAllLayers())
   .filter((l) => l.layerStatus === 1 && ['SIGNAL', 'PLANE'].includes(l.type)).map((l) => l.id);
 const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({
-  net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') }));
+  id: st(l, 'PrimitiveId'), net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') }));
 const result = { pads, outline: box, vias, lines, copper };
 if (__CLI__.args.readArcLayers) {
   result.arcs = (await eda.pcb_PrimitiveArc.getAll()).map(a => ({ net: st(a, 'Net'), layer: st(a, 'Layer') }));

@@ -178,3 +178,22 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
                 skipped.append(f"{ref}.{p['num']}")
     return {"net": net, "vias": vias, "skipped": skipped, "holeMil": round(VIA_HOLE, 2), "diameterMil": round(VIA_DIA, 2),
             "trackMil": round(TRACK, 2)}
+
+
+def retained_pad_contacts(pads, lines, ground):
+    """Same-layer ground trace ends coinciding with named foreign SMD pad centers in native coordinates."""
+    centers = {}
+    for ref, part in pads.items():
+        for pad in part["pads"]:
+            if (pad["net"] and pad["net"] != ground and not pad["tht"]
+                    and pad.get("shape") in {"RECT","ROUND","ELLIPSE","OVAL","OBLONG"}):
+                key = (pad["layer"],pad["x"],pad["y"])
+                centers.setdefault(key,[]).append((f"{ref}.{pad['num']}",pad["net"]))
+    found = []
+    for line in lines:
+        if line["net"] != ground:
+            continue
+        for x,y in {(line["x0"],line["y0"]),(line["x1"],line["y1"])}:
+            for pad,net in centers.get((line["layer"],x,y),[]):
+                found.append({"line":line["id"],"pad":pad,"net":net,"layer":line["layer"],"x":x,"y":y})
+    return found
