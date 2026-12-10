@@ -45,6 +45,16 @@ class GoldenTest(unittest.TestCase):
             diff = close(got, want)
             self.assertEqual(diff, [], f"{name}: 与存档不一致（前 10 处）{diff[:10]}")
 
+    def test_full_offline_plan_names_both_overlapping_parts(self):
+        data=json.loads((ROOT/"examples/stm32-min/spec.json").read_text())
+        data["board"]={"widthMm":32,"heightMm":32}
+        data["pcb"]={"placement":{"LED1":{"atMm":[8,8]},"R1":{"atMm":[8,8]}}}
+        spec=DesignSpec.from_dict(data)
+        fps,direction=load_footprints(ROOT/"tests/fixtures/stm32-min.footprints.json")
+        result=plan_offline(spec,fps,direction)
+        failed=[r for r in result["rules"] if not r["ok"]]
+        self.assertTrue(any("LED1" in str(r["detail"]) and "R1" in str(r["detail"]) for r in failed))
+
     def test_multilayer_plan_reserves_internal_ground_planes(self):
         data = json.loads((ROOT / "examples/stm32-min/spec.json").read_text(encoding="utf-8"))
         fps, direction = load_footprints(ROOT / "tests/fixtures/stm32-min.footprints.json")

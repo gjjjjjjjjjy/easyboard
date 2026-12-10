@@ -183,7 +183,7 @@ def plan_offline(spec: DesignSpec, fps: dict, direction: str, route_style: str =
     rp = plan_routing(spec, pads, board, route_style, signal_width)
     stack = {"layerStack": rp["layerStack"]} if spec.copper_layers > 2 else {}
     return {**stack, "placement": {k: pplan[k] for k in ("placements", "decapPairs", "main", "notes", "boardMil")},
-            "rules": [{k: r[k] for k in ("id", "rule", "ok")} for r in chk["rules"]],
+            "rules": [{k: r[k] for k in (("id", "rule", "ok") if r["ok"] else ("id", "rule", "ok", "detail"))} for r in chk["rules"]],
             "routing": {k: rp[k] for k in ("style", "signalWidthMil", "groundNet", "widthClasses", "direct", "groundVias",
                                            "powerByPour", "engine", "fallbackEngine")},
             "pours": rp["pours"], "pads": pads}

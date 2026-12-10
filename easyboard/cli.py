@@ -736,7 +736,7 @@ def cmd_plan(a) -> int:
         Path(a.out).write_text(text + "\n", encoding="utf-8")
         st = out["routing"]["direct"]["stats"]
         w, h = (v * 0.0254 for v in out["placement"]["boardMil"])
-        bad = [f"{r['id']} {r['rule']}" for r in out["rules"] if not r["ok"]]
+        bad = [f"{r['id']} {r['rule']}（{r['detail']}）" for r in out["rules"] if not r["ok"]]
         edges = {p["ref"]: p["edge"] for p in out["placement"]["placements"] if p.get("edge")}
         print(f"已写入 {a.out}")
         print(f"板框 {w:.1f} × {h:.1f} mm（{w * h:.0f} mm²）；排布规则 {len(out['rules']) - len(bad)}/{len(out['rules'])} 通过"
