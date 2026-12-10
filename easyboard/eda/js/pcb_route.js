@@ -143,6 +143,26 @@ if ((a.pours || []).length || a.pourNet) await step('fillPour', async () => { aw
 
 // 自动布线一次：返回作业最终状态
 const route = async (e, tag) => {
+  const created = [];
+  try {
+  if (e.nativePairs) {
+    const list = async () => Object.values(await eda.pcb_Drc.getAllDifferentialPairs());
+    for (const spec of e.nativePairs) {
+      const name = 'EasyBoard route ' + spec.name;
+      const pairs = await list();
+      const existing = pairs.find(p => p.positiveNet === spec.positive && p.negativeNet === spec.negative);
+      if (existing) continue;
+      const ends = new Set([spec.positive,spec.negative]);
+      const clash = pairs.find(p => [p.name===name,ends.has(p.positiveNet),ends.has(p.negativeNet)].includes(true));
+      if (clash) throw new Error('原生差分定义与工程冲突：' + JSON.stringify({spec,clash}));
+      if (!await eda.pcb_Drc.createDifferentialPair(name,spec.positive,spec.negative))
+        throw new Error('创建原生差分对失败：' + name);
+      created.push(name);
+      const saved = (await list()).find(p => p.name===name && p.positiveNet===spec.positive && p.negativeNet===spec.negative);
+      if (!saved) throw new Error('原生差分网络和极性读回失败：' + name);
+    }
+    steps.push({name:'nativePairs:'+tag,ok:true,value:{definitions:e.nativePairs,classes:e.config.pairClasses}});
+  }
   const job = await step(`startAutoRouting:${tag}:${e.kind}`, () => (e.kind === 'ultra'
     ? eda.pcb_Document.startAutoRouting({ optimization: 2, existingPrimitiveMode: 'keep', engineConfig: e.config })  // 2 = ULTRA_FAST
     : eda.pcb_Document.startAutoRouting({ optimization: 1, cornerStyle: e.cornerStyle, layers: signal, existingPrimitiveMode: 'keep', ignoreNets: e.ignoreNets })));
@@ -173,6 +193,11 @@ const route = async (e, tag) => {
     throw new Error(`多层板 ${e.kind} 布线未完成：${JSON.stringify({ status: s, log: detail })}`);
   }
   return s;
+  } finally {
+    for (const name of created.reverse()) {
+      if (!await eda.pcb_Drc.deleteDifferentialPair(name)) throw new Error('本次布线差分组未释放：'+name);
+    }
+  }
 };
 let fills = [];
 const refill = async (tag) => {

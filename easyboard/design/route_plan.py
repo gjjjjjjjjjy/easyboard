@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from .differential import plan_pairs, route_pairs, track_segments
+from .differential import COPLANAR_CLEAR, plan_pairs, route_pairs, track_segments
 from .direct_route import plan_direct, plan_ground_links
 from .ground import VIA_DIA, VIA_HOLE, plan_ground_vias
 from .netclass import mark_outer_only, net_props, pcb_net_props, reference_ground, width_classes
@@ -68,7 +68,9 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
         link_lines.extend(track_segments(bonds))
     occupied = list(existing_lines or []) + link_lines
     used_vias = list(existing_vias or [])
-    pair_tracks, pair_vias = route_pairs(pairs, pads, board_mil, occupied, used_vias + [
+    fixed_pairs = [p for p in pairs if p["router"]=="planned"]
+    native_pairs = [p for p in pairs if p["router"]=="native"]
+    pair_tracks, pair_vias = route_pairs(fixed_pairs, pads, board_mil, occupied, used_vias + [
         {**v, "net": ground} for v in gv_conn["vias"]], slots)
     direct = plan_direct(pads, board_mil, {n: p for n, p in pprops.items() if n not in pair_widths}, ground, gv_conn["vias"],
                          existing=occupied + track_segments(pair_tracks), existing_vias=used_vias + pair_vias,
@@ -103,9 +105,25 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     pours["thermal"] = power["thermal"]
     # 电源网络的全部焊盘都在本网络铜皮内时，由覆铜连通、引擎不布；布线后 DRC 报「未连接」再由补线引擎补上
     by_pour = sorted(n for n, r in pours["regions"].items() if not r["padsOutside"] and len(r["padsInside"]) >= 2)
-    done_nets = set(direct.get("completeNets") or []) | set(pair_widths)  # 脚本已连通的网络，引擎跳过
+    done_nets = set(direct.get("completeNets") or []) | {p[k] for p in fixed_pairs for k in ("positive","negative")}  # 只跳过已布的铜线
     engine = engine_params(route_style, sorted(grounds | set(by_pour) | done_nets), classes, stack)
     fallback = engine_params(route_style, sorted(grounds | done_nets), classes, stack) if by_pour else None
+    for job in (engine,fallback):
+        if job is None or not native_pairs:
+            continue
+        if job["kind"]!="ultra":
+            raise ValueError("原生差分网络类需要支持 pairClasses 的极速引擎，请使用 chamfer45")
+        classes_for_pairs = []
+        definitions = []
+        for pair in native_pairs:
+            terminals = pair["terminalLayers"]
+            if any(x is not None for x in terminals):
+                raise ValueError(f"{pair['name']} 指定了端点层；用 planned 布线或由实际焊盘确定原生端点层")
+            definitions.append({k:pair[k] for k in ("name","positive","negative")})
+            classes_for_pairs.append({"name":pair["name"],"pairs":[pair["positive"]],"width":pair["widthMil"],
+                                      "gap":pair["gapMil"],"guard":COPLANAR_CLEAR,"layers":list(pair["references"])})
+        job["nativePairs"] = definitions
+        job["config"]["pairClasses"] = classes_for_pairs+job["config"]["pairClasses"]
     # 电源主干瓶颈：每路电源主干上最窄的线（直连按实际线宽；交给引擎的按网络线宽）与它能承载的电流
     for n, r in tree["rails"].items():
         nets = {k for k, v in pprops.items() if (v.get("specNet") or k) == n}

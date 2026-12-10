@@ -49,6 +49,7 @@ class DifferentialPair:
     start_layer: str | None = None
     end_layer: str | None = None
     path: tuple[tuple[str,str], ...] = ()
+    router: str = "planned"
 
 
 @dataclass
@@ -303,7 +304,11 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
         if any(layer not in (None, "top", "bottom") for layer in (start, end)):
             problems.append(f"差分对 {name} 的 startLayer/endLayer 应为 top 或 bottom")
             continue
-        pairs.append(DifferentialPair(name, p, n, float(skew), start, end, path))
+        router = item.get("router","planned")
+        if router not in ("planned","native"):
+            problems.append(f"差分对 {name} 的 router 应为 planned 或 native")
+            continue
+        pairs.append(DifferentialPair(name, p, n, float(skew), start, end, path, router))
         names.add(name)
         used.update((p, n))
     return pairs

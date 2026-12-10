@@ -115,7 +115,7 @@ description: >
    - 多层板：lint L17（多个地网络、没有名为 GND 的板级参考地）把参考地命名为 `GND`；L18（差分对用了电源或地网络）改 `differentialPairs`。
      `pcb_stackup` 报「PCB 铜层为 …，规格要求 …」：对已有板子改了层数，改用 `--target new-board`；报负片层（PLANE）：所选板子不是 EasyBoard 建的，换板子。
      `plan_routing` 报「常规引擎不能按网络限定走线层」：六层、八层板改用 `chamfer45` 或 `orthogonal`。
-     `differential_check` 报错时，按实际铜线定位。线距看 `worstGapAt` 并核对成对焊盘的间隔和朝向；同层铜看 `coplanarPours` 的网络、层和坐标，按[多层板资料](references/hardware/multilayer.md)调整本地铺铜及电源路径。核对相邻参考地、换层回流和电流路径，再重跑同一工况。串阻两侧、可翻转接口的两种插向分别量。
+     `differential_check` 报错时，按实际铜线定位。线距看 `worstGapAt` 并核对成对焊盘的间隔和朝向；同层铜看 `coplanarPours` 的网络、层和坐标，按[多层板资料](references/hardware/multilayer.md)调整本地铺铜及电源路径。核对相邻参考地、换层回流和电流路径，再重跑同一工况。串阻两侧、可翻转接口的两种插向分别量。某段预布线受封装扇出限制时，可在该段显式选择 `router: "native"`，由嘉立创极速引擎按本叠层布成对铜线；观察实际产物，逐段复核。
    - `datasheet_pins` 标「需人工核对」（手册引脚表是图片等）：摘要给出了手册在本机的路径，打开找对应型号的引脚表核对，把用到的引脚名写进
      `pinNames`，汇报里写明是人工核对的。
    - `datasheet_pins` 失败（规格 `pinNames` 与手册不符）：按手册里该型号对应的那一列核对后改 `pinNames`；摘要标「已接线引脚需核对」时，

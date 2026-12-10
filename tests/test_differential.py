@@ -71,6 +71,29 @@ class DifferentialTest(unittest.TestCase):
             with self.assertRaisesRegex(SpecError,"path"):
                 DesignSpec.from_dict(raw)
 
+    def test_native_pairs_are_routed_by_the_editor_with_actual_stack_parameters(self):
+        from easyboard.design.route_plan import plan_routing
+        for layers,width,gap in ((4,11,8),(6,6.7,12)):
+            raw,pads=fixture(layers)
+            raw["pcb"]["routing"]["differentialPairs"]=[{"name":"DATA","positive":"P","negative":"N","router":"native"}]
+            raw["nets"]["GND"]=["H1.3","H2.3"]
+            for part in pads.values():
+                part.update(x=part["pads"][0]["x"],y=400)
+                part["pads"].append(dict(part["pads"][0],num="3",net="GND",y=160))
+            spec=DesignSpec.from_dict(raw)
+            plan=plan_routing(spec,pads,(1200,800),"chamfer45")
+            job=plan["engine"]
+            self.assertEqual(job["nativePairs"],[{"name":"DATA","positive":"P","negative":"N"}])
+            rule=job["config"]["pairClasses"][0]
+            self.assertEqual((rule["pairs"],rule["width"],rule["gap"],rule["layers"]),(["P"],width,gap,[1,2]))
+            self.assertTrue(set(job["config"]["skipNets"]).isdisjoint({"P","N"}))
+            self.assertFalse(any(t["net"] in {"P","N"} for t in plan["direct"]["tracks"]))
+            with self.assertRaisesRegex(ValueError,"极速引擎"):
+                plan_routing(spec,pads,(1200,800),"free45")
+            raw["pcb"]["routing"]["differentialPairs"][0]["router"]="automaticGuess"
+            with self.assertRaisesRegex(SpecError,"router"):
+                DesignSpec.from_dict(raw)
+
     def test_all_blocked_channels_are_reported_from_one_placement(self):
         raw,pads=fixture()
         spec=DesignSpec.from_dict(raw)

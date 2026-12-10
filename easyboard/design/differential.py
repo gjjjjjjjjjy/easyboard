@@ -39,7 +39,7 @@ def plan_pairs(spec, pads: dict, stack: dict, ground: str | None) -> tuple[dict,
         nets = [[pad["net"] for pad in terminals] for terminals in lands]
         if any(not side[0] or len(set(side))!=1 or ground in side for side in nets) or nets[0][0] == nets[1][0]:
             raise ValueError(f"{pair.name} 的 PCB 网络未正确导入：{nets}")
-        result.append({"name": pair.name, "positive": nets[0][0], "negative": nets[1][0], "pads": lands,
+        result.append({"name": pair.name, "router":pair.router, "positive": nets[0][0], "negative": nets[1][0], "pads": lands,
                        "widthMil": width, "gapMil": gap, "maxSkewMm": pair.max_skew_mm,
                        "references": references, "targetOhm": 90, "endpoints": endpoints,
                        "terminalLayers": (pair.start_layer, pair.end_layer)})
