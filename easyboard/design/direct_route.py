@@ -587,3 +587,35 @@ def plan_ground_links(pads: dict, board_mil: tuple[float, float], ground: str, s
                                       "trunk": False, "entry": False})
                         break
     return links, linked
+
+def connector_ground_bonds(pads, board_mil, ground, connector_vias, skipped, props, slots, existing_lines=None, existing_vias=None):
+    """同座地端没有地孔空间时，在本连接器内选取已有地孔的地焊盘。铜宽按该座全部电源预算复核。"""
+    from .power import width_capacity_ma
+    obs=Obstacles(pads,board_mil,connector_vias,ground,slots=slots,existing=existing_lines,existing_vias=existing_vias)
+    anchors={(v["ref"],str(v["pin"])):v.get("widthMil",TRACK_GROUND) for v in connector_vias}
+    out=[]
+    for key in skipped:
+        ref,pin=key.split(".")
+        lands={str(p["num"]):p for p in pads[ref]["pads"]}
+        power=[props[n].get("currentMa",0) for n in {p["net"] for p in lands.values()} if n in props and props[n]["kind"]=="power"]
+        if not power or any(ma<=0 for ma in power):
+            continue
+        p=lands[pin];a=(p["x"],p["y"]);choices=[]
+        for num,q in lands.items():
+            if (ref,num) not in anchors or q["net"]!=ground:
+                continue
+            b=(q["x"],q["y"])
+            width=min(GND_LINK_W,p["w"],p["h"],q["w"],q["h"])
+            if width < SIGNAL_FLOOR or width_capacity_ma(min(width,anchors[(ref,num)])) < sum(power):
+                continue
+            for name,pts in shapes(a,b,pad_box(p),pad_box(q),width):
+                length=_length(pts)
+                if length>MAX_ANGLED or _diag(pts)>DIAG_LIMIT or any(_turn_exceeds_45(*angles) for angles in zip(pts,pts[1:],pts[2:])):
+                    continue
+                if obs.clear(ground,pts,width) is None:
+                    choices.append((_bends(pts),length,num,name,width,pts))
+        if choices:
+            _,length,num,name,width,pts=min(choices)
+            out.append({"net":ground,"layer":1,"width":round(width,2),"shape":"连接器地端直连","from":key,
+                        "to":f"{ref}.{num}","lengthMil":round(length,1),"points":[list(pt) for pt in pts],"trunk":False,"entry":False})
+    return out

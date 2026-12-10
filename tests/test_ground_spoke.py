@@ -73,3 +73,17 @@ class GroundSpokeTests(unittest.TestCase):
             p["lines"]=[l,last];issues=[]
             self.assertEqual(_check_ground_straps(s,p,issues),{})
             self.assertTrue(issues)
+
+    def test_connector_tab_reaches_a_grounded_land_of_the_same_connector(self):
+        from easyboard.design.direct_route import connector_ground_bonds
+        p={"J2":{"pads":[pad("6",558.7,82.9,47.2,70.9,"GND"),pad("5",779.1,82.9,47.2,70.9,"GND"),
+                pad("1",609.9,235.5,23.6,61,"GND"),pad("2",649.2,235.5,23.6,61,"3V3")]}}
+        via={"ref":"J2","pin":"5","x":832.39,"y":82.9,"fromX":779.1,"fromY":82.9}
+        def bonds(current,slots):
+            return connector_ground_bonds(p,(1200,2500),"GND",[via],["J2.6"],{"3V3":{"kind":"power","currentMa":current}},slots)
+        track=bonds(150,[])[0]
+        self.assertEqual((track["from"],track["to"],track["width"]),("J2.6","J2.5",20))
+        self.assertEqual(len(track["points"]),2)
+        self.assertEqual(bonds(150,[{"kind":"circle","c":[666,82.9],"r":35}]),[])
+        self.assertEqual(bonds(2000,[]),[])
+        self.assertEqual(bonds(0,[]),[])

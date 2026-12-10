@@ -59,6 +59,13 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
             raise ValueError(f"{key} 的主地静态输入在实际顶层 SMT 封装中没有唯一焊盘")
     gv_conn = (plan_ground_vias(pads, board_mil, ground, tracks=links, connectors=conns, slots=slots, only=conns, skip_pads=linked, strap_widths=strap_widths)
                if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
+    if gv_conn["skipped"]:
+        from .direct_route import connector_ground_bonds
+        bonds = connector_ground_bonds(pads,board_mil,ground,gv_conn["vias"],gv_conn["skipped"],pprops,slots,existing_lines,existing_vias)
+        links.extend(bonds)
+        linked.update(t["from"] for t in bonds)
+        gv_conn["skipped"] = [key for key in gv_conn["skipped"] if key not in linked]
+        link_lines.extend(track_segments(bonds))
     occupied = list(existing_lines or []) + link_lines
     used_vias = list(existing_vias or [])
     pair_tracks, pair_vias = route_pairs(pairs, pads, board_mil, occupied, used_vias + [
