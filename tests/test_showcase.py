@@ -21,6 +21,27 @@ class ShowcaseTest(unittest.TestCase):
         (run / "pcb_routed.png").write_bytes(b"\x89PNG\r\n\x1a\n")
         return run
 
+    def test_simulation_and_drc_use_actual_verdicts(self):
+        from easyboard.showcase import _facts, _reply
+        step = {"name":"simulate","ok":True,"seconds":1,"summary":"仿真步骤已执行"}
+        r = {"pcbDrc":{"byCategory":[]}}
+        def facts():
+            return _facts({"report":r,"by":{"simulate":step},"steps":[step]})
+        def value(name):
+            return next(v for k,v,_ in facts() if k == name)
+        self.assertEqual(value("PCB DRC"),"待核")
+        self.assertEqual(value("电源仿真"),"未取得结果")
+        r["simulation"] = {"ok":False,"failed":["5V_OR 4.493 V"],"error":None}
+        self.assertIn("1 项未通过",_reply(facts()))
+        self.assertIn("5V_OR",next(d for k,_,d in facts() if k=="电源仿真"))
+        r["simulation"] = {"ok":False,"failed":[],"error":"singular matrix"}
+        self.assertEqual(value("电源仿真"),"仿真执行失败")
+        r["simulation"] = {"ok":True,"failed":[],"error":None}
+        step["summary"] = "全部通过（0 项）"
+        self.assertEqual(value("电源仿真"),"未取得结果")
+        step["summary"] = "全部通过（4 项）；详见 sim/sim.md"
+        self.assertEqual(value("电源仿真"),"全部通过（4 项）")
+
     def test_entry_and_index(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

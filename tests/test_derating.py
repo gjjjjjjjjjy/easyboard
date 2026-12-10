@@ -65,6 +65,42 @@ class IntegratedOscillator(unittest.TestCase):
         self.assertTrue(any(ref=="CLK" and "ESR" in text for ref,text in check(spec,parts)["skipped"]))
 
 
+class UsbHubPortPower(unittest.TestCase):
+    def test_output_rails_and_receptacle_return_count_each_cap_once(self):
+        from easyboard.design.spec import Part
+        parts = {"C15850": {"params": {"Value":"10uF","Voltage Rating":"25V"}},
+                 "C1525": {"params": {"Value":"100nF","Voltage Rating":"25V"}},
+                 "C999": {"params": {"Value":"220µF","Voltage Rating":"10V"}}}
+        components = [("U1","C633335"),("SW","C473357"),("J1","C3034180"),("J2","C456018"),
+                      ("C1","C15850"),("C2","C15850"),("C3","C1525"),("C4","C1525"),("Cbulk","C999")]
+        spec=DesignSpec("hub","",(50,50),[Part(r,c) for r,c in components],
+                        {"source":["SW.2","SW.3","Cbulk.1"],"first":["SW.9","J1.1","C1.1","C3.1"],
+                         "second":["SW.8","J2.1","C2.1","C4.1"],
+                         "GND":["U1.37","J1.4","J2.4","C1.2","C2.2","C3.2","C4.2","Cbulk.2"]})
+        def report():
+            return check(spec,parts)
+        def findings():
+            return [i["message"] for i in report()["items"] if i["code"]=="D14"]
+        self.assertIn("20.2 µF",findings()[0])
+        spec.nets["first"].extend(spec.nets.pop("second"))
+        self.assertIn("20.2 µF",findings()[0])
+        spec.nets["first"].append("Cbulk.1")
+        spec.nets["source"].remove("Cbulk.1")
+        self.assertEqual(findings(),[])
+        self.assertTrue(any("ESR" in why for _,why in report()["skipped"]))
+        spec.parts[0]=Part("U1","C111")
+        self.assertEqual(findings(),[])
+
+    def test_shared_pin_alias_on_real_usb2512b_symbol(self):
+        from easyboard.design.lint import _usb_pair_warnings
+        from easyboard.design.spec import Part
+        h=Part("U1","C633335")
+        symbol=[{"pinNumber":"1","pinName":"PRT_DIS_M1/USBDM_DN1"},{"pinNumber":"2","pinName":"PRT_DIS_P1/USBDP_DN1"}]
+        spec=DesignSpec("hub","",(50,50),[h],{"a":["U1.1"],"b":["U1.2"]})
+        found=_usb_pair_warnings(spec,h,symbol,{"U1.1":"a","U1.2":"b"}, {})
+        self.assertEqual([i["pins"] for i in found],[["U1.2","U1.1"]])
+
+
 class ClassifyTest(unittest.TestCase):
     def test_kinds_from_real_lcsc_fields(self):
         kind = lambda ref, c: classify(ref, PARTS[c])

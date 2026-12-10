@@ -126,6 +126,51 @@ def _oscillator_limits(spec, pins, params, res):
                            "按晶振 CL、内部与寄生电容核对外接电容是否应装，并验证起振裕量。"})
 
 
+def _hub_output_caps(spec, pins, parts, switches, res):
+    """USB 2.0 §7.2.4.1: nominal bypass on the physical USB-A side of the switch."""
+    from .lint import USB_HUB_SYMBOLS
+    hubs = [p for p in spec.parts if p.lcsc in USB_HUB_SYMBOLS]
+    if len(hubs) != 1:
+        return
+    switched = {c["out"] for s in switches.values() for c in s["channels"]}
+    outputs = {}
+    # Native symbols of both receptacles: 1=VBUS/VCC, 4=GND. A shared rail counts once.
+    for p in spec.parts:
+        if p.lcsc in {"C456018", "C3034180"}:
+            ends = pins[p.ref]
+            if ends.get("1") in switched and "4" in ends:
+                outputs.setdefault((ends["1"], ends["4"]), []).append(p.ref)
+    if not outputs:
+        res.skip(hubs[0].ref, "按本板的下游插口、开关输出和地脚人工核对热插拔旁路")
+        return
+    totals = dict.fromkeys(outputs, 0.0)
+    unknown = []
+    for p in spec.parts:
+        ends = list(pins[p.ref].values())
+        if len(ends) != 2:
+            continue
+        for rail in outputs:
+            if set(ends) != set(rail):
+                continue
+            # Only catalog values with a capacitance unit measure charge storage.
+            value = (parts.get(p.lcsc, {}).get("params", {}).get("Value", ""))
+            if re.fullmatch(r"\s*\d+(?:\.\d+)?\s*[pnµμum]?F\s*", str(value)):
+                totals[rail] += _vals(value)[0] * 1e6
+            elif p.ref.upper().startswith("C") and p.lcsc not in {"C456018", "C3034180"}:
+                unknown.append(p.ref)
+    readings = "，".join(f"{'/'.join(refs)} {rail[0]} 对 {rail[1]} {totals[rail]:g} µF"
+                        for rail,refs in outputs.items())
+    total = sum(totals.values())
+    if total < 120:
+        note = f"；另核对容量待定的 {'、'.join(unknown)}" if unknown else ""
+        res.items.append({"level":"warn","code":"D14","ref":hubs[0].ref,
+            "message":f"识别的开关后 USB-A 旁路标称合计 {total:g} µF（{readings}）{note}。"
+                      "USB 2.0 §7.2.4.1 要求每个集线器下游侧至少 120 µF 低 ESR 旁路。"
+                      "按全部实际插口核对热插拔，输入侧、上游口和另一隔离电源的电容分别核算。"})
+    else:
+        res.skip(hubs[0].ref, f"下游标称容量 {total:g} µF（{readings}），有效容量、ESR 和插拔压降待核")
+
+
 def check(spec: DesignSpec, parts: dict) -> dict:
     """返回 {items, checked, skipped}。items 与 lint 同格式（level / code / message，另带 ref）。"""
     tree = power_tree(spec)
@@ -267,6 +312,7 @@ def check(spec: DesignSpec, parts: dict) -> dict:
             res.judge("D09", ref, "饱和电流", "inductor-isat", _first(p, "Saturation Current (Isat)"), b["i_peak_a"], "A", "CMP-05", note)
             if _first(p, "Rated Current"):
                 res.judge("D10", ref, "温升电流", "inductor-irms", _first(p, "Rated Current"), b["il_rms_a"], "A", "CMP-05")
+    _hub_output_caps(spec, pins, parts, tree["loadSwitches"], res)
     _oscillator_limits(spec, pins, params, res)
     checked = res.passed + sum(1 for i in res.items if i["code"] != "D00")
     return {"items": res.items, "checked": checked, "passed": res.passed, "skipped": res.skipped}

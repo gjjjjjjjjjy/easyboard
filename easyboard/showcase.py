@@ -125,9 +125,11 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
     if mm:
         out.append(("板框", f"{mm[0]:g} × {mm[1]:g} mm", "编辑器读回的 PCB 板框"))
     cats = (r.get("pcbDrc") or {}).get("byCategory")
-    if cats is not None:
-        n = sum(cats.values()) if isinstance(cats, dict) else 0
-        out.append(("PCB DRC", "0 个错误" if not n else f"{n} 个", f"嘉立创{layers_zh(run.get('layers', 2))}工艺规则"))
+    if isinstance(cats, dict):
+        n = sum(cats.values())
+        out.append(("PCB DRC", "0 个错误" if n == 0 else f"{n} 个", f"嘉立创{layers_zh(run.get('layers', 2))}工艺规则"))
+    elif "pcbDrc" in r:
+        out.append(("PCB DRC", "待核", "报告中缺少原生 DRC 分类计数"))
     if "verify_netlist" in by:
         m = re.search(r"连接 (\d+)/(\d+) 一致", by["verify_netlist"]["summary"])
         out.append(("网表核对", f"{m.group(1)}/{m.group(2)}" if m else ("通过" if by["verify_netlist"]["ok"] else "未通过"), "回读编辑器网表，逐脚与规格比对"))
@@ -135,8 +137,22 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
     if d.get("checked"):
         out.append(("器件降额", f"{d.get('passed')}/{d.get('checked')}", "电容耐压、稳压器、二极管等按规格电压电流核对"))
     if "simulate" in by:
-        m = re.search(r"（(\d+) 项）", by["simulate"]["summary"])
-        out.append(("电源仿真", ("全部通过" if by["simulate"]["ok"] else "未通过") + (f"（{m.group(1)} 项）" if m else ""), "ngspice：电压、压差余量、功耗"))
+        summary = by["simulate"]["summary"]
+        sim = r.get("simulation")
+        verdict = "未取得结果"
+        detail = summary
+        if sim is not None:
+            if sim.get("error"):
+                verdict = "仿真执行失败"
+                detail = sanitize(sim["error"])
+            elif sim.get("failed"):
+                verdict = f"{len(sim['failed'])} 项未通过"
+                detail = sanitize("；".join(sim["failed"]))
+            elif sim.get("ok") is True:
+                count = re.search(r"全部通过（([1-9]\d*) 项）", summary)
+                if count:
+                    verdict = count[0]
+        out.append(("电源仿真", verdict, detail))
     if run.get("pinned"):
         out.append(("器件位置", f"规格指定 {run['pinned']}/{run['placed']}", "坐标由模型写在规格里（atMm），程序核对重叠与间距；其余按规则排布"))
     if "plan_routing" in by:

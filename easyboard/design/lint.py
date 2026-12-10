@@ -125,7 +125,7 @@ MUST_CONNECT = re.compile(r"^(?:[ADP]?(?:GND|VSS|VCC|VDD|VBUS|VIN)(?:[A-Z]{0,2}|
 
 
 # Pin pairs are read from the native symbol only for verified high-speed hub SKUs.
-USB_HUB_SYMBOLS = {"C9359", "C633333", "C220747"}
+USB_HUB_SYMBOLS = {"C9359", "C633333", "C633335", "C220747"}
 
 
 def _usb_connector_after_resistor(spec, geometry, pin_nets, net, polarity):
@@ -162,11 +162,12 @@ def _usb_pair_warnings(spec, part, symbol, pin_nets, geometry):
         return []
     buses = {}
     for pin in symbol:
-        name = pin["pinName"].split("/")[0]
-        match = re.fullmatch(r"D([PM])(U|[1-4])", name) if part.lcsc == "C9359" else re.fullmatch(r"USBD([PM])_(UP|DN[1-4])", name)
-        if match:
-            polarity, port = match.groups()
-            buses.setdefault(port, {})[polarity] = str(pin["pinNumber"])
+        pattern = r"D([PM])(U|[1-4])" if part.lcsc == "C9359" else r"USBD([PM])_(UP|DN[1-4])"
+        for name in pin["pinName"].split("/"):
+            match = re.fullmatch(pattern, name.strip())
+            if match:
+                polarity, port = match.groups()
+                buses.setdefault(port, {})[polarity] = str(pin["pinNumber"])
     declared = {(pair.positive, pair.negative) for pair in spec.differential_pairs}
     warnings = []
     for port, pins in buses.items():
