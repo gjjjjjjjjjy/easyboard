@@ -1,0 +1,1516 @@
+{
+  "project": {
+    "name": "demo6-hispeed-hub",
+    "description": "4-layer USB 2.0 480Mbps 2-port hub: USB-C upstream, 2x USB-A 500mA, external 5V",
+    "board": "demo6-hispeed-hub"
+  },
+  "board": {
+    "layers": 4,
+    "stackup": "JLC04161H-7628",
+    "widthMm": 80.0,
+    "heightMm": 70.0
+  },
+  "schematic": {
+    "layout": "pages"
+  },
+  "parts": [
+    {
+      "ref": "U1",
+      "lcsc": "C9359"
+    },
+    {
+      "ref": "U2",
+      "lcsc": "C51118"
+    },
+    {
+      "ref": "Y1",
+      "lcsc": "C133334"
+    },
+    {
+      "ref": "J1",
+      "lcsc": "C2988369"
+    },
+    {
+      "ref": "J2",
+      "lcsc": "C456018"
+    },
+    {
+      "ref": "J3",
+      "lcsc": "C456018"
+    },
+    {
+      "ref": "J4",
+      "lcsc": "C381116"
+    },
+    {
+      "ref": "J5",
+      "lcsc": "C492405"
+    },
+    {
+      "ref": "F1",
+      "lcsc": "C553930"
+    },
+    {
+      "ref": "Q1",
+      "lcsc": "C5122042"
+    },
+    {
+      "ref": "D1",
+      "lcsc": "C211775"
+    },
+    {
+      "ref": "D2",
+      "lcsc": "C143135"
+    },
+    {
+      "ref": "D3",
+      "lcsc": "C211775"
+    },
+    {
+      "ref": "U3",
+      "lcsc": "C130055"
+    },
+    {
+      "ref": "U4",
+      "lcsc": "C130055"
+    },
+    {
+      "ref": "LED_R",
+      "lcsc": "C2297"
+    },
+    {
+      "ref": "LED_G1",
+      "lcsc": "C2286"
+    },
+    {
+      "ref": "LED_G2",
+      "lcsc": "C2286"
+    },
+    {
+      "ref": "R1",
+      "lcsc": "C25905"
+    },
+    {
+      "ref": "R2",
+      "lcsc": "C25905"
+    },
+    {
+      "ref": "R4",
+      "lcsc": "C25804"
+    },
+    {
+      "ref": "R5",
+      "lcsc": "C13167"
+    },
+    {
+      "ref": "R6",
+      "lcsc": "C25804"
+    },
+    {
+      "ref": "R7",
+      "lcsc": "C25803"
+    },
+    {
+      "ref": "R8",
+      "lcsc": "C25803"
+    },
+    {
+      "ref": "R9",
+      "lcsc": "C25804"
+    },
+    {
+      "ref": "R10",
+      "lcsc": "C17168"
+    },
+    {
+      "ref": "R11",
+      "lcsc": "C17168"
+    },
+    {
+      "ref": "R12",
+      "lcsc": "C17168"
+    },
+    {
+      "ref": "R13",
+      "lcsc": "C17168"
+    },
+    {
+      "ref": "R14",
+      "lcsc": "C17168"
+    },
+    {
+      "ref": "R15",
+      "lcsc": "C17168"
+    },
+    {
+      "ref": "R16",
+      "lcsc": "C25804"
+    },
+    {
+      "ref": "R17",
+      "lcsc": "C25104"
+    },
+    {
+      "ref": "R18",
+      "lcsc": "C25104"
+    },
+    {
+      "ref": "R19",
+      "lcsc": "C25104"
+    },
+    {
+      "ref": "R22",
+      "lcsc": "C25779"
+    },
+    {
+      "ref": "R23",
+      "lcsc": "C25779"
+    },
+    {
+      "ref": "R24",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "R25",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "R26",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "R27",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "R28",
+      "lcsc": "C21190"
+    },
+    {
+      "ref": "C1",
+      "lcsc": "C23733"
+    },
+    {
+      "ref": "C2",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C4",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C5",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C6",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C7",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "C8",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C9",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "C12",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C13",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C14",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C15",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C16",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "C17",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C18",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "C19",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C20",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "C21",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C22",
+      "lcsc": "C15850"
+    },
+    {
+      "ref": "C23",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "D4",
+      "lcsc": "C436349"
+    },
+    {
+      "ref": "D5",
+      "lcsc": "C436349"
+    },
+    {
+      "ref": "D6",
+      "lcsc": "C436349"
+    },
+    {
+      "ref": "D7",
+      "lcsc": "C436349"
+    },
+    {
+      "ref": "D8",
+      "lcsc": "C436349"
+    },
+    {
+      "ref": "D9",
+      "lcsc": "C436349"
+    },
+    {
+      "ref": "C24",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C25",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C26",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C27",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C28",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C29",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "C30",
+      "lcsc": "C96123"
+    },
+    {
+      "ref": "Q2",
+      "lcsc": "C8545"
+    },
+    {
+      "ref": "D10",
+      "lcsc": "C8598"
+    },
+    {
+      "ref": "D11",
+      "lcsc": "C8598"
+    },
+    {
+      "ref": "R30",
+      "lcsc": "C25804"
+    },
+    {
+      "ref": "R31",
+      "lcsc": "C25741"
+    },
+    {
+      "ref": "R32",
+      "lcsc": "C25741"
+    },
+    {
+      "ref": "R33",
+      "lcsc": "C25741"
+    },
+    {
+      "ref": "R34",
+      "lcsc": "C25741"
+    }
+  ],
+  "nets": {
+    "GND": [
+      "J1.1",
+      "J1.2",
+      "J1.3",
+      "J1.4",
+      "U1.1",
+      "Y1.2",
+      "Y1.4",
+      "J1.A1B12",
+      "J1.B1A12",
+      "J2.4",
+      "J2.5",
+      "J3.4",
+      "J3.5",
+      "J4.2",
+      "J5.6",
+      "R1.2",
+      "R2.2",
+      "C1.2",
+      "C2.2",
+      "R4.2",
+      "R5.2",
+      "C14.2",
+      "R8.2",
+      "C15.2",
+      "C4.2",
+      "C5.2",
+      "C6.2",
+      "D2.2",
+      "C7.2",
+      "C8.2",
+      "C9.2",
+      "C12.2",
+      "C13.2",
+      "U3.2",
+      "C16.2",
+      "C17.2",
+      "C18.2",
+      "C19.2",
+      "R22.2",
+      "U4.2",
+      "C20.2",
+      "C21.2",
+      "C22.2",
+      "C23.2",
+      "R23.2",
+      "U2.2",
+      "D4.2",
+      "D5.2",
+      "D6.2",
+      "D7.2",
+      "D8.2",
+      "D9.2",
+      "C24.2",
+      "C25.2",
+      "C26.2",
+      "C27.2",
+      "C28.2",
+      "C29.2",
+      "C30.2",
+      "Q2.2",
+      "R9.1",
+      "R17.2"
+    ],
+    "5V_IN": [
+      "J4.1",
+      "F1.1"
+    ],
+    "Q1_GATE": [
+      "Q1.1",
+      "R4.1"
+    ],
+    "5V_F": [
+      "F1.2",
+      "D2.1",
+      "Q1.3"
+    ],
+    "5V_EXT": [
+      "Q1.2",
+      "D3.2",
+      "U3.1",
+      "U4.1",
+      "C4.1",
+      "C5.1",
+      "C6.1",
+      "C16.1",
+      "C17.1",
+      "C20.1",
+      "C21.1",
+      "R24.2",
+      "C30.1",
+      "R30.2"
+    ],
+    "5V_OR": [
+      "D1.1",
+      "D3.1",
+      "U2.1",
+      "U2.3",
+      "C7.1",
+      "C8.1",
+      "C12.1",
+      "R25.2"
+    ],
+    "3V3": [
+      "U1.21",
+      "U2.5",
+      "C9.1",
+      "C13.1",
+      "R6.1",
+      "R16.1",
+      "R26.2",
+      "R31.2",
+      "R32.2",
+      "R33.2",
+      "R34.2"
+    ],
+    "VBUS_UP": [
+      "J1.A4B9",
+      "J1.B4A9",
+      "C1.1",
+      "C2.1",
+      "D1.2",
+      "R7.1"
+    ],
+    "VBUS1": [
+      "U3.6",
+      "C18.1",
+      "C19.1",
+      "J2.1",
+      "R27.2",
+      "C24.1",
+      "C25.1",
+      "C26.1"
+    ],
+    "VBUS2": [
+      "U4.6",
+      "C22.1",
+      "C23.1",
+      "J3.1",
+      "R28.2",
+      "C27.1",
+      "C28.1",
+      "C29.1"
+    ],
+    "CC1": [
+      "J1.A5",
+      "R1.1"
+    ],
+    "CC2": [
+      "J1.B5",
+      "R2.1"
+    ],
+    "USB_UP_DP_C": [
+      "J1.A6",
+      "J1.B6",
+      "D4.1",
+      "R10.1"
+    ],
+    "USB_UP_DP": [
+      "R10.2",
+      "U1.16"
+    ],
+    "USB_UP_DM_C": [
+      "J1.A7",
+      "J1.B7",
+      "D5.1",
+      "R11.1"
+    ],
+    "USB_UP_DM": [
+      "R11.2",
+      "U1.15"
+    ],
+    "USB_DN1_DP_C": [
+      "J2.3",
+      "D6.1",
+      "R12.1"
+    ],
+    "USB_DN1_DP": [
+      "R12.2",
+      "U1.11"
+    ],
+    "USB_DN1_DM_C": [
+      "J2.2",
+      "D7.1",
+      "R13.1"
+    ],
+    "USB_DN1_DM": [
+      "R13.2",
+      "U1.10"
+    ],
+    "USB_DN2_DP_C": [
+      "J3.3",
+      "D8.1",
+      "R14.1"
+    ],
+    "USB_DN2_DP": [
+      "R14.2",
+      "U1.9"
+    ],
+    "USB_DN2_DM_C": [
+      "J3.2",
+      "D9.1",
+      "R15.1"
+    ],
+    "USB_DN2_DM": [
+      "R15.2",
+      "U1.8"
+    ],
+    "XTAL_IN": [
+      "U1.3",
+      "Y1.1"
+    ],
+    "XTAL_OUT": [
+      "U1.2",
+      "Y1.3"
+    ],
+    "REXT": [
+      "U1.14",
+      "R5.1"
+    ],
+    "RESET_N": [
+      "U1.17",
+      "R6.2",
+      "C14.1"
+    ],
+    "VBUSM": [
+      "U1.18",
+      "R7.2",
+      "R8.1",
+      "C15.1"
+    ],
+    "BUSJ": [
+      "U1.19",
+      "R9.2",
+      "R30.1"
+    ],
+    "OVCJ": [
+      "U1.26",
+      "R16.2",
+      "D10.2",
+      "D11.2"
+    ],
+    "ILIM1": [
+      "U3.5",
+      "R22.1"
+    ],
+    "ILIM2": [
+      "U4.5",
+      "R23.1"
+    ],
+    "TP_5VEXT": [
+      "J5.1",
+      "R24.1"
+    ],
+    "TP_5VOR": [
+      "J5.2",
+      "R25.1"
+    ],
+    "TP_3V3": [
+      "J5.3",
+      "R26.1"
+    ],
+    "TP_VBUS1": [
+      "J5.4",
+      "R27.1"
+    ],
+    "TP_VBUS2": [
+      "J5.5",
+      "R28.1"
+    ],
+    "LED_DRV": [
+      "U1.22",
+      "LED_R.1",
+      "LED_G1.1",
+      "LED_G2.1"
+    ],
+    "LED_G1": [
+      "LED_G1.2",
+      "R18.1"
+    ],
+    "LED_G2": [
+      "LED_G2.2",
+      "R19.1"
+    ],
+    "FAULT1": [
+      "U3.4",
+      "R33.1",
+      "D10.1"
+    ],
+    "FAULT2": [
+      "U4.4",
+      "R34.1",
+      "D11.1"
+    ],
+    "PWRJ": [
+      "U1.25",
+      "R31.1",
+      "Q2.1"
+    ],
+    "TPS_EN": [
+      "Q2.3",
+      "R32.1",
+      "U3.3",
+      "U4.3"
+    ],
+    "LED_R": [
+      "LED_R.2",
+      "R17.1"
+    ],
+    "LED1": [
+      "R18.2",
+      "U1.23"
+    ],
+    "LED2": [
+      "R19.2",
+      "U1.24"
+    ]
+  },
+  "noConnect": [
+    "U1.4",
+    "U1.5",
+    "U1.6",
+    "U1.7",
+    "U1.12",
+    "U1.13",
+    "U1.20",
+    "U1.27",
+    "U1.28",
+    "U2.4",
+    "J1.A8",
+    "J1.B8",
+    "J4.3"
+  ],
+  "blocks": [
+    {
+      "name": "USB-C Connector",
+      "refs": [
+        "J1",
+        "D4",
+        "D5"
+      ]
+    },
+    {
+      "name": "USB-C Termination",
+      "refs": [
+        "R1",
+        "R2",
+        "C1",
+        "C2",
+        "R10",
+        "R11"
+      ]
+    },
+    {
+      "name": "FE1.1S Main",
+      "refs": [
+        "U1",
+        "Y1"
+      ]
+    },
+    {
+      "name": "FE1.1S Filter",
+      "refs": [
+        "R5",
+        "C9",
+        "C12",
+        "C13",
+        "C7",
+        "C8",
+        "U2"
+      ]
+    },
+    {
+      "name": "FE1.1S Config",
+      "refs": [
+        "R6",
+        "C14",
+        "R7",
+        "R8",
+        "C15",
+        "R9",
+        "R16"
+      ]
+    },
+    {
+      "name": "5V Input",
+      "refs": [
+        "J4",
+        "F1",
+        "D2",
+        "C30"
+      ]
+    },
+    {
+      "name": "5V Protect",
+      "refs": [
+        "Q1",
+        "R4",
+        "D1",
+        "D3",
+        "C4",
+        "C5",
+        "C6"
+      ]
+    },
+    {
+      "name": "Port1 Switch",
+      "refs": [
+        "U3",
+        "R22",
+        "C16",
+        "C17",
+        "C18",
+        "C19",
+        "C24",
+        "C25",
+        "C26"
+      ]
+    },
+    {
+      "name": "Port1 Connector",
+      "refs": [
+        "J2",
+        "D6",
+        "D7",
+        "R12",
+        "R13"
+      ]
+    },
+    {
+      "name": "Port1 Fault",
+      "refs": []
+    },
+    {
+      "name": "Port2 Switch",
+      "refs": [
+        "U4",
+        "R23",
+        "C20",
+        "C21",
+        "C22",
+        "C23",
+        "C27",
+        "C28",
+        "C29"
+      ]
+    },
+    {
+      "name": "Port2 Connector",
+      "refs": [
+        "J3",
+        "D8",
+        "D9",
+        "R14",
+        "R15"
+      ]
+    },
+    {
+      "name": "Port2 Fault",
+      "refs": []
+    },
+    {
+      "name": "Status LEDs",
+      "refs": [
+        "R17",
+        "R18",
+        "R19",
+        "LED_R",
+        "LED_G1",
+        "LED_G2"
+      ]
+    },
+    {
+      "name": "Test Header",
+      "refs": [
+        "J5",
+        "R24",
+        "R25",
+        "R26",
+        "R27",
+        "R28"
+      ]
+    },
+    {
+      "name": "Power Control",
+      "refs": [
+        "Q2",
+        "R31",
+        "R32"
+      ]
+    },
+    {
+      "name": "Fault and Bus Sense",
+      "refs": [
+        "D10",
+        "D11",
+        "R30",
+        "R33",
+        "R34"
+      ]
+    }
+  ],
+  "pinNames": {
+    "U1": {
+      "1": "VSS",
+      "2": "XOUT",
+      "3": "XIN",
+      "4": "DM4",
+      "5": "DP4",
+      "6": "DM3",
+      "7": "DP3",
+      "8": "DM2",
+      "9": "DP2",
+      "10": "DM1",
+      "11": "DP1",
+      "12": "NC",
+      "13": "NC",
+      "14": "REXT",
+      "15": "DMU",
+      "16": "DPU",
+      "17": "XRSTJ",
+      "18": "VBUSM",
+      "19": "BUSJ",
+      "20": "VDD5",
+      "21": "VD33F",
+      "22": "DRV",
+      "23": "LED1",
+      "24": "LED2",
+      "25": "PWRJ",
+      "26": "OVCJ",
+      "27": "TESTJ",
+      "28": "NC"
+    },
+    "Y1": {
+      "1": "OSC1",
+      "2": "GND",
+      "3": "OSC2",
+      "4": "GND"
+    },
+    "U3": {
+      "1": "IN",
+      "2": "GND",
+      "3": "EN",
+      "4": "FAULT",
+      "5": "ILIM",
+      "6": "OUT"
+    },
+    "U4": {
+      "1": "IN",
+      "2": "GND",
+      "3": "EN",
+      "4": "FAULT",
+      "5": "ILIM",
+      "6": "OUT"
+    },
+    "ESD1": {
+      "1": "1",
+      "2": "2",
+      "3": "3",
+      "4": "4",
+      "5": "5",
+      "6": "6"
+    },
+    "ESD2": {
+      "1": "1",
+      "2": "2",
+      "3": "3",
+      "4": "4",
+      "5": "5",
+      "6": "6"
+    },
+    "ESD3": {
+      "1": "1",
+      "2": "2",
+      "3": "3",
+      "4": "4",
+      "5": "5",
+      "6": "6"
+    },
+    "Q1": {
+      "1": "G",
+      "2": "S",
+      "3": "D"
+    },
+    "D1": {
+      "1": "K",
+      "2": "A"
+    },
+    "D3": {
+      "1": "K",
+      "2": "A"
+    },
+    "U2": {
+      "1": "VIN",
+      "2": "GND",
+      "3": "EN",
+      "4": "NC",
+      "5": "VOUT"
+    },
+    "Q2": {
+      "1": "G",
+      "2": "S",
+      "3": "D"
+    },
+    "D10": {
+      "1": "K",
+      "2": "A"
+    },
+    "D11": {
+      "1": "K",
+      "2": "A"
+    }
+  },
+  "pcb": {
+    "placement": {
+      "J1": {
+        "edge": "right",
+        "rotation": 90
+      },
+      "J2": {
+        "atMm": [
+          4.5,
+          22.5
+        ],
+        "rotation": 270,
+        "edge": "left"
+      },
+      "J3": {
+        "atMm": [
+          4.5,
+          47.5
+        ],
+        "rotation": 270,
+        "edge": "left"
+      },
+      "J4": {
+        "edge": "top"
+      },
+      "J5": {
+        "atMm": [
+          15.0,
+          2.35
+        ],
+        "rotation": 0,
+        "edge": "bottom"
+      },
+      "U1": {
+        "atMm": [
+          40.0,
+          35.0
+        ],
+        "rotation": 0
+      },
+      "U2": {
+        "atMm": [
+          62,
+          55
+        ],
+        "rotation": 0
+      },
+      "C20": {
+        "atMm": [
+          30.0,
+          64.0
+        ],
+        "rotation": 0
+      },
+      "R24": {
+        "atMm": [
+          26.0,
+          3.0
+        ],
+        "rotation": 0
+      },
+      "R25": {
+        "atMm": [
+          30.0,
+          3.0
+        ],
+        "rotation": 0
+      },
+      "R26": {
+        "atMm": [
+          34.0,
+          3.0
+        ],
+        "rotation": 0
+      },
+      "R27": {
+        "atMm": [
+          38.0,
+          3.0
+        ],
+        "rotation": 0
+      },
+      "R28": {
+        "atMm": [
+          42.0,
+          3.0
+        ],
+        "rotation": 0
+      },
+      "U3": {
+        "atMm": [
+          13.0,
+          27.0
+        ],
+        "rotation": 0
+      },
+      "U4": {
+        "atMm": [
+          25.0,
+          60.0
+        ],
+        "rotation": 0
+      },
+      "F1": {
+        "atMm": [
+          34.0,
+          58.0
+        ],
+        "rotation": 0
+      },
+      "Q1": {
+        "atMm": [
+          41.0,
+          58.0
+        ],
+        "rotation": 0
+      },
+      "D1": {
+        "atMm": [
+          52.0,
+          58.0
+        ],
+        "rotation": 270
+      },
+      "D3": {
+        "atMm": [
+          47.0,
+          58.0
+        ],
+        "rotation": 270
+      },
+      "D2": {
+        "atMm": [
+          29.0,
+          58.0
+        ],
+        "rotation": 270
+      },
+      "Y1": {
+        "atMm": [
+          35.0,
+          25.0
+        ],
+        "rotation": 0
+      },
+      "R10": {
+        "atMm": [
+          49.0,
+          39.5
+        ],
+        "rotation": 90
+      },
+      "R11": {
+        "atMm": [
+          49.0,
+          37.0
+        ],
+        "rotation": 90
+      },
+      "R12": {
+        "atMm": [
+          20.0,
+          20.5
+        ],
+        "rotation": 0
+      },
+      "R13": {
+        "atMm": [
+          20.0,
+          22.0
+        ],
+        "rotation": 0
+      },
+      "R14": {
+        "atMm": [
+          20.0,
+          43.0
+        ],
+        "rotation": 0
+      },
+      "R15": {
+        "atMm": [
+          20.0,
+          44.5
+        ],
+        "rotation": 0
+      },
+      "LED_R": {
+        "atMm": [
+          45.0,
+          6.0
+        ],
+        "rotation": 0
+      },
+      "LED_G1": {
+        "atMm": [
+          50.0,
+          6.0
+        ],
+        "rotation": 0
+      },
+      "LED_G2": {
+        "atMm": [
+          55.0,
+          6.0
+        ],
+        "rotation": 0
+      },
+      "C1": {
+        "atMm": [
+          68,
+          50
+        ],
+        "rotation": 0
+      },
+      "C2": {
+        "atMm": [
+          71,
+          50
+        ],
+        "rotation": 0
+      },
+      "R23": {
+        "atMm": [
+          36.0,
+          62.0
+        ],
+        "rotation": 90
+      },
+      "C18": {
+        "atMm": [
+          30.0,
+          26.0
+        ],
+        "rotation": 0
+      },
+      "C23": {
+        "atMm": [
+          30.0,
+          50.0
+        ],
+        "rotation": 0
+      },
+      "D6": {
+        "atMm": [
+          10.0,
+          20.5
+        ],
+        "rotation": 90
+      },
+      "D7": {
+        "atMm": [
+          10.0,
+          23.0
+        ],
+        "rotation": 90
+      },
+      "D8": {
+        "atMm": [
+          10.0,
+          45.5
+        ],
+        "rotation": 90
+      },
+      "D9": {
+        "atMm": [
+          10.0,
+          48.0
+        ],
+        "rotation": 90
+      },
+      "D4": {
+        "atMm": [
+          68.0,
+          37.5
+        ],
+        "rotation": 90
+      },
+      "D5": {
+        "atMm": [
+          68.0,
+          35.0
+        ],
+        "rotation": 90
+      },
+      "R1": {
+        "atMm": [
+          68.0,
+          45.0
+        ],
+        "rotation": 0
+      },
+      "R2": {
+        "atMm": [
+          70.0,
+          47.5
+        ],
+        "rotation": 0
+      },
+      "R7": {
+        "atMm": [
+          43.0,
+          42.5
+        ],
+        "rotation": 0
+      },
+      "R8": {
+        "atMm": [
+          43.0,
+          40.5
+        ],
+        "rotation": 0
+      },
+      "C30": {
+        "atMm": [
+          24.0,
+          64.0
+        ],
+        "rotation": 0
+      },
+      "D10": {
+        "atMm": [
+          17.0,
+          31.0
+        ],
+        "rotation": 0
+      },
+      "D11": {
+        "atMm": [
+          17.0,
+          53.0
+        ],
+        "rotation": 0
+      },
+      "R33": {
+        "atMm": [
+          21.0,
+          31.0
+        ],
+        "rotation": 0
+      },
+      "R34": {
+        "atMm": [
+          21.0,
+          53.0
+        ],
+        "rotation": 0
+      }
+    },
+    "routing": {
+      "style": "chamfer45",
+      "engineTimeoutSeconds": 2400,
+      "differentialPairs": [
+        {
+          "name": "USB_UP",
+          "positive": "USB_UP_DP",
+          "negative": "USB_UP_DM"
+        },
+        {
+          "name": "USB_DN1",
+          "positive": "USB_DN1_DP",
+          "negative": "USB_DN1_DM"
+        },
+        {
+          "name": "USB_DN2",
+          "positive": "USB_DN2_DP",
+          "negative": "USB_DN2_DM"
+        },
+        {
+          "name": "USB_UP_C",
+          "positive": "USB_UP_DP_C",
+          "negative": "USB_UP_DM_C",
+          "path": [
+            [
+              "J1.A6",
+              "J1.A7"
+            ],
+            [
+              "J1.B6",
+              "J1.B7"
+            ],
+            [
+              "D4.1",
+              "D5.1"
+            ],
+            [
+              "R10.1",
+              "R11.1"
+            ]
+          ],
+          "router": "planned"
+        },
+        {
+          "name": "USB_DN1_C",
+          "positive": "USB_DN1_DP_C",
+          "negative": "USB_DN1_DM_C",
+          "path": [
+            [
+              "J2.3",
+              "J2.2"
+            ],
+            [
+              "D6.1",
+              "D7.1"
+            ],
+            [
+              "R12.1",
+              "R13.1"
+            ]
+          ]
+        },
+        {
+          "name": "USB_DN2_C",
+          "positive": "USB_DN2_DP_C",
+          "negative": "USB_DN2_DM_C",
+          "path": [
+            [
+              "J3.3",
+              "J3.2"
+            ],
+            [
+              "D8.1",
+              "D9.1"
+            ],
+            [
+              "R14.1",
+              "R15.1"
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "netProps": {
+    "5V_IN": {
+      "kind": "power",
+      "voltageV": 5.0,
+      "currentMa": 1100,
+      "typicalMa": 800,
+      "source": "J4"
+    },
+    "5V_F": {
+      "kind": "power",
+      "voltageV": 5,
+      "currentMa": 1100,
+      "typicalMa": 800,
+      "pour": false
+    },
+    "5V_EXT": {
+      "kind": "power",
+      "voltageV": 5,
+      "currentMa": 1100,
+      "typicalMa": 800,
+      "pour": false
+    },
+    "5V_OR": {
+      "kind": "power",
+      "voltageV": 5,
+      "currentMa": 100,
+      "typicalMa": 60,
+      "pour": false
+    },
+    "3V3": {
+      "kind": "power",
+      "voltageV": 3.3,
+      "currentMa": 80,
+      "typicalMa": 62,
+      "source": "U2"
+    },
+    "VBUS_UP": {
+      "kind": "power",
+      "voltageV": 5,
+      "currentMa": 100,
+      "typicalMa": 50
+    },
+    "VBUS1": {
+      "kind": "power",
+      "voltageV": 5,
+      "currentMa": 550,
+      "typicalMa": 500,
+      "externalLoadMa": 500,
+      "source": "U3"
+    },
+    "VBUS2": {
+      "kind": "power",
+      "voltageV": 5,
+      "currentMa": 550,
+      "typicalMa": 500,
+      "externalLoadMa": 500,
+      "source": "U4"
+    },
+    "GND": {
+      "kind": "ground",
+      "pour": true
+    },
+    "VBUSM": {
+      "kind": "signal",
+      "currentMa": 1
+    },
+    "USB_UP_DP": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_UP_DM": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN1_DP": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN1_DM": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN2_DP": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN2_DM": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_UP_DP_C": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_UP_DM_C": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN1_DP_C": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN1_DM_C": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN2_DP_C": {
+      "kind": "signal",
+      "widthMil": 11
+    },
+    "USB_DN2_DM_C": {
+      "kind": "signal",
+      "widthMil": 11
+    }
+  }
+}
