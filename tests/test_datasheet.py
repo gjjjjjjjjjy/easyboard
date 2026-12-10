@@ -38,6 +38,41 @@ class DatasheetTest(unittest.TestCase):
         self.assertEqual(t["2"]["name"], "PC13")
         self.assertNotIn("7", t)
 
+    def test_ap2112_sot25_numbering_is_independent_of_sot89(self):
+        from easyboard.datasheet import PackageColumnError
+        rows = [["Pin Number", "", "", "Pin Name", "Function"],
+                ["SOT25", "SOT89-5", "SO-8", "", ""],
+                ["1", "4", "8", "VIN", "Input"], ["2", "2", "6, 7", "GND", "Ground"],
+                ["3", "3 (R5)", "5", "EN", "Enable"], ["—", "1 (R5)", "2, 3, 4", "NC", "No connection"],
+                ["5", "5", "1", "VOUT", "Output"]]
+        result = _from_table(rows, package_hint("SOT-25-5"), 5, "AP2112K-3.3TRG1")
+        self.assertEqual({k: v["name"] for k,v in result.items() if k != "__head__"},
+                         {"1":"VIN","2":"GND","3":"EN","5":"VOUT"})
+        with self.assertRaises(PackageColumnError):
+            _from_table(rows, "QFN8", 8, None)
+
+    def test_numbered_pins_are_not_prefix_aliases(self):
+        result = compare({"1":{"name":"PA10"},"2":{"name":"VSSA"}},{"1":"PA1","2":"VSS"})
+        self.assertEqual([d["pin"] for d in result["diff"]], ["1","2"])
+
+    def test_write_preserves_spec_on_used_pin_conflict(self):
+        import contextlib, io, json, tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from easyboard.cli import cmd_datasheet
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"spec.json"
+            raw=json.dumps({"parts":[{"ref":"U1","lcsc":"C51118"}],"nets":{"3V3":["U1.1"]},"pinNames":{"U1":{"1":"VIN"}}})
+            path.write_text(raw)
+            args=SimpleNamespace(cli=None,lcsc="C51118",part=None,package=None,json=True,spec=str(path),ref="U1")
+            parsed={"pins":{"1":{"name":"NC"}},"symbol":{"diff":[{"pin":"1"}]},"method":"table","reliable":True}
+            with patch("easyboard.cli.EdaCli.find") as cli, patch("easyboard.datasheet.read",return_value=parsed), contextlib.redirect_stdout(io.StringIO()):
+                eda=cli.return_value.session.return_value.__enter__.return_value
+                eda.invoke.side_effect=[{"C51118":{"footprint":"SOT-25-5"}},{"C51118":{"pins":[{"pinNumber":"1","pinName":"VIN"}]}}]
+                self.assertEqual(cmd_datasheet(args),1)
+            self.assertEqual(path.read_text(),raw)
+
     def test_skip_electrical_table(self):
         rows = [["Name", "Parameter", "Min.", "Typ.", "Max.", "Unit"], ["VCC", "Supply", "3.0", "3.3", "3.6", "V"], ["ICC", "Current", "", "7", "20", "mA"]]
         self.assertIsNone(_from_table(rows, None, 8))

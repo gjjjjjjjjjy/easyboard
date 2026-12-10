@@ -51,13 +51,20 @@ def inspect(data, polygon, layer, allowed):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("readback", type=Path)
-    p.add_argument("--layer", type=int, required=True)
+    p.add_argument("--layer", type=int, help="只核对这一层的编辑器 ID。省略时核对全部启用铜层。")
     p.add_argument("--point", nargs=2, type=float, action="append", required=True, metavar=("X_MM","Y_MM"))
     p.add_argument("--allow", action="append", default=[], metavar="NET")
     a = p.parse_args()
     doc = json.loads(a.readback.read_text(encoding="utf-8"))
     data = doc["output"] if "output" in doc else doc
-    report = inspect(data, Polygon(a.point), a.layer, a.allow)
+    if a.layer is None:
+        layers = data["copper"]
+        if not layers:
+            p.error("回读中没有启用铜层")
+        results = [inspect(data, Polygon(a.point), layer, a.allow) for layer in layers]
+        report = {"layers": results, "ok": all(item["ok"] for item in results)}
+    else:
+        report = inspect(data, Polygon(a.point), a.layer, a.allow)
     report["readback"] = str(a.readback)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["ok"] else 1

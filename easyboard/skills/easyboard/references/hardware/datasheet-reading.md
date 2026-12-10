@@ -103,3 +103,5 @@
 - DNU / NC 的厂家差异：[Infineon 知识库：RFU、DNU、NC 引脚的接法](https://community.infineon.com/t5/Knowledge-Base-Articles/Recommended-connections-for-RFU-DNU-and-NC-pins-for-flash-memory/ta-p/287137)，网页拒绝访问，只看到检索摘要。
 - CH340G 与 CH340C 第 7、8 脚不同：本项目 `easyboard datasheet` 的测试集（docs/datasheet.md）。立创字段的情况：`easyboard parts --json` 的输出。
 - 其余为工程经验，已标【经验】。
+
+多封装器件先定位完整订货型号与对应引脚列，同时查看封装顶视图。若符号和手册对同一已用脚给出不同功能，保留原规格并追到具体页和管脚，避免用引脚数量或覆盖率决定哪个结论成立。

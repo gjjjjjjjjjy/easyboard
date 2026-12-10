@@ -6,7 +6,7 @@ Windows：%LOCALAPPDATA%\\easyboard\\datasheets），解析结果另存为 <编�
 
 引脚表识别（启发式，结果附「与符号一致率」供判断可信度）：
   1 逐页找表格：表头含 pin / 引脚 / 管脚 / name / 名称 / function / 功能 / 封装名等；竖排表头在文字层里是倒序的，正反都试。
-  2 编号列：大多数单元格是引脚号（数字或 A1、B12 这类）；有多个封装列时取表头含封装名的，否则取覆盖 1..N 最好的。
+  2 编号列：大多数单元格是引脚号（数字或 A1、B12 这类）；有多个封装列时按料号或封装表头选列，封装未定位时报告待核。
   3 名称列：表头含 name / 名称 / symbol / 符号，否则取大多数是字母数字名称的一列；类型列：type / I/O / 类型；功能列：function / description / 功能 / 说明。
   4 表格认不出时退到按行匹配文字：「编号 名称 说明」。
 """
@@ -110,6 +110,10 @@ def _tables(pdf_path: Path):
                     yield pn, [[_clean(c) for c in row] for row in t]
 
 
+class PackageColumnError(ValueError):
+    """有多个封装的编号列，当前器件未能定位到对应列。"""
+
+
 def _from_table(rows: list[list[str]], package: str | None, expect: int | None, part: str | None = None) -> dict | None:
     width = max(len(r) for r in rows)
     rows = [r + [""] * (width - len(r)) for r in rows]
@@ -130,6 +134,7 @@ def _from_table(rows: list[list[str]], package: str | None, expect: int | None, 
     num_cols = [i for i in range(width) if filled(cols[i]) and sum(1 for v in filled(cols[i]) if _is_pin_cell(v)) / len(filled(cols[i])) >= 0.6]
     if not num_cols:
         return None
+    package_cols = [i for i in num_cols if re.search(r"(?:SOT|SOIC|SSOP|SOP|QFP|QFN|BGA|DIP|DFN|WLCSP)[- ]?\d+", head[i]+" "+head_rev[i], re.I)]
     for hint in (part, package):  # 料号优先（同一张表里列出多个型号时，如 CH340G / CH340C），其次封装名
         if not hint:
             continue
@@ -138,6 +143,9 @@ def _from_table(rows: list[list[str]], package: str | None, expect: int | None, 
         if hit:
             num_cols = hit
             break
+    else:
+        if len(package_cols) > 1:
+            raise PackageColumnError(f"手册含多个封装编号列，需核对型号 {part}、封装 {package}：{[head[i].strip() for i in package_cols]}")
     named = [i for i in num_cols if H_NUM.search(head[i]) or H_NUM.search(head_rev[i])]
     if expect:  # 覆盖 1..N 最好的编号列
         def cover(i):
@@ -216,9 +224,13 @@ def extract_pins(pdf_path: Path, package: str | None = None, expect: int | None 
     每张候选表按「与期望引脚编号的重合数 − 名称不像引脚名的行数」打分，取最高的一张，再并入其他页上同宽度、
     补充新引脚且不冲突的续表。期望引脚编号来自编辑器符号（只用来挑表，不用来定名称）。"""
     want = {str(x).upper() for x in (expected_pins or [])} or ({str(k) for k in range(1, expect + 1)} if expect else set())
-    cands = []
+    cands, unresolved = [], []
     for pn, rows in _tables(pdf_path):
-        t = _from_table(rows, package, expect, part)
+        try:
+            t = _from_table(rows, package, expect, part)
+        except PackageColumnError as exc:
+            unresolved.append(f"第 {pn} 页：{exc}")
+            continue
         if not t:
             continue
         head = t.pop("__head__", "")
@@ -226,6 +238,8 @@ def extract_pins(pdf_path: Path, package: str | None = None, expect: int | None 
         bad = sum(1 for v in t.values() if not NAME.match(v["name"].split(" ")[0]) or len(v["name"]) < 2)
         cands.append((hit - bad, pn, len(rows[0]), t, head))
     if not cands:
+        if unresolved:
+            return {"pins": {}, "method": "package-unresolved", "issues": unresolved}
         return {"pins": _from_text(pdf_path, expect), "method": "text"}
     cands.sort(key=lambda c: (-c[0], c[1]))
     score, page, width, best, bhead = cands[0]
@@ -248,7 +262,7 @@ def _norm(s: str) -> str:
 
 
 def compare(ds_pins: dict, symbol_pins: dict) -> dict:
-    """手册引脚表与编辑器符号引脚名比对。symbol_pins：{编号: 名称}。名称按「去掉空格、下划线、#、括号后相同，或互为前缀，
+    """手册引脚表与编辑器符号引脚名比对。symbol_pins：{编号: 名称}。名称按「去掉空格、下划线、#、括号后相同，
     或任一以 / 分隔的别名相同」判一致（如 PA13 与 PA13/JTMS-SWDIO、UD+ 与 D+）。"""
     from .verify.pins import pin_name_matches
     same, diff, missing = 0, [], []
@@ -260,7 +274,7 @@ def compare(ds_pins: dict, symbol_pins: dict) -> dict:
         a, b = _norm(d["name"]), _norm(sname)
         alias_a = {_norm(x) for x in re.split(r"[/\-,]", d["name"]) if x.strip()} | {a}
         alias_b = {_norm(x) for x in re.split(r"[/\-,]", sname) if x.strip()} | {b}
-        if a == b or alias_a & alias_b or (len(b) >= 2 and (a.startswith(b) or b.startswith(a))) or pin_name_matches(sname, d["name"]):
+        if a == b or alias_a & alias_b or pin_name_matches(sname, d["name"]):
             same += 1
         else:
             diff.append({"pin": no, "datasheet": d["name"], "symbol": sname})
@@ -288,6 +302,9 @@ def package_hint(footprint: str | None) -> str | None:
     """立创封装名 → 表头里的封装写法：「LQFP-48(7x7)」→ LQFP48，「SOP-16」→ SOP16，「SOT-23-5」→ SOT235。"""
     if not footprint:
         return None
+    # 立创 SOT-25-5 的末尾 5 表示脚数；Diodes 等的手册列标题为 SOT25。
+    if re.match(r"^SOT[-_ ]?25[-_]5(?:$|[^0-9])", footprint, re.I):
+        return "SOT25"
     m = re.match(r"([A-Za-z]+)[-_ ]?(\d+)(?:[-_](\d+))?", footprint)
     return (m.group(1) + m.group(2) + (m.group(3) or "")).upper() if m else None
 
@@ -295,7 +312,7 @@ def package_hint(footprint: str | None) -> str | None:
 def brief(res: dict, limit: int = 60) -> list[str]:
     """紧凑输出：每脚一行（编号 名称 类型 功能前 40 字），末行为与符号的一致率。"""
     key = lambda k: (len(k), k)
-    lines = []
+    lines = list(res.get("issues", []))
     for k in sorted(res["pins"], key=key)[:limit]:
         v = res["pins"][k]
         lines.append(f"{k:>4} {v['name']:<16} {v.get('type', ''):<6} {(v.get('function') or '')[:40]}")

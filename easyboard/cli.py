@@ -263,11 +263,22 @@ def cmd_datasheet(a) -> int:
         spec = _json.loads(path.read_text(encoding="utf-8"))
         used = sorted({e.split(".", 1)[1] for es in spec.get("nets", {}).values() for e in es if e.split(".", 1)[0] == a.ref},
                       key=lambda k: (len(k), k))
-        names = {k: res["pins"][k.upper()]["name"] for k in used if k.upper() in res["pins"]}
+        selected = [part["lcsc"] for part in spec["parts"] if part["ref"] == a.ref]
+        if selected != [a.lcsc]:
+            print(f"规格中 {a.ref} 的实际料号 {selected} 与 {a.lcsc} 不符，原规格保留")
+            return 1
+        if not sym:
+            print("符号脚号没有读回，原规格保留")
+            return 1
+        conflicts = {str(d["pin"]).upper() for d in res["symbol"]["diff"]}
+        pending = [k for k in used if k.upper() not in res["pins"] or k.upper() in conflicts or k not in sym]
+        if pending:
+            print(f"{a.ref} 已用脚 {pending} 的手册与符号尚未对应；按该封装的原厂图核对，原规格保留")
+            return 1
+        names = {k: res["pins"][k.upper()]["name"] for k in used}
         spec.setdefault("pinNames", {})[a.ref] = {**spec.get("pinNames", {}).get(a.ref, {}), **names}
         path.write_text(_json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        miss = [k for k in used if k.upper() not in res["pins"]]
-        print(f"已写入 {path} 的 pinNames.{a.ref}：{len(names)} 个引脚" + (f"；手册里没找到 {miss}，请人工核对" if miss else ""))
+        print(f"已写入 {path} 的 pinNames.{a.ref}：{len(names)} 个已核对引脚")
     return 0 if res["pins"] else 1
 
 
