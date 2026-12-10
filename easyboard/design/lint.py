@@ -292,6 +292,29 @@ def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
         out.append({"level": "warn", "code": "L16", "pins": rest,
                     "message": f"未接的引脚 {len(rest)} 个：{'、'.join(rest[:12])}{' 等' if len(rest) > 12 else ''}"
                                "；有意不接的写进 noConnect，否则补上连接（完整列表见本步输出 pins）"})
+    # A flow-through ESD array can put the receptacle on a third pair of nets.
+    # Trace the connector's actual four contacts independently of the controller SKU.
+    if spec.differential_pairs:
+        from .netclass import net_kind
+        declared = {(p.positive, p.negative) for p in spec.differential_pairs}
+        reported = {frozenset(x["pins"]) for x in warnings if x["code"] == "L22"}
+        for ref, sym in geom.items():
+            labels = {str(q["pinNumber"]): q["pinName"].strip().upper() for q in sym["pins"]}
+            contacts = ("A6","B6","A7","B7")
+            if not all(re.fullmatch(r"D(?:P[12]?|\+)" if k.endswith("6") else r"D(?:[MN][12]?|-)", labels.get(k,"")) for k in contacts):
+                continue
+            ends = [f"{ref}.{k}" for k in contacts]
+            rails = [pin_nets.get(e) for e in ends]
+            if any(n is None for n in rails) or rails[0] != rails[1] or rails[2] != rails[3]:
+                continue
+            pos, neg = rails[0], rails[2]
+            if pos == neg or any(net_kind(n,spec.net_props) != "signal" for n in (pos,neg)):
+                continue
+            if (pos,neg) not in declared and frozenset(ends) not in reported:
+                warnings.append({"level":"warn","code":"L22","pins":ends,
+                    "message":f"{ref} 的 USB-C 数据入口 {pos}/{neg} 尚未纳入已声明的差分区段。"
+                              "按实际 USB 速率复核两种插向，从四个实际接点量到保护器另一侧或串阻；"
+                              "其他区段通过不能覆盖这段入口。"})
     return out + warnings
 
 

@@ -149,6 +149,19 @@ class FloatingPinsTest(unittest.TestCase):
         spec.net_props["yp"]={"kind":"power"}
         self.assertEqual(floating_pins(spec,geo),[])
 
+    def test_mcu_with_flow_through_esd_does_not_omit_usb_c_launch(self):
+        from easyboard.design.spec import Part, DifferentialPair
+        nets={"a":["J1.A6","J1.B6","U7.1"],"b":["J1.A7","J1.B7","U7.3"],
+              "xp":["U7.6","U3.1"],"xn":["U7.4","U3.2"]}
+        spec=DesignSpec("fs","",(40,40),[Part("J1","C1"),Part("U7","C2"),Part("U3","C3")],nets)
+        sym={"J1":{"pins":[{"pinNumber":n,"pinName":s} for n,s in
+                            [("A6","DP1"),("B6","DP2"),("A7","DN1"),("B7","DN2")]]}}
+        spec.differential_pairs=[DifferentialPair("protected","xp","xn",1)]
+        row,=[x for x in floating_pins(spec,sym) if x["code"]=="L22"]
+        self.assertEqual(set(row["pins"]),{"J1.A6","J1.B6","J1.A7","J1.B7"})
+        spec.differential_pairs.append(DifferentialPair("launch","a","b",1))
+        self.assertFalse(floating_pins(spec,sym))
+
     def test_power_pin_name_variants(self):
         from easyboard.design.lint import MUST_CONNECT
         for name in ("GND", "AGND", "VSS_1", "VDD", "VDDA", "VCC2", "VBUS", "CC1", "CC"):
