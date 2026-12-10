@@ -83,6 +83,26 @@ class SessionTest(unittest.TestCase):
         stale = cli.stale_sessions()
         self.assertEqual([(x["sessionId"], x["registered"]) for x in stale], [("q1", False)])
 
+    def test_doctor_fix_preserves_other_hosts_and_only_cleans_known_dead(self):
+        from easyboard.eda.diagnose import _check_sessions
+        self.register("ended", 999999)
+        self.register("live", os.getpid())
+        cli = FakeCli([sess("foreign", path="/tmp/foreign.eprj3"), sess("ended"), sess("live")])
+        results = _check_sessions(cli, True)
+        self.assertTrue(all(ok for ok, _ in results))
+        self.assertEqual(cli.closed, ["ended"])
+        self.assertIn("/tmp/foreign.eprj3", str(results))
+        self.assertTrue((Path(self.tmp.name) / "live.json").exists())
+
+    def test_doctor_reports_session_read_failure(self):
+        from easyboard.eda.diagnose import _check_sessions
+        cli = FakeCli([])
+        with mock.patch.object(cli, "stale_sessions", side_effect=OSError("broken bridge")):
+            [(ok, message)] = _check_sessions(cli, True)
+        self.assertFalse(ok)
+        self.assertIn("broken bridge", message)
+        self.assertEqual(cli.closed, [])
+
     def test_session_registers_and_forgets(self):
         cli = FakeCli([])
         with cli.session(path=PROJ) as s:

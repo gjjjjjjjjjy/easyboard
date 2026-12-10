@@ -1,0 +1,131 @@
+"""Probe an EasyEDA Pro four-copper-layer order zip with plated through holes.
+
+Coordinates are in mm in the Gerber coordinate system. The cut is applied to
+an in-memory copper image. The input zip is never written.
+"""
+import argparse
+import itertools
+import json
+from pathlib import PurePosixPath
+from zipfile import ZipFile
+
+from gerbonara import graphic_primitives as gp
+from gerbonara.excellon import ExcellonFile
+from gerbonara.rs274x import GerberFile
+from gerbonara.utils import MM
+from shapely import make_valid, union_all
+from shapely.geometry import GeometryCollection, LineString, Point, Polygon, box
+from shapely.strtree import STRtree
+
+LAYERS = ("GTL", "G1", "G2", "GBL")
+
+
+def primitive(p):
+    if isinstance(p, gp.Circle):
+        return Point(p.x, p.y).buffer(p.r, quad_segs=32)
+    if isinstance(p, gp.Line):
+        return LineString([(p.x1, p.y1), (p.x2, p.y2)]).buffer(p.width / 2, quad_segs=32)
+    arc = p.to_arc_poly()
+    coords = arc.approximate_arcs(max_error=.001).outline if any(arc.arc_centers) else arc.outline
+    return make_valid(Polygon(coords))
+
+
+def read_artwork(archive):
+    images = {}
+    files = [PurePosixPath(n) for n in archive.namelist()]
+    for layer in LAYERS:
+        name, = [f for f in files if f.suffix.upper() == "." + layer]
+        film = GerberFile.from_string(archive.read(str(name)).decode("ascii"))
+        surface = GeometryCollection()
+        primitives = (p for obj in film.objects for p in obj.to_primitives(unit=MM))
+        for dark, group in itertools.groupby(primitives, key=lambda p: p.polarity_dark):
+            shape = union_all([primitive(p) for p in group])
+            surface = surface.union(shape) if dark else surface.difference(shape)
+        images[layer] = surface
+    extra_copper = [f for f in files if f.suffix[1:].upper().startswith("G") and f.suffix[2:].isdigit() and f.suffix[1:].upper() not in LAYERS]
+    if extra_copper:
+        raise ValueError(f"仅适用于四铜层：{extra_copper}")
+    drill_files = [f for f in files if f.suffix.upper() in {".DRL", ".XLN", ".EXC"}]
+    drills = {f.name: f for f in drill_files}
+    if len(drills) != len(drill_files):
+        raise ValueError(f"钻孔文件重名，需确认唯一的下单版本：{drill_files}")
+    plated = "Drill_PTH_Through.DRL"
+    plain = "Drill_NPTH_Through.DRL"
+    if plated not in drills or set(drills) - {plated, plain}:
+        raise ValueError(f"需要已核对的通孔下单包，钻孔文件为 {list(drills)}")
+    barrels, holes = [], []
+    for name, path in drills.items():
+        drill = ExcellonFile.from_string(archive.read(str(path)).decode("ascii"), plated=name == plated)
+        for obj in drill.objects:
+            hole = union_all([primitive(p) for p in obj.to_primitives(unit=MM)])
+            holes.append(hole)
+            if name == plated:
+                barrels.append(hole.boundary)
+    void = union_all(holes)
+    return {k: image.difference(void) for k, image in images.items()}, barrels
+
+
+def polygons(g):
+    if g.geom_type == "Polygon":
+        yield g
+    elif hasattr(g, "geoms"):
+        for member in g.geoms:
+            yield from polygons(member)
+
+
+def components(images, barrels, probes):
+    shapes, owners = [], []
+    for layer, surface in images.items():
+        for poly in polygons(surface):
+            shapes.append(poly)
+            owners.append(layer)
+    tree = STRtree(shapes)
+    parent = list(range(len(shapes)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for wall in barrels:
+        contacts = [i for i in tree.query(wall, predicate="intersects") if shapes[i].intersection(wall).length > 0]
+        for i in contacts[1:]:
+            parent[root(i)] = root(contacts[0])
+    result = []
+    for layer, x, y in probes:
+        matches = [i for i in tree.query(Point(float(x), float(y)), predicate="within") if owners[i] == layer]
+        if len(matches) != 1:
+            raise ValueError(f"探测点必须落在一块实铜内部，请避开孔心与铜边：{(layer, x, y)}")
+        result.append(int(root(matches[0])))
+    return result
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("zip")
+    for name in ("local", "vss", "main"):
+        p.add_argument("--" + name, required=True, nargs=3, metavar=("LAYER", "X", "Y"))
+    p.add_argument("--cut", required=True, nargs=5, metavar=("LAYER", "XMIN", "YMIN", "XMAX", "YMAX"))
+    a = p.parse_args()
+    with ZipFile(a.zip) as archive:
+        image, barrels = read_artwork(archive)
+    layer, *xy = a.cut
+    x0, y0, x1, y1 = map(float, xy)
+    if x0 >= x1 or y0 >= y1:
+        p.error("切口宽高须为正")
+    cut = box(x0, y0, x1, y1)
+    if layer != a.vss[0] or not cut.covers(Point(*map(float, a.vss[1:]))):
+        p.error("切口应覆盖目标 VSS 探测点，取最终焊盘边界")
+    before = components(image, barrels, [a.local, a.vss, a.main])
+    image[layer] = image[layer].difference(cut)
+    after = components(image, barrels, [a.local, a.main])
+    connected = len(set(before)) == 1
+    isolated = after[0] != after[1]
+    print(json.dumps({"local": a.local, "vss": a.vss, "main": a.main, "cut": a.cut,
+                      "connectedBeforeCut": connected, "isolatedAfterCut": isolated}))
+    return 0 if connected and isolated else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

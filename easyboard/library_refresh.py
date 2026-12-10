@@ -36,7 +36,7 @@ PICK = {
  "FB": "C1002 C1015 C1017 C85834",
  "L": "C2903010 C5352103 C6502459 C52164340",
  "F": "C210357 C438897 C89657 C2836286 C20800 C369159 C49318358 C70069 C135346 C46970786",
- "J": "C492401 C49257 C2691448 C492405 C492407 C41355730 C131337 C566011 C158012 C2316 C157991 C474881 C474882 C474892 C474920 C8269 C8270 C165948 C2988369 C2936178 C10418",
+ "J": "C492401 C49257 C2691448 C492405 C492407 C41355730 C131337 C566011 C158012 C2316 C157991 C474881 C474882 C474892 C474920 C8269 C8270 C165948 C2988369 C2936178 C10418 C5296739",
  "SW": "C318884 C139797 C221880 C2685896 C455280",
  "OPAMP": "C7950 C71035 C7426 C7972 C12399 C2923376 C52941405",
  "CMP": "C7955 C2999981",
@@ -101,7 +101,10 @@ def _num(d: str, key: str):
     return parse_value(m[1]) if m else None
 
 
-def _spec(d: str) -> str:
+def _spec(d: str, kind: str) -> str:
+    if kind == "J":
+        # 接口的插合尺寸和公母属于功能参数，保留完整供应商字段。
+        return "；".join(f"{k} {v}" for k, v in _kv(d).items() if v.strip() not in ("", "-") and "�" not in v)
     items = [x for x in (d or "").split(";") if ":" in x and not DROP.match(x) and not x.endswith(":-") and "�" not in x]
     return "；".join(x.replace(":", " ") for x in items)[:90]
 
@@ -132,7 +135,7 @@ def resolve_picks(s, picks: list[tuple[str, str]]) -> list[dict]:
             print(f"跳过 {c}：器件库查不到")
             continue
         d = v.get("description") or ""
-        e = {"kind": kind, "lcsc": c, "mpn": v["manufacturerPart"], "package": v.get("footprint"), "basic": "Basic" in str(v.get("partClass")), "spec": _spec(d)}
+        e = {"kind": kind, "lcsc": c, "mpn": v["manufacturerPart"], "package": v.get("footprint"), "basic": "Basic" in str(v.get("partClass")), "spec": _spec(d, kind)}
         val = {"ZD": _num(d, "稳压值(标称值)"), "XTAL": _num(d, "频率"), "L": _num(d, "电感值"), "F": _num(d, "保持电流"), "FB": _num(d, "阻抗@频率"),
                "C": parse_value(_kv(d).get("容值"))}.get(kind)
         if val is not None:

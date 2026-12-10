@@ -447,7 +447,7 @@ class EdaCli:
         - 用户打开的窗口（origin user）打开着同一工程：复用，不关闭。
         - 命令行会话（origin cli）打开着同一工程：查登记——登记的进程已不在（失败或被终止的运行留下的）就关闭；
           进程还活着说明另一个 EasyBoard 运行正在用这个工程，报 PROJECT_BUSY，不去抢；没有登记的（来源不明）
-          不擅自关闭，报 PROJECT_BUSY 并给出会话号，确认无人在用后由 `easyboard doctor --fix` 关闭。"""
+          不擅自关闭，报 PROJECT_BUSY 并给出会话号，等待对应工程持有者释放。"""
         if not path:
             return None
         want = _norm_path(path)
@@ -463,10 +463,7 @@ class EdaCli:
                 user = user or x["sessionId"]
                 continue
             if rec and not _pid_alive(rec.get("pid")):
-                try:
-                    self.run(["session", "close", "--session", x["sessionId"], "--destroy"])
-                except EdaError:
-                    pass
+                self.run(["session", "close", "--session", x["sessionId"], "--destroy"])
                 _forget_session(x["sessionId"])
             elif rec:
                 desc = _proc_desc(rec.get('pid'))
@@ -475,11 +472,11 @@ class EdaCli:
                 busy.append(f"{x['sessionId']}（来源不明的命令行会话）")
         if busy:
             raise EdaError("PROJECT_BUSY", f"工程 {path} 正被其他会话使用：{'；'.join(busy)}。另一个 EasyBoard 运行在用就等它结束后重试，"
-                           "不要去关它的会话；来源不明的会话确认没有程序在用后，运行 easyboard doctor --fix 关闭（不要直接用编辑器命令行 session close）")
+                           "不要去关它的会话；来源不明的会话保留，请由持有者确认并释放此工程。其他工程可继续。")
         return user
 
     def stale_sessions(self) -> list[dict]:
-        """遗留的命令行会话：本程序登记过但进程已不在的，以及没有登记的无头命令行会话（供 doctor 报告 / 清理）。"""
+        """遗留的命令行会话：本程序登记过但进程已不在的，以及没有登记的无头命令行会话（后者供 doctor 提示，保留原状）。"""
         out = []
         for x in self.sessions() or []:
             if x.get("status") != "alive" or x.get("origin") != "cli":

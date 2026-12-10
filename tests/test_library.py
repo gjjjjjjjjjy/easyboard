@@ -6,6 +6,14 @@ from easyboard import circuits, library
 
 
 class Library(unittest.TestCase):
+    def test_connector_refresh_preserves_mating_fields(self):
+        from easyboard.library_refresh import _spec
+        desc = "产品说明:" + "长" * 100 + ";公母:母;排数:2;行距:1.27mm;定位:7号封孔;颜色:-"
+        result = _spec(desc, "J")
+        for field in ("公母 母", "排数 2", "行距 1.27mm", "定位 7号封孔"):
+            self.assertIn(field, result)
+        self.assertNotIn("颜色", result)
+
     def test_entries_well_formed(self):
         seen = set()
         for p in library.parts():

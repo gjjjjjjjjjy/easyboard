@@ -91,6 +91,32 @@ def _wait(fn, seconds: float, step: float = 2.0) -> bool:
     return fn()
 
 
+def _check_sessions(cli, fix):
+    """只清理已登记且所属进程已退出的会话。独立宿主可使用不同的登记目录。"""
+    try:
+        sessions = cli.stale_sessions()
+    except (EdaError, OSError, subprocess.SubprocessError) as exc:
+        return [(False, f"会话列表读取失败：{exc}")]
+    messages = []
+    for session in sessions:
+        sid = session["sessionId"]
+        name = session.get("path", "")
+        if not session["registered"]:
+            messages.append((True, f"其他会话 {sid} {name}：保留。可以使用独立工程；同一工程请等待持有者释放。"))
+        elif fix:
+            try:
+                cli.run(["session", "close", "--session", sid, "--destroy"], timeout_s=60)
+                _forget(sid)
+                messages.append((True, f"已关闭本地登记的遗留会话 {sid} {name}"))
+            except (EdaError, OSError, subprocess.SubprocessError) as exc:
+                messages.append((False, f"遗留会话 {sid} {name} 关闭失败：{exc}"))
+        else:
+            messages.append((False, f"遗留会话 {sid} {name}：所属进程已结束，运行 easyboard doctor --fix 可关闭。"))
+    if sessions:
+        return messages
+    return [(True, "遗留会话：没有")]
+
+
 def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool = False) -> tuple[list[str], bool]:
     """返回（每项一行的结果，是否全部正常）。"""
     lines, ok = [], True
@@ -174,28 +200,8 @@ def diagnose(explicit_cli: str | None = None, fix: bool = False, restart: bool =
     else:
         put(False, "窗口：客户端在后台运行但没有可见窗口（点图标可能没反应）。运行 easyboard doctor --fix 或 easyboard window 新开窗口")
 
-    # 4b 遗留会话：失败或被终止的运行留下的无头命令行会话会占住工程，下次打开同一工程时 PCB 未能加载、图页无法激活
-    try:
-        stale = cli.stale_sessions()
-    except (EdaError, OSError, subprocess.SubprocessError):
-        stale = []
-    if not stale:
-        put(True, "遗留会话：没有")
-    else:
-        names = "；".join(f"{x['sessionId'][:8]} {Path(x.get('path') or '').name or '（无工程）'}{'' if x['registered'] else '（来源不明）'}" for x in stale)
-        if fix:
-            closed = []
-            for x in stale:
-                try:
-                    cli.run(["session", "close", "--session", x["sessionId"], "--destroy"], timeout_s=60)
-                    closed.append(x["sessionId"][:8])
-                    _forget(x["sessionId"])
-                except (EdaError, OSError, subprocess.SubprocessError):
-                    pass
-            put(len(closed) == len(stale), f"遗留会话：关闭 {len(closed)}/{len(stale)} 个（{names}）")
-        else:
-            put(False, f"遗留会话：{len(stale)} 个无头命令行会话没有存活的所属进程（{names}），会占住工程；"
-                       "确认没有其他程序在用后运行 easyboard doctor --fix 关闭")
+    for good, message in _check_sessions(cli, fix):
+        put(good, message)
 
     # 5 工程目录与运行模式
     root = default_project_root()
