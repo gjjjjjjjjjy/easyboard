@@ -22,6 +22,44 @@ const tdIds = [];                      // 本次创建的泪滴填充 ID（验�
 const teardropLoop = { created: 0, removedByDrc: 0 };
 const pourIds = [];
 
+// 瞬时布线助手：ID 只属于本次作业。4.1.126 的 NO_WIRES 可能没有名称，用图元主键清理。
+const machiningIds = [];
+const clearMachining = async () => {
+  if (machiningIds.length) {
+    await eda.pcb_PrimitiveRegion.delete(machiningIds);
+    machiningIds.length = 0;
+  }
+};
+try {
+// layer 12 的封装机械孔在一些客户端版本中参与 DRC 却没有被原生自动布线器避让。
+if (Array.isArray(a.slotExclusions)) {
+  const name = 'EasyBoard: footprint machining clearance';
+  const regions = eda.pcb_PrimitiveRegion;
+  const expected = [];
+  for (const ring of a.slotExclusions) {
+    const [first, ...rest] = ring;
+    const path = [first[0], first[1], 'L', ...rest.flat(), ...first];
+    for (const layer of signal) {
+      const region = await regions.create(layer, eda.pcb_MathPolygon.createPolygon(path), [5], name, 1, false);
+      if (!region) throw new Error('槽孔禁布区创建失败，铜层 ' + layer);
+      const id = region.getState_PrimitiveId();
+      machiningIds.push(id);
+      expected.push({id, layer});
+    }
+  }
+  const actual = [];
+  for (const {id,layer} of expected) {
+    const item = await regions.get(id);
+    if (!item) throw new Error('槽孔禁布区未按图元 ID 读回 ' + id + ' 层 ' + layer);
+    const row = {id, layer: item.getState_Layer(), types: item.getState_RuleType(), name: item.getState_RegionName()};
+    actual.push(row);
+    if (row.layer !== layer || !row.types.includes(5))
+      throw new Error('槽孔禁布区规则读回 ' + JSON.stringify(row) + '，预期层 ' + layer + '，NO_WIRES=5');
+  }
+  steps.push({name: 'slotExclusions', ok: true, value: {holes: a.slotExclusions.length, regions: actual}});
+
+}
+
 if (multi && a.createGround === false) {
   const pours = await eda.pcb_PrimitivePour.getAll();
   for (const layer of groundPlanes) {
@@ -223,6 +261,12 @@ const routed = {
   arcs: arcs.filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({ net: st(l, 'Net'), layer: st(l, 'Layer') })),
   vias: vias.map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter'), type: st(v, 'ViaType') })),
 };
+// DRC 已包含禁布区；仅移除本次寻路提示，工程原有槽孔、用户区域及所有铜线保持原样。
+await clearMachining();
 const saved = await eda.pcb_Document.save();
 if (drcError) throw new Error(`${drcError}（布线结果已保存：${saved}）`);
 return { steps, status, stats, fills, drc, saved, routed, powerByPour, teardropLoop };
+
+} finally {
+  await clearMachining();
+}

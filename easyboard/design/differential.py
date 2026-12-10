@@ -109,6 +109,89 @@ def _stations(pair: dict, geometry: dict):
     return paths, stations
 
 
+def _parallel_lanes(pair, start, end, layer, obstacles):
+    """同向焊盘列之间的差分走廊。中心线沿走向和 ±45° 搜索，铜线是该折线两侧的等距偏移。"""
+    def unit(p,q):
+        n = math.dist(p,q)
+        if n == 0:
+            raise ValueError(f"{pair['name']} 正负焊盘中心重合")
+        return (q[0]-p[0])/n, (q[1]-p[1])/n
+    def middle(p):
+        return ((p[0][0]+p[1][0])/2,(p[0][1]+p[1][1])/2)
+    def dot(a,b): return a[0]*b[0]+a[1]*b[1]
+    a,b = middle(start),middle(end)
+    normal = unit(start[1],start[0])
+    forward = (normal[1],-normal[0])
+    travel = (b[0]-a[0],b[1]-a[1])
+    if dot(travel,forward)<0:
+        forward = (-forward[0],-forward[1])
+    nx = unit(end[1],end[0])
+    if dot(nx,normal) < 0.99999:
+        raise ValueError(f"{pair['name']} 两端正负焊盘次序或出线方向不同，需为转向或换层保留空间：{pair['endpoints']}")
+    length,delta = dot(travel,forward),dot(travel,normal)
+    pitch=pair["widthMil"]+pair["gapMil"]
+    lead0,lead1=(abs(math.dist(*pp)-pitch)/2 for pp in (start,end))
+    left,right=lead0,length-lead1
+    def world(x,y):
+        return (round(a[0]+x*forward[0]+y*normal[0],3),round(a[1]+x*forward[1]+y*normal[1],3))
+    def same(p,q): return math.dist(p,q)<0.01
+    def build(spine):
+        directions=[unit(p,q) for p,q in zip(spine,spine[1:])]
+        result=[]
+        for j,n in enumerate((pair["positive"],pair["negative"])):
+            off=(1,-1)[j]*pitch/2
+            body=[]
+            for k,(x,y) in enumerate(spine):
+                incoming = (1,0) if k==0 else directions[k-1]
+                outgoing = (1,0) if k==len(spine)-1 else directions[k]
+                scale=off/(1+dot(incoming,outgoing))
+                turn = incoming[0]*outgoing[1]-incoming[1]*outgoing[0]
+                if off*turn < -0.000001:
+                    # 外侧绕内侧折点等距转向。直接连接两个斜接顶点会在折角形成更大的对内间距。
+                    ix,iy=x+scale*(incoming[1]+outgoing[1]),y-scale*(incoming[0]+outgoing[0])
+                    phi=math.atan2(incoming[1],incoming[0])
+                    sweep=math.atan2(turn,dot(incoming,outgoing))
+                    for jn in range(3):
+                        theta=phi+sweep*jn/2
+                        body.append(world(ix-2*off*math.sin(theta),iy+2*off*math.cos(theta)))
+                else:
+                    body.append(world(x-scale*(incoming[1]+outgoing[1]), y+scale*(incoming[0]+outgoing[0])))
+            path=[start[j]]+body+[end[j]]
+            pts=[path[0]]
+            for p in path[1:]:
+                if not same(p,pts[-1]): pts.append(p)
+            result.append({"net":n,"layer":layer,"points":pts,"width":pair["widthMil"],
+                           "shape":"差分并行","from":pair["endpoints"][j][0],"to":pair["endpoints"][j][1],
+                           "lengthMil":sum(math.dist(p,q) for p,q in zip(pts,pts[1:]))})
+        return result
+    if right-left<=abs(delta)+0.01:
+        raise ValueError(f"{pair['name']} 焊盘前向净距 {length/MM:.2f} mm 不足以容纳扇出与 {abs(delta)/MM:.2f} mm 横移")
+    peaks=sorted({0,delta,*[origin+s*pitch*k for origin in (0,delta) for s in (-1,1) for k in (2,4,8,16)]},
+                 key=lambda y:(abs(y)+abs(delta-y),abs(y)))
+    first_hit=None
+    for peak in peaks:
+        up,down=abs(peak),abs(delta-peak)
+        spare=right-left-up-down
+        # 斜线过短时，内侧平移线会退回到前一段。平行起落各至少留一倍节距。
+        if spare<pitch or (0.01<up<pitch/2) or (0.01<down<pitch/2): continue
+        for xfrac,yfrac in ((.25,.5),(.05,.9),(.05,.4),(.55,.4),(.4,.2)):
+            x0=left+spare*xfrac
+            x1=x0+up+spare*yfrac
+            raw=[(left,0),(x0,0),(x0+up,peak),(x1,peak),(x1+down,delta),(right,delta)]
+            spine=[raw[0]]
+            for v in raw[1:]:
+                if same(v,spine[-1]): continue
+                if len(spine)>1 and dot(unit(spine[-2],spine[-1]),unit(spine[-1],v))>.999999:
+                    spine[-1]=v
+                else: spine.append(v)
+            paths=build(spine)
+            bad=next((why for tr in paths if (why:=obstacles.clear(tr["net"],tr["points"],tr["width"],identify_pad=True))),None)
+            if bad is None: return paths
+            if first_hit is None: first_hit=bad
+    why = first_hit if first_hit is not None else "没有足够的扇出和折角距离"
+    raise ValueError(f"{pair['name']} 的同层差分走廊受阻：{why}；端点 {pair['endpoints']}")
+
+
 def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[list[dict], list[dict]]:
     """对向端点先成对扇出，再保持固定中心距。需要换层时，两根线在同一处对称过孔。"""
     tracks, vias = [], []
@@ -126,6 +209,14 @@ def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[lis
         start_layer, end_layer = min(product(*allowed), key=lambda pair: pair[0] != pair[1])
 
         start_pads, end_pads = [list(map(_point, terminals)) for terminals in zip(*pair["pads"])]
+        if start_layer == end_layer:
+            layer = start_layer
+            layer_pads = {ref: {"pads": [p for p in part["pads"] if p["tht"] or p.get("layer",1)==layer]}
+                          for ref, part in pads.items()}
+            occupied = [t for t in existing if t.get("layer",1)==layer] + track_segments(tracks, layer)
+            obs = Obstacles(layer_pads, board, [], None, existing=occupied, existing_vias=existing_vias+vias, slots=slots)
+            tracks.extend(_parallel_lanes(pair, start_pads, end_pads, layer, obs))
+            continue
         center = lambda pp: ((pp[0][0]+pp[1][0])/2, (pp[0][1]+pp[1][1])/2)
         a, b = center(start_pads), center(end_pads)
         length = math.dist(a,b)
@@ -178,7 +269,7 @@ def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[lis
             obs = Obstacles(layer_pads, board, [], None, existing=old, existing_vias=existing_vias+vias, slots=slots)
             for t in pair_tracks:
                 if t["layer"] == layer:
-                    blocked = obs.clear(t["net"], t["points"], t["width"])
+                    blocked = obs.clear(t["net"], t["points"], t["width"],identify_pad=True)
                     if blocked:
                         raise ValueError(f"{pair['name']} 的差分走线通道受阻：{blocked}")
         tracks.extend(pair_tracks)

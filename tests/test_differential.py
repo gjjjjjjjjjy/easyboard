@@ -82,6 +82,26 @@ class DifferentialTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertGreater(result["pairs"][0]["referenceMisses"], 0)
 
+    def test_offset_and_obstacle_preserve_coupling_and_skew_on_both_stacks(self):
+        for count in (4,6):
+            for offset in (0,200,-150):
+                with self.subTest(count=count,offset=offset):
+                    raw,pads=fixture(count)
+                    raw["pcb"]["routing"]["differentialPairs"][0]["endLayer"]="top"
+                    for q in pads["H2"]["pads"]: q["y"]+=offset
+                    pads["U3"]={"pads":[{"num":"1","net":"OUT","x":600,"y":400+offset/2,
+                                         "w":40,"h":60,"tht":False,"layer":1}]}
+                    spec=DesignSpec.from_dict(raw)
+                    pairs=plan_pairs(spec,pads,routing_stack(count,spec.stackup_name),"GND")
+                    tracks,vias=route_pairs(pairs,pads,(1200,850),[],[],[])
+                    self.assertEqual(len(tracks),2)
+                    self.assertEqual(vias,[])
+                    geometry={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+                              "fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1200,850)]} for ly in pairs[0]["references"].values()]}
+                    result=check_pairs(pairs,geometry,"GND",1.6)
+                    self.assertTrue(result["ok"],result)
+                    self.assertLess(result["pairs"][0]["skewMm"],0.01)
+
     def test_pair_rejects_a_missing_or_wrong_production_stackup(self):
         raw, _ = fixture(4)
         raw["board"].pop("stackup")

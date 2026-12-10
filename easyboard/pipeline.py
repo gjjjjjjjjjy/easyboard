@@ -133,6 +133,9 @@ def clean_route_shape(sess, result: dict, rp: dict, pads: dict, board_mil, origi
     return f"；短台阶 {shape['found']} 处，合并 {shape['rewritten']} 处，待复核 {len(shape['remaining'])} 处"
 
 
+from .design.slots import routing_exclusions
+
+
 def run_fp_slots(sess, log: RunLog, pcb_uuid: str, pads: dict) -> list[dict]:
     """读封装里的槽孔 / 定位孔（design/slots.py），换算到 pads 的坐标系；读不到时不阻塞，写明原因。"""
     from .design.slots import board_slots
@@ -264,7 +267,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             s["summary"] = route_summary(rp)
         pour, gv, classes, engine, pplan_pour = rp["groundNet"], rp["groundVias"], rp["widthClasses"], rp["engine"], rp["pours"]
         report["direct"] = rp["direct"]["stats"]
-        route_in = {"boardMil": board_mil, "pourNet": pour, "pours": pplan_pour["pours"], "vias": gv["vias"], "holeMil": gv.get("holeMil"),
+        route_in = {"slotExclusions": routing_exclusions(slots), "boardMil": board_mil, "pourNet": pour, "pours": pplan_pour["pours"], "vias": gv["vias"], "holeMil": gv.get("holeMil"),
                     "diameterMil": gv.get("diameterMil"), "trackMil": gv.get("trackMil"), "engine": engine,
                     "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"],
                     "tracks": [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]],
@@ -1103,7 +1106,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 tracks = [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]]
                 with log.step("pcb_reroute", {"style": route_style, "classes": classes, "tracks": tracks}) as s:
                     per_job, request_ms = route_job_budgets(spec.copper_layers, 2 if rp["fallbackEngine"] else 1)
-                    r = sess.invoke("pcb_route", {"timeoutMs":per_job, "pourNet": pour, "createGround": False, "clearSignal": True,
+                    r = sess.invoke("pcb_route", {"timeoutMs":per_job, "slotExclusions": routing_exclusions(slots, box[:2]), "pourNet": pour, "createGround": False, "clearSignal": True,
                                                   "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"], "tracks": tracks,
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],

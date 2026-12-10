@@ -107,3 +107,22 @@ def shift(slots: list[dict], dx: float, dy: float) -> list[dict]:
         else:
             out.append({**sh, "pts": [(x + dx, y + dy) for x, y in sh["pts"]]})
     return out
+
+def routing_exclusions(slots: list[dict], origin=(0, 0)) -> list[list[list[float]]]:
+    """封装机械槽孔在实际板坐标中的布线禁区。圆孔取外切多边形，其他槽孔取已经用于直连检查的外接框。"""
+    rings = []
+    for slot in slots:
+        if slot["kind"] == "circle":
+            cx, cy = slot["c"]
+            n = 32
+            radius = (slot["r"] + SLOT_CLEAR) / math.cos(math.pi / n)
+            ring = [(cx + radius * math.cos(i * 2 * math.pi / n),
+                     cy + radius * math.sin(i * 2 * math.pi / n)) for i in range(n)]
+        elif slot["kind"] == "poly":
+            x0, y0, x1, y1 = slot_box(slot)
+            ring = [(x0-SLOT_CLEAR, y0-SLOT_CLEAR), (x1+SLOT_CLEAR, y0-SLOT_CLEAR),
+                    (x1+SLOT_CLEAR, y1+SLOT_CLEAR), (x0-SLOT_CLEAR, y1+SLOT_CLEAR)]
+        else:
+            raise ValueError(f"未知槽孔形状 {slot['kind']}")
+        rings.append([[x+origin[0], y+origin[1]] for x,y in ring])
+    return rings

@@ -583,10 +583,7 @@ def cmd_build(a) -> int:
     from .pipeline import RunLog
     RunLog.VERBOSE = bool(getattr(a, "verbose", False))
     from .pipeline import build
-    spec = DesignSpec.load(a.spec)
-    if a.project:
-        spec = DesignSpec.from_dict({**json.loads(Path(a.spec).read_text(encoding="utf-8")),
-                                     "project": {"name": a.project, "description": spec.description}})
+    spec = DesignSpec.load(a.spec, project_name=a.project)
     if getattr(a, "power_pour", None):
         spec.power = {**spec.power, "pour": a.power_pour}
     root = default_project_root()
@@ -628,6 +625,35 @@ def cmd_plan(a) -> int:
     from .design.route_plan import load_footprints, plan_offline
     spec = DesignSpec.load(a.spec)
     fps, direction = load_footprints(a.footprints)
+    if a.stage == "placement":
+        from .design.pcb_place import MIL, plan_pcb, pads_from_plan, check_pcb
+        from .design.spec import SpecError
+        refs = {part.ref for part in spec.parts}
+        if set(fps) != refs:
+            raise SpecError([f"规格与封装读回位号不同：{sorted(refs.symmetric_difference(fps))}；重新读取封装后再比较布局。"])
+        pins=spec.pins_by_ref()
+        for ref,part in fps.items():
+            missing=set(pins[ref])-{p["num"] for p in part["pads"]}
+            if missing:
+                raise SpecError([f"{ref} 缺少与规格对应的实际焊盘 {sorted(missing)}"])
+            for pad in part["pads"]:
+                pad["net"]=pins[ref].get(pad["num"],"")
+        layout=plan_pcb(spec,fps,tuple(n*MIL for n in spec.board_mm),direction)
+        pads=pads_from_plan(fps,layout)
+        verified=check_pcb(pads,tuple(layout["boardMil"]),spec,layout)
+        result={"stage":"placement","placement":layout,"rules":verified["rules"],"ok":verified["ok"],
+                "boardMm":[round(n/MIL,3) for n in layout["boardMil"]],
+                "scope":"基于输入封装的离线排布。更换料号后须重新读取实际封装。布线、外壳干涉及原生 DRC 另验。"}
+        if a.with_pads: result["pads"]=pads
+        text=json.dumps(result,ensure_ascii=False,indent=1)
+        if a.out:
+            Path(a.out).write_text(text+"\n",encoding="utf-8")
+            print(f"离线排布写入 {a.out}，板框 {result['boardMm']} mm")
+            for row in result["rules"]:
+                if not row["ok"]: print(row["id"],row["rule"],row["detail"])
+        else:
+            print(text)
+        return 0 if result["ok"] else 1
     out = plan_offline(spec, fps, direction, a.route_style, a.signal_width)
     if not a.with_pads:
         out.pop("pads")
@@ -746,7 +772,7 @@ def cmd_reroute(a) -> int:
             from .design.direct_route import shift
             from .design.route_plan import plan_routing
             from .design.netclass import reference_ground
-            from .design.slots import board_slots
+            from .design.slots import board_slots, routing_exclusions
             from .pipeline import clean_route_shape
             ground = reference_ground(spec_for)
             pp = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"]}, 120000)
@@ -756,7 +782,10 @@ def cmd_reroute(a) -> int:
                      for l in pp["lines"] if l["net"] == ground]
             vias = [{**v, "x": v["x"] - box[0], "y": v["y"] - box[1]} for v in pp["vias"] if v["net"] == ground]
             board_mil = box[2] - box[0], box[3] - box[1]
-            slots, _ = board_slots(pads, sess.invoke("fp_slots", args, 180000)) if style in ("chamfer45", "free45") else ([], [])
+            slots, notes = board_slots(pads, sess.invoke("fp_slots", args, 180000))
+            for note in notes:
+                print(note, file=sys.stderr)
+            route_in["slotExclusions"] = routing_exclusions(slots, box[:2])
             rp = plan_routing(spec_for, pads, board_mil, style, ch["width"], make_ground=False,
                               existing_lines=lines, existing_vias=vias, slots=slots)
             shift(rp["direct"], box[0], box[1])
@@ -768,6 +797,12 @@ def cmd_reroute(a) -> int:
             })
             plan_stats = rp["direct"]["stats"]
         else:
+            from .design.slots import board_slots, routing_exclusions
+            pp = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"]}, 120000)
+            holes, notes = board_slots(pp["pads"], sess.invoke("fp_slots", {"pcbUuid": info["pcbUuid"]}, 180000))
+            for note in notes:
+                print(note, file=sys.stderr)
+            route_in["slotExclusions"] = routing_exclusions(holes)
             print("未给 --spec：只按网络名推断地网络，所有连接交给布线引擎，线宽用引擎默认值", file=sys.stderr)
             route_in["engine"] = engine_params(style, [a.ground], [])
         from .pipeline import route_job_budgets
@@ -938,6 +973,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan", help="离线算出排布与布线计划（不连接编辑器），同样输入得到同样结果")
     p.add_argument("spec")
     p.add_argument("--footprints", required=True, help="封装焊盘：tests/fixtures/*.footprints.json 或运行目录 steps/*_pcb_prepare.json")
+    p.add_argument("--stage", choices=("all","placement"), default="all", help="仅比较摆位用 placement；默认包括完整布线计划")
     p.add_argument("--route-style", default="chamfer45")
     p.add_argument("--signal-width", type=float, default=8.0)
     p.add_argument("--out", help="写入文件（默认打印）")

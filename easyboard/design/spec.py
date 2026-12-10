@@ -201,8 +201,11 @@ class DesignSpec:
         return spec
 
     @classmethod
-    def load(cls, path: str | Path) -> "DesignSpec":
-        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+    def load(cls, path: str | Path, *, project_name: str | None = None) -> "DesignSpec":
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        if project_name is not None:
+            data["project"]["name"] = project_name
+        return cls.from_dict(data)
 
     def pins_by_ref(self) -> dict[str, dict[str, str]]:
         out: dict[str, dict[str, str]] = {p.ref: {} for p in self.parts}

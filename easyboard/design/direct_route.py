@@ -185,6 +185,7 @@ class Obstacles:
                  existing_vias: list[dict] | None = None, slots: list[dict] | None = None):
         self.w, self.h = board_mil
         self.slots = list(slots or [])
+        self.pad_refs = {(pad_box(p), p["net"]): f"{ref}.{p['num']}" for ref,comp in pads.items() for p in comp["pads"] if "num" in p}
         self.pads = sorted((pad_box(p), p["net"]) for c in pads.values() for p in c["pads"])  # 排序：结果与读取顺序无关
         self.vias = [((v["x"], v["y"]), via_dia / 2, ground_net) for v in ground_vias]
         self.vias += [((v["x"], v["y"]), (v.get("d") or via_dia) / 2, v["net"]) for v in existing_vias or []]
@@ -192,7 +193,7 @@ class Obstacles:
         for t in existing or []:
             self.tracks.append(((t["x0"], t["y0"]), (t["x1"], t["y1"]), t["width"] / 2, t["net"]))
 
-    def clear(self, net: str, pts: list, width: float) -> str | None:
+    def clear(self, net: str, pts: list, width: float, *, identify_pad: bool = False) -> str | None:
         """返回第一个冲突的描述；无冲突返回 None。"""
         hw = width / 2
         for p in pts:
@@ -202,7 +203,10 @@ class Obstacles:
             a, b = pts[i], pts[i + 1]
             for box, n in self.pads:
                 if n != net and seg_rect(a, b, box) < CLEAR + hw:
-                    return f"靠近 {n or '无网络'} 焊盘"
+                    detail = self.pad_refs.get((box,n))
+                    if not identify_pad or detail is None:
+                        return f"靠近 {n or '无网络'} 焊盘"
+                    return f"靠近 {n or '无网络'} 焊盘 {detail}，中心 ({(box[0]+box[2])/(2*MM):.2f}, {(box[1]+box[3])/(2*MM):.2f}) mm"
             for c, r, n in self.vias:
                 if n != net and _pt_seg(c, a, b) < CLEAR + hw + r:
                     return f"靠近 {n} 过孔"

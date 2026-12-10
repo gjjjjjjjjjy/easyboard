@@ -149,5 +149,34 @@ class EdgeClearanceTest(unittest.TestCase):
         self.assertAlmostEqual(pads["H2"]["x"], pads["H3"]["x"], places=1)
 
 
+
+class AdjacentQfnDecouplingTest(unittest.TestCase):
+    def test_adjacent_supply_pads_both_have_legal_local_capacitors(self):
+        # RP2040 0.4 mm 引脚节距，北侧 U1.44/.48/.49 和东北角 U1.42 是同一小范围内的供电脚。
+        refs = dict(C4=44,C6=1,C7=10,C8=22,C9=33,C10=42,C11=49,C12=48)
+        data={"project":{"name":"qfn-decoupling"},"board":{"widthMm":45,"heightMm":40},
+              "parts":[{"ref":"U1","lcsc":"C2040"}]+[{"ref":c,"lcsc":"C1525"} for c in refs],
+              "pcb":{"placement":{c:{"near":f"U1.{j}"} for c,j in refs.items()}},
+              "nets":{"3V3":[f"U1.{j}" for j in refs.values()]+[c+".1" for c in refs],
+                      "GND":["U1.57"]+[c+".2" for c in refs]}}
+        spec=DesignSpec.from_dict(data)
+        pads=[]
+        for i in range(56):
+            u=round(102.4-(i%14)*15.75,1)
+            dx,dy,rot=((-134.8,u,0),(-u,-134.8,90),(134.8,-u,180),(u,134.8,270))[i//14]
+            pads.append(dict(num=str(i+1),dx=dx,dy=dy,rot=rot,w=33.5,h=7.9,tht=False,
+                             net="3V3" if i+1 in refs.values() else ""))
+        pads.append(dict(num="57",dx=0,dy=0,rot=0,w=122,h=122,tht=False,net="GND"))
+        fps={"U1":{"primitiveId":"ic","pads":pads}}
+        for c in refs:
+            fps[c]={"primitiveId":c,"pads":[dict(num=str(i),dx=x,dy=0,rot=0,w=19.7,h=21.3,net=net,tht=False)
+                                               for i,x,net in [(1,-16.5,"3V3"),(2,16.5,"GND")]]}
+        size=tuple(mm*MIL for mm in spec.board_mm)
+        plan=plan_pcb(spec,fps,size,"ccw")
+        result=check_pcb(pads_from_plan(fps,plan),size,spec,plan)
+        self.assertTrue(result["ok"],[r for r in result["rules"] if not r["ok"]])
+        self.assertEqual(len([r for r in result["rules"] if r["id"]=="P3"]),8)
+
+
 if __name__ == "__main__":
     unittest.main()

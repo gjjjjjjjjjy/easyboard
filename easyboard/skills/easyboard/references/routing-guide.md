@@ -300,3 +300,7 @@ EasyBoard 提供的四种风格与嘉立创EDA专业版拐角模式的对应关�
 53. Hackaday, "Stuck Designing Two-Layer PCBs? Give Four Layers a Try", 2019-03-27（两层板 50 Ω 线宽约 110 mil）. https://hackaday.com/2019/03/27/stuck-designing-two-layer-pcbs-give-four-layers-a-try
 54. Ucamco, Gerber Layer Format Specification（"Circular Interpolation (G02/G03)" 章节，本文只核对了目录）. https://www.ucamco.com/en/gerber
 55. Altium Documentation, "Layer Directions"（外层通常设为横向和竖向；"Any" 方向一般只用于单面板）. https://www.altium.com/documentation/cstu/layer-directions
+
+### USB 接口的实物走线
+
+按完整器件型号确定速率和端点。四层、六层的受支持叠层可在同一信号层为同序平行的两列焊盘生成偏移或绕障的对线。成对的线以相同的转向绕开障碍，折点按实际铜宽线距展开。不同方向的焊盘列、换层、分支和经过串联器件的通道仍要单独处理。报错给出阻挡焊盘时，从同版 PCB 读回坐标，检查扇出朝向、器件位置、可用走廊和参考面。请保留需求中的每一对，逐段从接口量到芯片，分别核对 USB-C 两个插向。板子有三个端口时，只量一对不能代表另两对；导通及 DRC 通过也不能证明高速眼图。

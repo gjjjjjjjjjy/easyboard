@@ -275,6 +275,22 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         else:
             # 全部器件靠边时，以板框中心作为第一轮布局的参照点。
             cb = (mcx, mcy, mcx, mcy)
+        # 多个器件指定同侧时，板框要先为这些接口留出连续长度，再固定与之相交的两条边。
+        minimum = {}
+        centered = {}
+        for side in EDGE_NORMAL:
+            peers=[ref for ref in connectors if hints.get(ref,{}).get("edge")==side]
+            if len(peers)>1:
+                ext=[bbox(rotated_pads(fps[ref],0,direction)) for ref in peers]
+                sizes={ref:max(b[2]-b[0],b[3]-b[1]) for ref,b in zip(peers,ext)}
+                sequence=peers[1::2][::-1]+peers[::2]
+                minimum[side]=sum(sizes.values())+(len(peers)-1)*(CLEAR+0.1)
+                at=-minimum[side]/2
+                for ref in sequence:
+                    centered[ref]=at+sizes[ref]/2
+                    at+=sizes[ref]+CLEAR+0.1
+        width=max(minimum.get("top",0), minimum.get("bottom",0))
+        height=max(minimum.get("left",0), minimum.get("right",0))
         for ref in connectors:
             if ref in place:
                 continue
@@ -331,12 +347,21 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                 if edge in used:
                     boundary = board.limits[face]
                 else:
+                    span = (width,height)[face%2]
+                    center = (mcx,mcy)[face%2]
                     envelope = [intended] + [rect[face] for rect in board.rects.values()]
+                    if span:
+                        envelope.append(center + (-1 if face<2 else 1)*span/2)
                     boundary = min(envelope) if face < 2 else max(envelope)
                 if face % 2:
                     y = boundary - b[face]
                 else:
                     x = boundary - b[face]
+                if ref in centered:
+                    if face%2:
+                        x=mcx+centered[ref]-(b[0]+b[2])/2
+                    else:
+                        y=mcy+centered[ref]-(b[1]+b[3])/2
             x, y = _edge_site(board, ref, x, y, b, edge)
             commit(ref, x, y, r, f"P2 {EDGE_LABEL[kind[ref]]}靠{edge}板边")
             if auto:
@@ -370,6 +395,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             pairs.append((vp, gp))
     pairs += [(vp, None) for vp in power if all(vp is not q[0] for q in pairs)]
     decap_pairs = {}
+    requests = []
     near_main = {ref: hints[ref]["near"] for ref in decaps
                  if hints.get(ref, {}).get("near", "").startswith(main + ".")}
     ordered = sorted(decaps, key=lambda ref: (ref not in near_main, ref not in place, len(ref), ref))
@@ -407,7 +433,73 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         # 法向：紧贴引脚外侧；切向：电容电源焊盘与 VDD 引脚对齐，使两者能一条直线直连（P7）
         cx = mx + n[0] * (reach + CLEAR + abs(half_n)) if n[0] else vp["ax"] - ps[pwr]["dx"]
         cy = my + n[1] * (reach + CLEAR + abs(half_n)) if n[1] else vp["ay"] - ps[pwr]["dy"]
-        search(ref, cx, cy, r, n, f"P3 去耦 {main}.{vp['num']}" + (f"/{gp['num']}" if gp else ""), align=True)
+        requests.append((ref,cx,cy,r,n,pwr,vp["ax"],vp["ay"],
+                         f"P3 去耦 {main}.{vp['num']}" + (f"/{gp['num']}" if gp else "")))
+
+    def cap_sites(req):
+        ref,cx,cy,r,n,pwr,vx,vy,rule = req
+        seen=set()
+        for ang in (r,(r+90)%360,(r+270)%360,(r+180)%360):
+            rp=rotated_pads(fps[ref],ang,direction)
+            pin=next(p for p in rp if p["num"]==pwr)
+            b=bbox(rp)
+            ox,oy=vx-pin["dx"],vy-pin["dy"]
+            def permitted(x,y):
+                key=(round(x,1),round(y,1),ang)
+                if key in seen: return False
+                seen.add(key)
+                return math.hypot(key[0]-ox,key[1]-oy)<=3*MIL-0.1 and board.fits(ref,(x+b[0],y+b[1],x+b[2],y+b[3]))
+            if ang==r:
+                for k in range(0,int(ALIGN_BACKOFF/5)+1):
+                    x,y=cx+n[0]*k*5,cy+n[1]*k*5
+                    if permitted(x,y): yield x,y,ang,rule+"，对齐直连"
+                for k in range(60):
+                    for skew in (0,1,-1,2,-2,3,-3):
+                        dx=skew*15*(k//3+1)
+                        x,y=cx+n[0]*k*10-n[1]*dx,cy+n[1]*k*10+n[0]*dx
+                        if permitted(x,y): yield x,y,ang,rule
+            xs,ys={ox},{oy}
+            obstacles=list(board.rects.values())+[q for q,net in board.keep.values() if net not in board.nets.get(ref,set())]
+            for q in obstacles:
+                xs.update((math.floor((q[0]-CLEAR-b[2])*10)/10,math.ceil((q[2]+CLEAR-b[0])*10)/10))
+                ys.update((math.floor((q[1]-CLEAR-b[3])*10)/10,math.ceil((q[3]+CLEAR-b[1])*10)/10))
+            for x,y in sorted(((x,y) for x in xs for y in ys),key=lambda p:(math.dist(p,(ox,oy)),p)):
+                if permitted(x,y): yield x,y,ang,rule
+
+    # 相邻供电脚的去耦位置互相制约。按实际封装和焊盘距离联合尝试，保留能给后续电容留位的组合。
+    reach_by_ref = {}
+    for ref, _, _, angle, _, power_pin, _, _, _ in requests:
+        ps = rotated_pads(fps[ref], angle, direction)
+        pwr = next(p for p in ps if p["num"] == power_pin)
+        x0,y0,x1,y1 = bbox(ps)
+        reach_by_ref[ref] = 3*MIL + math.hypot(max(abs(x0-pwr["dx"]),abs(x1-pwr["dx"])),
+                                                max(abs(y0-pwr["dy"]),abs(y1-pwr["dy"])))
+    def interacts(req, other):
+        # 扩展实际焊盘允许的放置半径；圆域不相交时这两个电容不可能互相挡住。
+        return math.dist(req[6:8], other[6:8]) <= reach_by_ref[req[0]] + reach_by_ref[other[0]] + CLEAR*math.sqrt(2)
+    def assign_caps(group, i):
+        if i == len(group):
+            return True
+        req = group[i]
+        for x,y,angle,rule in cap_sites(req):
+            commit(req[0],x,y,angle,rule)
+            free = all(next(cap_sites(other),None) is not None for other in group[i+1:] if interacts(req, other))
+            if free and assign_caps(group,i+1):
+                return True
+            del place[req[0]],board.rects[req[0]]
+        return False
+    remaining = requests[:]
+    while remaining:
+        group = [remaining.pop(0)]
+        for req in group:
+            neighbours = [other for other in remaining if interacts(req,other)]
+            group.extend(neighbours)
+            for other in neighbours:
+                remaining.remove(other)
+        group.sort(key=requests.index)
+        if not assign_caps(group,0):
+            raise SpecError(["去耦器件无法在距指定电源焊盘 3 mm 和器件间距条件下同时排入：" +
+                             "、".join(req[0] for req in group)])
 
     edge_chains: set[str] = set()
 

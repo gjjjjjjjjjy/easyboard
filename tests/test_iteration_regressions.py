@@ -78,3 +78,47 @@ class CopperEvidence(unittest.TestCase):
         r=m.island_spacing(img,[],("GTL",.5,.5),("GTL",1.5,.5),"GTL",[0,0,2,1])
         self.assertAlmostEqual(r["clearanceMm"],gap)
         self.assertFalse(m.island_spacing(img,[],("GTL",.5,.5),("GTL",1.5,.5),"GTL",[0,0,.5,.5])["measured"])
+
+class MachiningClearanceTest(unittest.TestCase):
+    def test_world_coordinates_and_complete_circular_margin(self):
+        import math
+        from easyboard.design.clearance import SLOT_CLEAR
+        from easyboard.design.slots import routing_exclusions
+        slots = [{"kind":"circle","c": [995.12,2521.7075], "r":12.795},
+                 {"kind":"poly","pts":[[0,1],[2,1],[2,4],[0,4]]}]
+        circle, rect = routing_exclusions(slots, (-200,100))
+        cx, cy = 795.12, 2621.7075
+        for p,q in zip(circle, circle[1:] + circle[:1]):
+            d = abs((q[0]-p[0])*(p[1]-cy)-(p[0]-cx)*(q[1]-p[1]))/math.dist(p,q)
+            self.assertAlmostEqual(d,12.795+SLOT_CLEAR)
+        self.assertEqual(rect[0],[-200-SLOT_CLEAR,101-SLOT_CLEAR])
+        self.assertEqual(rect[2],[-198+SLOT_CLEAR,104+SLOT_CLEAR])
+
+class IndependentTrialInputsTest(unittest.TestCase):
+    def test_changing_trial_project_preserves_explicit_board_and_description(self):
+        from easyboard.design.spec import DesignSpec
+        from tempfile import TemporaryDirectory
+        import json
+        source = Path(__file__).resolve().parents[1]/"examples/stm32-min/spec.json"
+        data=json.loads(source.read_text());data["project"]["board"]="Board1_4"
+        with TemporaryDirectory() as td:
+            path=Path(td)/"spec.json";path.write_text(json.dumps(data))
+            trial=DesignSpec.load(path,project_name="independent-trial")
+            self.assertEqual(trial.name,"independent-trial")
+            self.assertEqual(trial.board_name,"Board1_4")
+            self.assertEqual(trial.description,data["project"]["description"])
+            self.assertEqual(json.loads(path.read_text()),data)
+
+    def test_placement_only_does_not_run_the_router(self):
+        from easyboard.cli import main
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import json
+        root=Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as td, patch("easyboard.design.route_plan.plan_offline", side_effect=AssertionError("unexpected routing")):
+            out=Path(td)/"placement.json"
+            result=main(["plan",str(root/"examples/stm32-min/spec.json"),"--footprints",
+                         str(root/"tests/fixtures/stm32-min.footprints.json"),"--stage","placement","--out",str(out)])
+            self.assertEqual(result,0)
+            data=json.loads(out.read_text());self.assertTrue(data["ok"]);self.assertEqual(data["stage"],"placement")
+            self.assertNotIn("routing",data)
