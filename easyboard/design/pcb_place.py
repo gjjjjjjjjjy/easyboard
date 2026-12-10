@@ -105,6 +105,7 @@ def bbox(pads: list[dict], margin: float = COURTYARD) -> tuple[float, float, flo
 class Board:
     def __init__(self, w: float, h: float, nets: dict[str, set] | None = None):
         self.w, self.h = w, h
+        self.limits = [0.0, 0.0, w, h]  # 自动板框中已经确定的板边，组件不能从接口的外侧绕过去
         self.rects: dict[str, tuple[float, float, float, float]] = {}
         # 预留区（P8 电源入口出线走廊）：键为「连接器.引脚」，值为（矩形，网络）。其他网络的器件不能放进来；
         # 有焊盘在同一电源网络上的器件（如正对 VBUS 脚的输入电容）可以，它本身就是入口的下一段
@@ -112,12 +113,36 @@ class Board:
         self.nets = nets or {}
 
     def fits(self, ref: str, r: tuple[float, float, float, float]) -> bool:
-        if r[0] < 0 or r[1] < 0 or r[2] > self.w or r[3] > self.h:
+        left, bottom, right, top = self.limits
+        if r[0] < left - 1e-7 or r[1] < bottom - 1e-7 or r[2] > right + 1e-7 or r[3] > top + 1e-7:
             return False
         hit = lambda o: r[0] < o[2] + CLEAR and o[0] < r[2] + CLEAR and r[1] < o[3] + CLEAR and o[1] < r[3] + CLEAR
         mine = self.nets.get(ref, set())
         return (all(not hit(o) for k, o in self.rects.items() if k != ref)
                 and all(not hit(o) for k, (o, net) in self.keep.items() if not k.startswith(ref + ".") and net not in mine))
+
+
+def _edge_site(board: Board, ref: str, x: float, y: float, box: tuple, edge: str) -> tuple[float, float]:
+    """在同一板边上找最靠近目标的合法位置。沿边的一维可行区间端点来自板框、器件外框和入口走廊。"""
+    axis = 1 if edge in ("left", "right") else 0
+    origin = (x, y)
+    lo = board.limits[axis] - box[axis]
+    hi = board.limits[axis + 2] - box[axis + 2]
+    candidates = {lo, hi, min(hi, max(lo, origin[axis]))}
+    obstacles = [r for owner, r in board.rects.items() if owner != ref]
+    obstacles.extend(r for owner, (r, net) in board.keep.items()
+                     if not owner.startswith(ref + ".") and net not in board.nets.get(ref, set()))
+    for o in obstacles:
+        # 最终坐标会按 0.1 mil 写入编辑器，端点向间隙外取整。
+        candidates.add(math.floor(10 * (o[axis] - CLEAR - box[axis + 2])) / 10)
+        candidates.add(math.ceil(10 * (o[axis + 2] + CLEAR - box[axis])) / 10)
+    for value in sorted(candidates, key=lambda v: (abs(v - origin[axis]), v)):
+        xy = [x, y]
+        xy[axis] = value
+        rect = tuple(b + xy[i % 2] for i, b in enumerate(box))
+        if board.fits(ref, rect):
+            return tuple(xy)
+    raise SpecError([f"{ref} 在 {edge} 板边没有连续可用的位置，请检查固定坐标、连接器间距或板边长度。"])
 
 
 def _rot_aligning(fp: dict, a: str, b: str, target: tuple[float, float], direction: str) -> int:
@@ -299,7 +324,23 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             else:
                 x = {"left": EDGE_MARGIN - b[0], "right": board.w - EDGE_MARGIN - b[2]}.get(edge, min(max(ax, -b[0] + EDGE_MARGIN), board.w - b[2] - EDGE_MARGIN))
                 y = {"bottom": EDGE_MARGIN - b[1], "top": board.h - EDGE_MARGIN - b[3]}.get(edge, min(max(ay, -b[1] + EDGE_MARGIN), board.h - b[3] - EDGE_MARGIN))
-            search(ref, x, y, r, (-nv[1], nv[0]), f"P2 {EDGE_LABEL[kind[ref]]}靠{edge}板边")
+            face = {"left": 0, "bottom": 1, "right": 2, "top": 3}[edge]
+            if auto:
+                # 同侧插口共用一条板边。首个插口定义板边时，已放好的器件也要在板内。
+                intended = (x, y)[face % 2] + b[face]
+                if edge in used:
+                    boundary = board.limits[face]
+                else:
+                    envelope = [intended] + [rect[face] for rect in board.rects.values()]
+                    boundary = min(envelope) if face < 2 else max(envelope)
+                if face % 2:
+                    y = boundary - b[face]
+                else:
+                    x = boundary - b[face]
+            x, y = _edge_site(board, ref, x, y, b, edge)
+            commit(ref, x, y, r, f"P2 {EDGE_LABEL[kind[ref]]}靠{edge}板边")
+            if auto:
+                board.limits[face] = board.rects[ref][face]
             place[ref]["edge"] = edge
             reserve_entry(ref, nv)
 
@@ -368,6 +409,8 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         cy = my + n[1] * (reach + CLEAR + abs(half_n)) if n[1] else vp["ay"] - ps[pwr]["dy"]
         search(ref, cx, cy, r, n, f"P3 去耦 {main}.{vp['num']}" + (f"/{gp['num']}" if gp else ""), align=True)
 
+    edge_chains: set[str] = set()
+
     def place_others(final: bool = False) -> list[str]:
         """P4 / P5 其余器件：沿信号网络由近到远；返回仍未放置的位号。
         final：最后一轮。没有信号网络可依附的器件（如电源指示灯）改依附它的电源网络：同功能块的器件优先，其次连接器。"""
@@ -413,7 +456,13 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                     e = EDGE_NORMAL[o["edge"]]
                     n = (-e[0], -e[1])
                 else:
-                    n = (ax - mcx, ay - mcy)
+                    terminals = rotated_pads(fps[other], o["rotation"], direction)
+                    if other in edge_chains and len(terminals) == 2 and terminals[0]["num"] != terminals[1]["num"]:
+                        # 串联链从上一级的另一个焊盘经所连焊盘继续向外，板边接口的链通常向板内生长。
+                        back = next(pin for pin in terminals if pin["num"] != opin)
+                        n = (op["dx"] - back["dx"], op["dy"] - back["dy"])
+                    else:
+                        n = (ax - mcx, ay - mcy)
                     k = math.hypot(*n) or 1
                     n = (n[0] / k, n[1] / k)
                     n = max([(1, 0), (-1, 0), (0, 1), (0, -1)], key=lambda v: v[0] * n[0] + v[1] * n[1])
@@ -425,6 +474,8 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                 x = ax + n[0] * gap - (ps[mine]["dx"] if mine else 0)
                 y = ay + n[1] * gap - (ps[mine]["dy"] if mine else 0)
                 search(ref, x, y, r, n, ("P4 靠近 " if other == main else "P5 接在 ") + f"{other}.{opin} 外侧", align=bool(mine))
+                if "edge" in o or other in edge_chains:
+                    edge_chains.add(ref)
                 pending.remove(ref)
                 progressed = True
             if not progressed:

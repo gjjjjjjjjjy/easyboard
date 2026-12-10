@@ -13,7 +13,7 @@
   "main": "U1",
   "notes": [
    "自动板框 27.0×16.5 mm（器件占用 23.6×13.1 mm，四周留边 1.5 mm）",
-   "P2b 自动选板边：比较 12 种组合，选 H1=bottom、J1=left（面积 + 飞线 561，默认方案 613）"
+   "P2b 自动选板边：比较 12 种组合，选 H1=bottom、J1=left（面积 + 飞线 558，默认方案 582）"
   ],
   "placements": [
    {
@@ -93,10 +93,10 @@
    {
     "primitiveId": "51465f4aead7f509",
     "ref": "R3",
-    "rotation": 270,
-    "rule": "P5 接在 LED1.2 外侧；P9 紧凑：随 H1 组平移 (+0.0, +4.5) mm",
-    "x": 461.6,
-    "y": 159.9
+    "rotation": 90,
+    "rule": "P5 接在 LED1.2 外侧，对齐直连；P9 紧凑：随 H1 组平移 (+0.0, +4.5) mm",
+    "x": 551.6,
+    "y": 338.3
    }
   ]
  },
@@ -140,6 +140,7 @@
    "completeNets": [
     "$1N235",
     "CC1",
+    "LED_K",
     "RXD",
     "TXD",
     "V3"
@@ -156,15 +157,6 @@
     },
     {
      "entry": false,
-     "from": "LED1.2",
-     "lengthMm": 3.01,
-     "net": "LED_K",
-     "reason": "各形状均有冲突或斜段过长",
-     "to": "R3.1",
-     "trunk": false
-    },
-    {
-     "entry": false,
      "from": "J1.A7",
      "lengthMm": 1.0,
      "net": "USB_DN",
@@ -177,7 +169,7 @@
      "from": "J1.A7",
      "lengthMm": 14.5,
      "net": "USB_DN",
-     "reason": "靠近 GND 焊盘",
+     "reason": "靠近 LED_K 焊盘",
      "to": "U1.6",
      "trunk": false
     },
@@ -216,12 +208,12 @@
     "byShape": {
      "倒角 L": 2,
      "底层桥接": 1,
-     "直线": 7
+     "直线": 8
     },
     "connections": 16,
-    "direct": 10,
-    "straight": 7,
-    "toEngine": 6
+    "direct": 11,
+    "straight": 8,
+    "toEngine": 5
    },
    "tracks": [
     {
@@ -439,6 +431,27 @@
     },
     {
      "entry": false,
+     "from": "LED1.2",
+     "layer": 1,
+     "lengthMil": 67.2,
+     "net": "LED_K",
+     "points": [
+      [
+       551.6,
+       254.1
+      ],
+      [
+       551.6,
+       321.3
+      ]
+     ],
+     "shape": "直线",
+     "to": "R3.1",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
      "from": "C2.1",
      "layer": 1,
      "lengthMil": 82.2,
@@ -625,6 +638,7 @@
      "$1N235",
      "CC1",
      "GND",
+     "LED_K",
      "RXD",
      "TXD",
      "V3"
@@ -694,12 +708,12 @@
      "y": 245.7
     },
     {
-     "fromX": 461.6,
-     "fromY": 142.9,
+     "fromX": 551.6,
+     "fromY": 355.3,
      "pin": "2",
      "ref": "R3",
-     "x": 461.6,
-     "y": 112.06
+     "x": 581.94,
+     "y": 355.3
     }
    ]
   },

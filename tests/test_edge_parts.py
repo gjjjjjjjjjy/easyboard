@@ -116,5 +116,38 @@ class EdgePlacementTest(unittest.TestCase):
                 self.assertEqual(edge_rules, set(edges))
 
 
+
+class EdgeClearanceTest(unittest.TestCase):
+    def test_occupied_right_edge_uses_space_below_connector_without_recessing(self):
+        from easyboard.design.pcb_place import Board, _edge_site, CLEAR
+        from easyboard.design.spec import SpecError
+        board = Board(900, 300)
+        board.rects["J2"] = (780, 140, 880, 290)
+        box = (-50, -45, 50, 45)
+        x, y = _edge_site(board, "J3", 830, 210, box, "right")
+        self.assertEqual(x, 830)
+        self.assertLessEqual(y + 45 + CLEAR, 140)
+        board.rects["J4"] = (780, 0, 880, 160)
+        with self.assertRaisesRegex(SpecError, "J3.*right"):
+            _edge_site(board, "J3", 830, 210, box, "right")
+
+    def test_multiple_auto_edge_connectors_share_a_face(self):
+        _, templates, direction = board_with_switch()
+        data = {"project": {"name": "panel-dual-port"}, "board": {"auto": True, "marginMm": 1},
+                "parts": [{"ref": ref, "lcsc": "C492404"} for ref in ("H1", "H2", "H3")],
+                "nets": {"GND": ["H1.1", "H2.1", "H3.1"], "SIG": ["H1.2", "H2.2", "H3.2"]},
+                "noConnect": [f"{ref}.{n}" for ref in ("H1", "H2", "H3") for n in (3, 4)],
+                "pcb": {"placement": {"H1": {"edge": "left"}, "H2": {"edge": "right"}, "H3": {"edge": "right"}}}}
+        spec = DesignSpec.from_dict(data)
+        pins = spec.pins_by_ref()
+        fps = {ref: {**templates["H1"], "pads": [{**p, "net": pins[ref].get(p["num"], "")}
+                                                   for p in templates["H1"]["pads"]]} for ref in pins}
+        plan = plan_pcb(spec, fps, (0, 0), direction)
+        pads = pads_from_plan(fps, plan)
+        rules = check_pcb(pads, tuple(plan["boardMil"]), spec, plan)["rules"]
+        self.assertTrue(all(r["ok"] for r in rules if r["id"] in ("P2", "P6a", "P6b")), rules)
+        self.assertAlmostEqual(pads["H2"]["x"], pads["H3"]["x"], places=1)
+
+
 if __name__ == "__main__":
     unittest.main()
