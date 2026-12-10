@@ -1,7 +1,7 @@
 {
-  "board": "usb-control-r5",
-  "build": "20261210-091415-demo4-usb-control-r2-modify",
-  "release": "20261210-091543-usb-control-r5-release",
+  "board": "usb-control-compact-r6",
+  "build": "20261210-111219-demo4-usb-control-r2-modify",
+  "release": "20261210-111447-usb-control-compact-r6-release",
   "drc": {
     "byCategory": {}
   },
@@ -30,55 +30,55 @@
     "padCentresMil": [
       {
         "num": "1",
-        "x": 1081.1,
+        "x": 982.7,
         "y": 77.4,
         "net": "3V3"
       },
       {
         "num": "2",
-        "x": 1081.1,
+        "x": 982.7,
         "y": 237.6,
         "net": "SWDIO"
       },
       {
         "num": "3",
-        "x": 1131.1,
+        "x": 1032.7,
         "y": 77.4,
         "net": "GND"
       },
       {
         "num": "4",
-        "x": 1131.1,
+        "x": 1032.7,
         "y": 237.6,
         "net": "SWCLK"
       },
       {
         "num": "5",
-        "x": 1181.1,
+        "x": 1082.7,
         "y": 77.4,
         "net": "GND"
       },
       {
         "num": "6",
-        "x": 1181.1,
+        "x": 1082.7,
         "y": 237.6,
         "net": ""
       },
       {
         "num": "8",
-        "x": 1231.1,
+        "x": 1132.7,
         "y": 237.6,
         "net": ""
       },
       {
         "num": "9",
-        "x": 1281.1,
+        "x": 1182.7,
         "y": 77.4,
         "net": "GND"
       },
       {
         "num": "10",
-        "x": 1281.1,
+        "x": 1182.7,
         "y": 237.6,
         "net": "RUN"
       }
@@ -94,10 +94,10 @@
   "outline": {
     "minX": 0.0,
     "minY": 0.0,
-    "maxX": 59.9948,
-    "maxY": 80.01,
-    "width": 59.9948,
-    "height": 80.01,
+    "maxX": 54.991,
+    "maxY": 73.9902,
+    "width": 54.991,
+    "height": 73.9902,
     "closed": true
   }
 }
