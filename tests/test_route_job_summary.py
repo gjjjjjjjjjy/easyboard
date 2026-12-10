@@ -4,6 +4,27 @@ from easyboard.digest import _route_job_notes
 
 
 class RouteJobSummaryTest(unittest.TestCase):
+    def test_drc_zero_reports_failed_voltage_without_stopping_local_flow(self):
+        import io
+        from contextlib import redirect_stdout
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from easyboard.pipeline import RunLog
+        from easyboard.digest import digest
+        with TemporaryDirectory() as td, redirect_stdout(io.StringIO()) as output:
+            log=RunLog(Path(td),"sim-test")
+            with log.step("simulate") as step:
+                step.update(advisory=True,summary="VBUS2 4.676 V")
+            self.assertTrue(log.steps[0]["ok"])
+            self.assertIn("⚠",output.getvalue())
+            log.save("report.json",{"ok":True,"steps":log.steps,"pcbDrc":{"byCategory":{}},
+                     "simulation":{"ok":False,"failed":["VBUS1 4.676 V","VBUS2 4.676 V"],"error":None}})
+            summary=digest(log.dir)
+            self.assertIn("流程完成，仿真有未通过项",summary.splitlines()[0])
+            self.assertIn("VBUS1 4.676 V",summary)
+            self.assertIn("VBUS2 4.676 V",summary)
+            self.assertIn("0 个错误",summary)
+
     def test_placement_failure_points_to_the_current_run_footprints(self):
         from easyboard.digest import _details
         from pathlib import Path

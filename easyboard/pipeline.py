@@ -82,10 +82,11 @@ class RunLog:
         finally:
             rec["seconds"] = round(time.time() - t0, 2)
             self.save(f"steps/{n:02d}_{name}.json", {**rec, "input": inputs, "output": box.get("output")})
-            mark = "✓" if rec["ok"] else "✗"
+            advisory=rec["ok"] and box.get("advisory",False)
+            mark = ("⚠" if advisory else "✓") if rec["ok"] else "✗"
             text = " ".join(str(rec.get("summary") or rec.get("error", "")).split())
             if not RunLog.VERBOSE:  # 简洁模式：通过的步骤只打步骤名（结果见最后的摘要），失败的打一行原因
-                text = "" if rec["ok"] else (text if len(text) <= RunLog.WIDTH * 2 else text[: RunLog.WIDTH * 2 - 1] + "…")
+                text = "" if rec["ok"] and not advisory else (text if len(text) <= RunLog.WIDTH * 2 else text[: RunLog.WIDTH * 2 - 1] + "…")
             print(f"[{n:02d}] {mark} {name:16} {text}".rstrip(), flush=True)
             if not rec["ok"] and "error" not in rec:
                 raise StepFailed(f"{name}: {rec['summary']}")
@@ -589,6 +590,7 @@ def run_derating(log: RunLog, report: dict, spec: DesignSpec, parts: dict) -> No
         res = check(spec, parts)
         bad = [i for i in res["items"] if i["level"] in ("error", "warn")]
         s["output"] = res
+        s["advisory"] = bool(bad)
         s["summary"] = ("⚠ " if bad else "") + summarize(res)
         report["derating"] = {"ok": not any(i["level"] == "error" for i in bad), "checked": res["checked"], "passed": res["passed"],
                               "issues": bad, "skipped": res["skipped"]}
@@ -611,11 +613,13 @@ def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict) -> None:
     from .sim import brief, find_ngspice, simulate
     with log.step("simulate") as s:
         if not find_ngspice():
+            s["advisory"] = True
             s["summary"] = "未找到 ngspice，跳过（安装后自动启用）"
             return
         res = simulate(spec, parts, log.dir / "sim")
         lines = brief(res)
         bad = [x for x in lines if x.startswith("✗")]
+        s["advisory"] = bool(res.get("error")) or bool(bad)
         s["output"] = res
         if res.get("error"):  # 仿真没跑成：0 项核对，不能写成通过
             s["summary"] = f"⚠ 仿真失败，没有核对任何一项：{res['error']}；模型 sim/sim.cir，输出 sim/sim.log"

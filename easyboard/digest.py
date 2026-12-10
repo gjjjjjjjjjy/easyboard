@@ -130,7 +130,14 @@ def _details(run: Path, step: dict) -> list[str]:
 def digest(run: Path) -> str:
     r = json.loads((run / "report.json").read_text(encoding="utf-8"))
     board = r.get("board") or (r.get("ids") or {}).get("boardName")
-    lines = [f"{'✓ 通过' if r.get('ok') else '✗ 未通过'}  工程 {r.get('project')}  板子 {board}  运行目录 {run}"]
+    sim=r.get("simulation")
+    verdict="✓ 流程完成" if r.get("ok") else "✗ 流程未完成"
+    if sim and sim["ok"] is False:
+        verdict += "，仿真有未通过项" if sim["failed"] else "，仿真未取得验证结果"
+    lines=[f"{verdict}  工程 {r.get('project')}  板子 {board}  运行目录 {run}"]
+    if sim and sim["ok"] is False:
+        lines.extend("  "+message for message in sim["failed"])
+        if sim.get("error"):lines.append("  仿真执行异常 "+str(sim["error"]))
     failed = [s for s in r.get("steps", []) if not s.get("ok")]
     done = [s["name"] for s in r.get("steps", []) if s.get("ok")]
     lines.append(f"步骤 {len(done)}/{len(r.get('steps', []))} 通过" + (f"；失败：{failed[0]['name']}" if failed else ""))
