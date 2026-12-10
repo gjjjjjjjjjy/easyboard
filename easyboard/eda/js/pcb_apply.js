@@ -35,7 +35,7 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
   pads[ref] = {
     x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
     pads: list.map((q) => { const s = (arr(st(q, 'Pad')) || []);
-      return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }),
+      return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), shape: s[0], ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }),
   };
 }
 // DRC 接口出错或返回异常时仍先保存排布结果，再报错

@@ -79,6 +79,17 @@ class DifferentialTest(unittest.TestCase):
             fail=check_board(DesignSpec.from_dict(strict),geom)
             self.assertFalse(fail["ok"])
             self.assertIn("A 面",str(fail["pairs"][0]["problems"]))
+            extra=copy.deepcopy(geom)
+            extra["lines"].append({"net":"P","layer":1,"width":pairs[0]["widthMil"],
+                                   "x0":850,"y0":650,"x1":900,"y1":650})
+            rejected=check_board(spec,extra)
+            self.assertFalse(rejected["ok"])
+            self.assertIn("两个插向之外",str(rejected["pairs"][0]["problems"]))
+            extra=copy.deepcopy(geom)
+            extra["fills"]=[]
+            rejected=check_board(spec,extra)
+            self.assertFalse(rejected["ok"])
+            self.assertTrue(all(x["referenceMisses"]>0 for x in rejected["pairs"][0]["orientations"].values()))
             # 接插件两边都有异网焊盘时保留真正的障碍，不能画穿去完成短接。
             blocked=copy.deepcopy(pads)
             blocked["SH1"]={"pads":[pad("1",x,390,"GND",20,140,0) for x in (558,642)]}
@@ -88,6 +99,30 @@ class DifferentialTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"指定起始层"):
                 route_pairs([bottom],pads,(1100,800),[],[],[])
 
+
+    def test_small_common_offset_lands_inside_terminal_copper(self):
+        raw,pads=fixture()
+        raw["pcb"]["routing"]["differentialPairs"][0].update(startLayer="top",endLayer="top")
+        for r in ("H1","H2"):
+            for i,p in enumerate(pads[r]["pads"]):
+                p.update(shape="RECT",w=24,h=24,rot=0,tht=False,layer=1,
+                         y=400+(1,-1)[i]*30+(4.2 if r=="H2" else 0))
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")
+        lines,_=route_pairs(pairs,pads,(1200,800),[],[],[])
+        for line in lines:
+            self.assertEqual(line["points"][0][1],line["points"][-1][1])
+            self.assertGreater(line["lengthMil"],900.0)
+        # 足印形状不明时不以外框内切圆推定可用铜面。
+        for pad in pads["H2"]["pads"]:pad["shape"]="CUSTOM"
+        pairs=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")
+        try:
+            lines,_=route_pairs(pairs,pads,(1200,800),[],[],[])
+        except ValueError as error:
+            self.assertIn("扇出", str(error))
+        else:
+            for i,line in enumerate(lines):
+                self.assertAlmostEqual(line["points"][-1][1],pads["H2"]["pads"][i]["y"])
 
     def test_inline_esd_path_checks_every_physical_pad_and_the_entire_channel(self):
         raw,pads=fixture()

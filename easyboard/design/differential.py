@@ -51,6 +51,7 @@ def _legs(pair):
     ps,ns=pair["pads"]
     for i in range(len(ps)-1):
         yield {**pair,"pads":[ps[i:i+2],ns[i:i+2]],"endpoints":[s[i:i+2] for s in pair["endpoints"]],
+               "endsAtTerminal": i+2==len(ps),
                "launchClearanceMil":pair.get("launchClearanceMil",0.0) if i==0 else 0.0,
                "terminalLayers":(pair["terminalLayers"][0] if i==0 else None,
                                  pair["terminalLayers"][1] if i+2==len(ps) else None)}
@@ -126,13 +127,17 @@ def _path(net: str, pads: list[dict], lines: list[dict], vias: list[dict], layer
 def _stations(pair: dict, geometry: dict):
     sides = [pair["positive"], pair["negative"]]
     paths = [_path(n, p, geometry["lines"], geometry["vias"], tuple(pair["references"])) for n, p in zip(sides, pair["pads"])]
+    return paths, _via_stations(pair, paths)
+
+
+def _via_stations(pair, paths):
     vias = [path[1] for path in paths]
     if len(vias[0]) != len(vias[1]):
         raise ValueError(f"{pair['name']} 两线换层次数不相同：{len(vias[0])}/{len(vias[1])}")
     stations = [(_point(a), _point(b)) for a, b in zip(*vias)]
     if any(not 0 < math.dist(a, b) <= RETURN_LIMIT for a, b in stations):
         raise ValueError(f"{pair['name']} 两线的同次换层点相距过远")
-    return paths, stations
+    return stations
 
 
 def _parallel_lanes(pair, start, end, layer, obstacles):
@@ -153,6 +158,16 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
         forward = (-forward[0],-forward[1])
     nx = unit(end[1],end[0])
     alignment = dot(nx,normal)
+    # 两端近似同排时，让整条走廊直达终端焊盘的有效铜面。中间必经焊盘保持原中心。
+    # 最小边内切圆对旋转矩形、椭圆和长圆焊盘均成立；同时为完整线宽留空间。
+    across = dot(travel, normal)
+    if (pair.get("endsAtTerminal") and alignment > .99999 and abs(across) > .001 and
+            all(side[-1].get("shape") in {"RECT","ROUND","ELLIPSE","OVAL","OBLONG"}
+                and abs(across) + pair["widthMil"]/2 < min(side[-1]["w"],side[-1]["h"])/2
+                for side in pair["pads"])):
+        end = [(u-across*normal[0],v-across*normal[1]) for u,v in end]
+        b = middle(end)
+        travel = (b[0]-a[0], b[1]-a[1])
     orthogonal = abs(alignment)<0.00001
     if alignment < 0.99999 and not orthogonal:
         raise ValueError(f"{pair['name']} 两端正负焊盘次序或出线方向不同，需为转向或换层保留空间：{pair['endpoints']}")
@@ -551,42 +566,6 @@ def check_board(spec, pcb: dict) -> dict:
     fab_stack = profile(spec.copper_layers)["stackups"][spec.stackup_name]
     result = check_pairs(pairs, pcb, ground, fab_stack["thicknessMm"])
     problems, warnings = [], []
-    for pair, row in zip(pairs, result["pairs"]):
-        if len(pair["endpoints"][0])<3 or not _mirror_endpoints(pair["endpoints"]):
-            continue
-        try:
-            from ..skills.easyboard.scripts.trace_span import receptacle_paths
-        except ModuleNotFoundError as error:
-            if error.name != "shapely":
-                raise
-            row["problems"].append("USB-C 两个插向尚未测量，请安装 EasyBoard 的 cam 依赖")
-            continue
-        ref = pair["endpoints"][0][0].rsplit(".",1)[0]
-        try:
-            read = receptacle_paths(pcb,ref,*(side[-1] for side in pair["endpoints"]))
-        except (ValueError, KeyError) as error:
-            row["problems"].append(f"未能核对 USB-C 两个插向的实际铜线：{error}")
-            continue
-        row["usbReceptacle"] = read
-        row["problems"].extend(read["measurementErrors"])
-        for side, endpoints in zip(("DP","DM"),pair["endpoints"]):
-            bridge = read["spans"][side]["bridge"]
-            if "error" not in bridge:
-                length = bridge["landEdgeToEdgeMm"] + bridge["throughViasOnPath"]*fab_stack["thicknessMm"]
-                if length > 3.5:
-                    row["problems"].append(f"{ref} {side} 两镜像触点短接铜长约 {length:.3f} mm，超过 3.5 mm")
-            for face in ("A","B"):
-                span = read["spans"][side][face]
-                if "error" in span:
-                    continue
-                for pin in endpoints[2:-1]:
-                    length = span["padBranchMm"].get(pin)
-                    if length is None or length > 0.00254:
-                        row["problems"].append(f"{face} 面 {side} 到末端的实际路径未经过 {pin}；分支长度 {length} mm")
-        for face, measures in read["orientations"].items():
-            a,b = measures["viaCounts"]
-            if a != b or measures["planarSkewMm"] > pair["maxSkewMm"]:
-                row["problems"].append(f"{ref} {face} 面 P/N 孔数 {a}/{b}、板面长度差 {measures['planarSkewMm']} mm")
     if set(pcb["copper"]) != set(stack["copper"]):
         problems.append("PCB 启用的铜层与板厂叠层不一致")
     measured = measure_stack(pcb["physicalStackup"],stack["copper"],fab_stack["layers"])
@@ -628,7 +607,7 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
                     result.append(hole)
         return result
 
-    def check(pair):
+    def check(pair, measured_paths=None):
         problems = []
         out = {"name": pair["name"], "endpoints":pair["endpoints"], "targetOhm": pair["targetOhm"], "widthMil": pair["widthMil"],
                "gapMil": pair["gapMil"], "maxSkewMm": pair["maxSkewMm"], "problems": problems}
@@ -636,7 +615,10 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
             problems.append("差分走线存在未纳入几何测量的圆弧")
             return out
         try:
-            paths, stations = _stations(pair, geometry)
+            if measured_paths is None:
+                paths, stations = _stations(pair, geometry)
+            else:
+                paths, stations = measured_paths, _via_stations(pair, measured_paths)
         except ValueError as exc:
             problems.append(str(exc))
             return out
@@ -741,5 +723,75 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
                 problems.append(f"换层点 {out['transitions'][-1]['signalMm']} 附近缺少跨接两参考面的对称地孔")
         return out
 
-    reports = [check(pair) for pair in pairs]
+    def check_receptacle(pair):
+        # A USB-C launch can be a tree. Check the active path of each plug orientation
+        # separately, then require both paths together to account for all external copper and vias.
+        ref = pair["endpoints"][0][0].rsplit(".",1)[0]
+        out = {k:pair[k] for k in ("name","endpoints","targetOhm","widthMil","gapMil","maxSkewMm")}
+        problems = out["problems"] = []
+        try:
+            from ..skills.easyboard.scripts.trace_span import receptacle_paths
+        except ModuleNotFoundError as error:
+            if error.name != "shapely":
+                raise
+            problems.append("USB-C 两个插向尚未测量，请安装 EasyBoard 的 cam 依赖")
+            return out
+        try:
+            read = receptacle_paths(geometry,ref,*(side[-1] for side in pair["endpoints"]),geometry=True)
+        except (ValueError,KeyError) as error:
+            problems.append(f"未能核对 USB-C 两个插向的实际铜线：{error}")
+            return out
+        out["usbReceptacle"] = read
+        problems.extend(read["measurementErrors"])
+        faces = {}
+        for side,ends in zip(("DP","DM"),pair["endpoints"]):
+            spans = read["spans"][side]
+            bridge = spans["bridge"]
+            if "error" not in bridge:
+                length = bridge["landEdgeToEdgeMm"] + bridge["throughViasOnPath"]*thickness_mm
+                if length > 3.5:
+                    problems.append(f"{ref} {side} 镜像触点短接铜长约 {length:.3f} mm，超过 3.5 mm")
+            copper, via_ids = {}, set()
+            seen = []
+            for face in ("A","B"):
+                span = spans[face]
+                if "error" in span:
+                    continue
+                geo = span.pop("geometry")
+                seen.append(geo)
+                faces.setdefault(face,[]).append((geo["tracks"],geo["vias"]))
+                for track in geo["tracks"]:
+                    p,q = sorted(_ends(track))
+                    copper[(track["layer"],p,q)] = math.dist(p,q)
+                via_ids.update(geo["viaIndices"])
+                stops = [pin for pin in geo["padOrder"] if pin in ends[2:]]
+                if stops != ends[2:]:
+                    problems.append(f"{face} 面 {side} 路径应顺次经过 {ends[2:]}，实际 {stops}，各支线 mm {span['padBranchMm']}")
+            if len(seen)==2:
+                extra = seen[0]["totalCenterlineMil"]-sum(copper.values())
+                # Graph nodes are rounded to five decimal places in mil.
+                if abs(extra) > .00003*(1+len(copper)) or len(via_ids)!=seen[0]["totalVias"]:
+                    problems.append(f"{side} 两个插向之外仍有 {extra/MM:.4f} mm 铜线或未归入通路的过孔")
+            for i,terminal in enumerate(pair["pads"][0 if side=="DP" else 1][2:-1],2):
+                # Preserve the through-pad centre criterion for every declared intermediate device.
+                if not any(t["net"]==terminal["net"] and (terminal["tht"] or t["layer"]==terminal["layer"])
+                           and _pt_seg(_point(terminal),*_ends(t))<=.15 for t in geometry["lines"]):
+                    problems.append(f"{ends[i]} 的中心未被实际走线经过")
+        by_face = out["orientations"] = {}
+        for face,paths in faces.items():
+            if len(paths)!=2:
+                continue
+            idx = next(i for i,pin in enumerate(pair["endpoints"][0][:2]) if pin.endswith("."+face+"6"))
+            active = {**pair,"pads":[[s[idx],*s[2:]] for s in pair["pads"]],
+                      "endpoints":[[s[idx],*s[2:]] for s in pair["endpoints"]]}
+            result = check(active,paths)
+            by_face[face] = result
+            problems.extend(f"{ref} {face} 面：{issue}" for issue in result["problems"])
+        raw_widths = {t["width"] for t in geometry["lines"] if t["net"] in (pair["positive"],pair["negative"])}
+        if any(abs(w-pair["widthMil"])>WIDTH_TOL for w in raw_widths):
+            problems.append(f"镜像触点及主线读回线宽 {sorted(raw_widths)} mil 与叠层参数不一致")
+        return out
+
+    reports = [check_receptacle(p) if len(p["endpoints"][0])>=3 and _mirror_endpoints(p["endpoints"])
+               else check(p) for p in pairs]
     return {"ok": all(not p["problems"] for p in reports), "pairs": reports}

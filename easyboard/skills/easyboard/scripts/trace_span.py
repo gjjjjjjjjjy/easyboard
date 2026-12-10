@@ -44,7 +44,7 @@ def chunks(g):
             yield from chunks(k)
 
 
-def measure(data, net, first, last):
+def measure(data, net, first, last, *, geometry=False):
     if net in data["arcNets"]:
         raise ValueError(f"{net} 有未建模的圆弧，请量实际 CAM")
     if any(f["net"] == net for f in data["fills"]):
@@ -133,14 +133,39 @@ def measure(data, net, first, last):
                 heappush(frontier,(trial,next(seq),v))
     leads={r:round(distances[("pad",r)]*MIL,4) for r in sorted(terminals)
            if r not in (first,last) and ("pad",r) in distances}
-    return {"net":net,"from":first,"to":last,"padBranchMm":leads,"landEdgeToEdgeMm":round(sum(measured.values())*MIL,4),
+    details = {}
+    if geometry:
+        # Preserve physical segment widths for the existing layer, gap and reference-plane checks.
+        segments = []
+        for u,v in zip(path,path[1:]):
+            length,ly = graph[u][v]
+            if ly is None:
+                continue
+            x0,y0 = u[1:]
+            x1,y1 = v[1:]
+            ends = (Point(x0,y0),Point(x1,y1))
+            widths = []
+            for tr in tracks:
+                if tr["layer"] != ly:
+                    continue
+                original = LineString([(tr["x0"],tr["y0"]),(tr["x1"],tr["y1"])])
+                if all(original.distance(point) <= EPS*2 for point in ends):
+                    widths.append(tr["width"])
+            if not widths:
+                raise ValueError(f"{net} 的裁切铜线段缺少可核对的原始线宽，层 {ly}、位置 {(x0,y0)}")
+            segments.append(dict(net=net,layer=ly,x0=x0,y0=y0,x1=x1,y1=y1,width=max(widths)))
+        ids = [node[1] for node in path if node[0]=="via"]
+        details = {"geometry":{"tracks":segments,"vias":[vias[i] for i in ids],"viaIndices":ids,
+                   "padOrder":[node[1] for node in path if node[0]=="pad"],
+                   "totalCenterlineMil":sum(total.values()),"totalVias":len(vias)}}
+    return {**details,"net":net,"from":first,"to":last,"padBranchMm":leads,"landEdgeToEdgeMm":round(sum(measured.values())*MIL,4),
             "byEditorLayerMm":{k:round(v*MIL,4) for k,v in measured.items()},
             "throughViasOnPath":sum(n[0]=="via" for n in path),"otherCenterlinesMm":round((sum(total.values())-sum(measured.values()))*MIL,4),
             "padsOnNetwork":sorted(terminals),"unreachedPads":sorted(r for r in terminals if ("pad",r) not in parent),
             "widthsMil":sorted({t["width"] for t in tracks}),
             "scope":"实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"}
 
-def receptacle_paths(data, ref, dp_end, dm_end):
+def receptacle_paths(data, ref, dp_end, dm_end, *, geometry=False):
     """比较 USB 2.0 Type-C 母座两个插向。从板侧标准触点追到下一对器件焊盘。"""
     nt = {}
     for p in data["pads"][ref]["pads"]:
@@ -161,7 +186,7 @@ def receptacle_paths(data, ref, dp_end, dm_end):
         spans[side] = {}
         for key, p, q in (("bridge", a, b), ("A", a, end), ("B", b, end)):
             try:
-                spans[side][key] = measure(data, net, p, q)
+                spans[side][key] = measure(data, net, p, q, geometry=geometry and key in ("A","B"))
             except ValueError as error:
                 spans[side][key] = {"from":p, "to":q, "error":str(error)}
     faces = {}
