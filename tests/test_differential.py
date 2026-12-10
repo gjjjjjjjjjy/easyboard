@@ -71,6 +71,20 @@ class DifferentialTest(unittest.TestCase):
             with self.assertRaisesRegex(SpecError,"path"):
                 DesignSpec.from_dict(raw)
 
+    def test_ultra_engine_does_not_put_open_vias_in_large_passive_lands(self):
+        from easyboard.design.route_plan import plan_routing
+        raw,pads=fixture()
+        raw["pcb"]["routing"]["differentialPairs"]=[]
+        raw["nets"]["GND"]=["H1.3","H2.3"]
+        for part in pads.values():
+            part.update(x=part["pads"][0]["x"],y=400)
+            part["pads"].append(dict(part["pads"][0],num="3",net="GND",y=160))
+        pads["H1"]["pads"][0].update(tht=False,layer=1,w=150,h=73.4)
+        spec=DesignSpec.from_dict(raw)
+        rules=plan_routing(spec,pads,(1200,800),"chamfer45")["engine"]["config"]["rules"]
+        self.assertEqual(rules["viaInPadMin"],75)
+        self.assertGreater(rules["viaPadGap"],0)
+
     def test_native_pairs_are_routed_by_the_editor_with_actual_stack_parameters(self):
         from easyboard.design.route_plan import plan_routing
         for layers,width,gap in ((4,11,8),(6,6.7,12)):

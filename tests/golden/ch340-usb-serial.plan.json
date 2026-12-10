@@ -632,6 +632,7 @@
       "d": 23.62,
       "h": 11.81
      },
+     "viaInPadMin": 55,
      "viaPadGap": 8.0
     },
     "skipNets": [

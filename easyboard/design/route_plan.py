@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+import math
+
 from .differential import COPLANAR_CLEAR, plan_pairs, route_pairs, track_segments
 from .direct_route import plan_direct, plan_ground_links
 from .ground import VIA_DIA, VIA_HOLE, plan_ground_vias
@@ -108,7 +110,12 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     done_nets = set(direct.get("completeNets") or []) | {p[k] for p in fixed_pairs for k in ("positive","negative")}  # 只跳过已布的铜线
     engine = engine_params(route_style, sorted(grounds | set(by_pour) | done_nets), classes, stack)
     fallback = engine_params(route_style, sorted(grounds | done_nets), classes, stack) if by_pour else None
+    smd_short = [min(p["w"],p["h"]) for part in pads.values() for p in part["pads"] if not p["tht"]]
     for job in (engine,fallback):
+        # The editor treats a sufficiently large land as an invitation for an open via in pad.
+        # Keep automatic routing outside actual SMT lands. Intentional thermal holes are planned separately.
+        if job is not None and job["kind"]=="ultra" and smd_short:
+            job["config"]["rules"]["viaInPadMin"] = math.ceil(max(smd_short))+1
         if job is None or not native_pairs:
             continue
         if job["kind"]!="ultra":
