@@ -110,6 +110,15 @@ def _details(run: Path, step: dict) -> list[str]:
     elif step["name"] == "release":
         for i in [x for x in (o.get("items") or []) if x.get("level") == "error"][:5]:
             out.append(f"  {i['code']} {_cut(i['message'], 150)}")
+    elif step["name"] == "plan_routing":
+        error = record.get("error",step.get("error",""))
+        if error:
+            out.extend("  "+row for row in error.splitlines())
+        footprint_step=_step_file(run,"pcb_prepare")
+        if footprint_step:
+            out.append("  封装和电气连接保持时，可调整候选规格的摆位，再离线比较所有已声明差分对："
+                       f'easyboard plan "<候选规格路径>" --footprints "{footprint_step}" --out "<候选布线计划路径>"。'
+                       "布线计划只给出几何候选，实际槽孔、铺铜和 DRC 在原生工程复核。")
     elif step["name"] == "check_pcb":
         for r in (o.get("rules") or []):
             if not r.get("ok"):

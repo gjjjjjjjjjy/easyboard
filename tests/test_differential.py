@@ -71,6 +71,18 @@ class DifferentialTest(unittest.TestCase):
             with self.assertRaisesRegex(SpecError,"path"):
                 DesignSpec.from_dict(raw)
 
+    def test_all_blocked_channels_are_reported_from_one_placement(self):
+        raw,pads=fixture()
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")
+        first=dict(pairs[0],name="CHAN1")
+        second=dict(pairs[0],name="CHAN2")
+        pads["block"]={"pads":[dict(pads["H1"]["pads"][0],num="1",net="VCC",x=550,y=400,w=200,h=800)]}
+        with self.assertRaises(ValueError) as raised:
+            route_pairs([first,second],pads,(1200,800),[],[],[])
+        self.assertIn("CHAN1",str(raised.exception))
+        self.assertIn("CHAN2",str(raised.exception))
+
     def test_quarter_turn_between_perpendicular_pad_rows(self):
         for layers in (4,6):
             raw,pads=fixture(layers)

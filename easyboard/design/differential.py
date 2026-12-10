@@ -287,9 +287,25 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
 
 
 def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[list[dict], list[dict]]:
-    """对向端点先成对扇出，再保持固定中心距。需要换层时，两根线在同一处对称过孔。"""
+    """按声明次序预留各对走廊。一次列出所有未解通道，失败的局部铜不写入计划。"""
+    tracks, vias, issues = [], [], []
+    for pair in pairs:
+        try:
+            fresh, holes = _route_group(pair, pads, board, existing + track_segments(tracks),
+                                        existing_vias + vias, slots)
+        except ValueError as error:
+            issues.append(str(error))
+            continue
+        tracks.extend(fresh)
+        vias.extend(holes)
+    if issues:
+        raise ValueError("\n".join(issues))
+    return tracks, vias
+
+
+def _route_group(group, pads, board, existing, existing_vias, slots):
     tracks, vias = [], []
-    for pair in (leg for group in pairs for leg in _legs(group)):
+    for pair in _legs(group):
         layers = list(pair["references"])
         layer_for = {"top": layers[0], "bottom": layers[1]}
         allowed = []
