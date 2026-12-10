@@ -505,7 +505,7 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
 
     def check(pair):
         problems = []
-        out = {"name": pair["name"], "targetOhm": pair["targetOhm"], "widthMil": pair["widthMil"],
+        out = {"name": pair["name"], "endpoints":pair["endpoints"], "targetOhm": pair["targetOhm"], "widthMil": pair["widthMil"],
                "gapMil": pair["gapMil"], "maxSkewMm": pair["maxSkewMm"], "problems": problems}
         if set(geometry["arcNets"]) & {pair["positive"], pair["negative"]}:
             problems.append("差分走线存在未纳入几何测量的圆弧")

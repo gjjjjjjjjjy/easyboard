@@ -184,7 +184,7 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
         report["signalIntegrity"] = s["output"] = result
         s["ok"] = result["ok"]
         failures = result["problems"] + [f"{p['name']}：{why}" for p in result["pairs"] for why in p["problems"]]
-        s["summary"] = "；".join(failures) if failures else f"{len(result['pairs'])} 对线宽、线距、等长、参考地和换层回流通过"
+        s["summary"] = "；".join(failures) if failures else f"{len(result['pairs'])} 个已声明区段的线宽、线距、等长、参考地和换层回流通过（端点见本步 endpoints）"
 
 
 def route_job_budgets(layers: int, jobs: int, seconds: int | None = None) -> tuple[int, int]:

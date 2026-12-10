@@ -128,7 +128,36 @@ MUST_CONNECT = re.compile(r"^(?:[ADP]?(?:GND|VSS|VCC|VDD|VBUS|VIN)(?:[A-Z]{0,2}|
 USB_HUB_SYMBOLS = {"C9359", "C633333", "C220747"}
 
 
-def _usb_pair_warnings(spec, part, symbol, pin_nets):
+def _usb_connector_after_resistor(spec, geometry, pin_nets, net, polarity):
+    """One actual two-pad resistor and a verified port data pin on its other side."""
+    from .netclass import net_kind
+    result = {}
+    for end in spec.nets[net]:
+        ref,num = end.split(".")
+        if re.fullmatch(r"R[0-9]+",ref,re.I) is None or ref not in geometry:
+            continue
+        numbers = {str(p["pinNumber"]) for p in geometry[ref]["pins"]}
+        if len(numbers)!=2 or num not in numbers:
+            continue
+        other, = numbers-{num}
+        mate = pin_nets.get(f"{ref}.{other}")
+        if mate is None or mate==net or net_kind(mate,spec.net_props)!="signal":
+            continue
+        for pin in spec.nets[mate]:
+            port,number = pin.split(".")
+            if re.fullmatch(r"(?:J|H|USB|CN|CON|P)[0-9]+",port,re.I) is None or port not in geometry:
+                continue
+            for p in geometry[port]["pins"]:
+                if str(p["pinNumber"])!=number:
+                    continue
+                name = p["pinName"].upper()
+                pattern = r"(?:D\+|DP[12]?)" if polarity=="P" else r"(?:D-|D[MN][12]?)"
+                if re.fullmatch(pattern,name):
+                    result.setdefault((port,mate),set()).add(pin)
+    return result
+
+
+def _usb_pair_warnings(spec, part, symbol, pin_nets, geometry):
     if part.lcsc not in USB_HUB_SYMBOLS:
         return []
     buses = {}
@@ -145,7 +174,19 @@ def _usb_pair_warnings(spec, part, symbol, pin_nets):
             continue
         ends = [f"{part.ref}.{pins[side]}" for side in ("P", "M")]
         pair = tuple(pin_nets.get(end) for end in ends)
-        if None in pair or pair[0] == pair[1] or pair in declared:
+        if None in pair or pair[0] == pair[1]:
+            continue
+        pos = _usb_connector_after_resistor(spec,geometry,pin_nets,pair[0],"P")
+        neg = _usb_connector_after_resistor(spec,geometry,pin_nets,pair[1],"M")
+        for (jp,pnet),p_pins in pos.items():
+            for (jn,nnet),n_pins in neg.items():
+                if jp==jn and pnet!=nnet and (pnet,nnet) not in declared:
+                    terminals = sorted(p_pins)+sorted(n_pins)
+                    check = "分别量可翻转接口的两种插向。" if len(p_pins)>1 and len(n_pins)>1 else "量该端口的实际通道。"
+                    warnings.append({"level":"warn","code":"L22","pins":terminals,
+                        "message":f"{part.ref} {port} 经串阻后的 {jp} 连接器侧 {pnet}/{nnet} 尚未声明受控差分段。"
+                                  f"覆盖焊盘 {', '.join(terminals)}。{check}"})
+        if pair in declared:
             continue
         warnings.append({"level": "warn", "code": "L22", "pins": ends,
                          "message": f"高速 USB {part.ref} {port} 的 D+/D− 分别接 {pair[0]} / {pair[1]}。"
@@ -183,7 +224,7 @@ def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
     by_ref = spec.pins_by_ref()
     for p in spec.parts:
         sym = [q for q in (geom.get(p.ref) or {}).get("pins") or []]
-        warnings.extend(_usb_pair_warnings(spec, p, sym, pin_nets))
+        warnings.extend(_usb_pair_warnings(spec, p, sym, pin_nets, geom))
         intentional = _external_fe_supply(spec, p, sym, pin_nets, geom)
         pin_numbers = {str(q["pinNumber"]) for q in sym}
         if pin_numbers:

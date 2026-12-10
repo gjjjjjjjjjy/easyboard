@@ -131,6 +131,24 @@ class FloatingPinsTest(unittest.TestCase):
             spec.nets = {"disable": ["HUB.5", "HUB.4"]}
             self.assertEqual(floating_pins(spec, geometry), [])
 
+    def test_hub_scope_continues_across_two_series_parts_to_both_connector_orientations(self):
+        from easyboard.design.spec import Part, DifferentialPair
+        parts=[Part(r,sku) for r,sku in (("U1","C9359"),("R1","C1"),("R2","C1"),("J1","C2"))]
+        nets={"xp":["U1.16","R1.2"], "xn":["U1.15","R2.2"],
+              "yp":["J1.A6","J1.B6","R1.1"],"yn":["J1.A7","J1.B7","R2.1"]}
+        spec=DesignSpec("hub","",(50,50),parts,nets)
+        spec.differential_pairs=[DifferentialPair("controller","xp","xn",1)]
+        geo={ref:{"pins":[{"pinNumber":num,"pinName":name} for num,name in pins]} for ref,pins in
+             (("U1",[("16","DPU"),("15","DMU")]),("R1",[("1","1"),("2","2")]),("R2",[("1","1"),("2","2")]),
+              ("J1",[("A6","DP1"),("B6","DP2"),("A7","DN1"),("B7","DN2")]))}
+        row,=[x for x in floating_pins(spec,geo) if x["code"]=="L22"]
+        self.assertEqual(set(row["pins"]),{"J1.A6","J1.A7","J1.B6","J1.B7"})
+        spec.differential_pairs.append(DifferentialPair("connector","yp","yn",1))
+        self.assertEqual(floating_pins(spec,geo),[])
+        spec.differential_pairs.pop()
+        spec.net_props["yp"]={"kind":"power"}
+        self.assertEqual(floating_pins(spec,geo),[])
+
     def test_power_pin_name_variants(self):
         from easyboard.design.lint import MUST_CONNECT
         for name in ("GND", "AGND", "VSS_1", "VDD", "VDDA", "VCC2", "VBUS", "CC1", "CC"):
