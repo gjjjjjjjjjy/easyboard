@@ -73,6 +73,18 @@ class DatasheetTest(unittest.TestCase):
                 self.assertEqual(cmd_datasheet(args),1)
             self.assertEqual(path.read_text(),raw)
 
+    def test_symbol_and_datasheet_use_the_same_alternate_function_and_polarity(self):
+        from easyboard.verify.pins import pin_name_matches, datasheet_covers
+        for name in ("PD0","OSC_IN","PD0-OSC_IN"):
+            self.assertTrue(pin_name_matches("PD0-OSC_IN",name))
+            self.assertTrue(datasheet_covers("OSC_IN",name,"OSC_IN / - / PD0"))
+        self.assertFalse(pin_name_matches("PD0-OSC_IN","PD0-OSC_OUT"))
+        self.assertFalse(datasheet_covers("OSC_IN","PD1-OSC_IN","OSC_IN / - / PD0"))
+        self.assertTrue(datasheet_covers("RE","RE#","Receiverenable,activelow(2-MΩinternalpull-up)"))
+        for pin, symbol, desc in (("RE","RE#","Driverenable,activehigh"),
+                                  ("I/O2","I/O1",""),("USB_DM","USB_DP",""),("D-","D+","")):
+            self.assertEqual(compare({"1":{"name":pin,"function":desc}},{"1":symbol})["same"],0)
+
     def test_skip_electrical_table(self):
         rows = [["Name", "Parameter", "Min.", "Typ.", "Max.", "Unit"], ["VCC", "Supply", "3.0", "3.3", "3.6", "V"], ["ICC", "Current", "", "7", "20", "mA"]]
         self.assertIsNone(_from_table(rows, None, 8))

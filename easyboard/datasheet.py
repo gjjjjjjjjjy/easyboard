@@ -297,19 +297,15 @@ def _norm(s: str) -> str:
 
 
 def compare(ds_pins: dict, symbol_pins: dict) -> dict:
-    """手册引脚表与编辑器符号引脚名比对。symbol_pins：{编号: 名称}。名称按「去掉空格、下划线、#、括号后相同，
-    或任一以 / 分隔的别名相同」判一致（如 PA13 与 PA13/JTMS-SWDIO、UD+ 与 D+）。"""
-    from .verify.pins import pin_name_matches
+    """同编号符号与手册比对，保留 USB 正负极性、低有效状态和 I/O 通道号。"""
+    from .verify.pins import symbol_matches_datasheet
     same, diff, missing = 0, [], []
     for no, sname in symbol_pins.items():
         d = ds_pins.get(str(no).upper())
         if not d:
             missing.append(no)
             continue
-        a, b = _norm(d["name"]), _norm(sname)
-        alias_a = {_norm(x) for x in re.split(r"[/\-,]", d["name"]) if x.strip()} | {a}
-        alias_b = {_norm(x) for x in re.split(r"[/\-,]", sname) if x.strip()} | {b}
-        if a == b or alias_a & alias_b or pin_name_matches(sname, d["name"]):
+        if symbol_matches_datasheet(sname, d["name"], d.get("function","")):
             same += 1
         else:
             diff.append({"pin": no, "datasheet": d["name"], "symbol": sname})

@@ -43,6 +43,41 @@ class DifferentialTest(unittest.TestCase):
         geometry["vias"].extend({**v, "net": "GND", "type": 0, "d": 23.62} for v in returns)
         return pairs, geometry
 
+    def test_paired_termination_follows_actual_mcu_pad_order(self):
+        from easyboard.design.pcb_place import plan_pcb, pads_from_plan, check_pcb, MIL
+        def fp(ref, rows):
+            return {"primitiveId":ref,"pads":[dict(num=str(i),net=net,dx=x,dy=y,w=w,h=h,rot=0,tht=False)
+                                              for i,net,x,y,w,h in rows]}
+        fps={
+            "U1":fp("U1",[(1,"P",90,8,33,8),(2,"N",90,-8,33,8),(3,"3V3",90,24,33,8),
+                            (4,"GND",90,-24,33,8),(5,"GND",-90,60,33,8),(6,"3V3",-90,-60,33,8),
+                            (7,"GND",0,0,75,75)]),
+            "R7":fp("R7",[(1,"AP",-22,0,19,20),(2,"P",22,0,19,20)]),
+            "R8":fp("R8",[(1,"AN",-22,0,19,20),(2,"N",22,0,19,20)]),
+            "U2":fp("U2",[(1,"AP",-37,-45,24,32),(2,"GND",0,-45,24,32),(3,"AN",37,-45,24,32),
+                            (4,"AN_IN",37,45,24,32),(5,"3V3",0,45,24,32),(6,"AP_IN",-37,45,24,32)]),
+            "C1":fp("C1",[(1,"3V3",-20,0,16,18),(2,"GND",20,0,16,18)])}
+        nets={}
+        for ref,data in fps.items():
+            for pad in data["pads"]:
+                nets.setdefault(pad["net"],[]).append(f"{ref}.{pad['num']}")
+        raw={"project":{"name":"series-pair"},"board":{"layers":4,"stackup":"JLC04161H-3313",
+             "widthMm":36,"heightMm":30},"parts":[{"ref":r,"lcsc":"C1"} for r in fps],"nets":nets,
+             "pcb":{"placement":{"C1":{"near":"U1.3"}},"routing":{"differentialPairs":[
+             {"name":"Port","positive":"AP","negative":"AN"},{"name":"MCU","positive":"P","negative":"N"}]}}}
+        spec=DesignSpec.from_dict(raw)
+        for rotation in (0,90,180,270):
+            spec.pcb_placement["U1"]={"rotation":rotation}
+            plan=plan_pcb(spec,fps,tuple(a*MIL for a in spec.board_mm),"cw")
+            pads=pads_from_plan(fps,plan)
+            outcome=check_pcb(pads,plan["boardMil"],spec,plan)
+            self.assertTrue(outcome["ok"],outcome)
+            pair=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")[1]
+            tracks,vias=route_pairs([pair],pads,plan["boardMil"],[],[],[])
+            self.assertEqual({t["net"] for t in tracks},{"P","N"})
+            self.assertEqual(vias,[])
+            self.assertGreater(len(plan["entryKeep"]),1)
+
     def test_selected_stack_changes_geometry_and_both_validate_with_a_return_pair(self):
         for layers, width, gap in ((4, 11, 8), (6, 6.7, 12)):
             with self.subTest(layers=layers):

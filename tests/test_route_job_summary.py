@@ -4,6 +4,15 @@ from easyboard.digest import _route_job_notes
 
 
 class RouteJobSummaryTest(unittest.TestCase):
+    def test_worker_failure_preserves_its_actual_cluster_and_exception(self):
+        data={"status":{"jobId":"board","state":"failed"},
+              "log":{"logs":[{"at":1000,"message":"board model ready"},
+                             {"at":537000,"message":"535.5 cluster USB_DN2_DP no solution"},
+                             {"at":630000,"message":"Cannot read properties of undefined (reading 'minComps')"}]}}
+        lines=_route_job_notes("EXECUTION_ERROR: 多层板 ultra 布线未完成："+json.dumps(data,separators=(",",":")))
+        self.assertIn("minComps",lines[0])
+        self.assertIn("USB_DN2_DP",lines[-1])
+
     def test_real_activity_and_failures_survive_a_coarse_progress_value(self):
         rows=[{"at":1000,"message":"读取板模型 2%"},
               {"at":430000,"message":"432.5 net round 0 open RBIAS USB_DN2_DP"},

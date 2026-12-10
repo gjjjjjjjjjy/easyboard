@@ -27,9 +27,10 @@ import re
 
 from .sch_layout import is_ground, is_power
 from .spec import DesignSpec, SpecError
+from .stackup import USB2_OUTER_GEOMETRY
 
 MIL = 1 / 0.0254  # 1 mm = 39.37 mil
-from .clearance import PART_GAP as CLEAR   # 器件外框之间（统一取自 clearance.py）
+from .clearance import TRACK_CLEAR, PART_GAP as CLEAR   # 器件外框之间（统一取自 clearance.py）
 EDGE_MARGIN = 1.5 * MIL
 CONNECTOR_GAP = 2.5 * MIL  # 自动板框时连接器与器件群的间距，留出布线通道
 VIRTUAL_BOARD = (300 * MIL, 300 * MIL)  # 自动板框时先在大画布上排布
@@ -382,6 +383,73 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         d = {(-1, 0): p["ax"] - mb[0], (1, 0): mb[2] - p["ax"], (0, -1): p["ay"] - mb[1], (0, 1): mb[3] - p["ay"]}
         return min(d, key=d.get)
 
+    # 明确声明的两段差分在两只串阻处分段时，应把两只串阻当作一排端子。
+    # 各自选一个最近位置会颠倒通道，或让去耦/上拉占住两脚之间的扇出空间。
+    pair_orientation = {}
+    series_members = set()
+    for pair in spec.differential_pairs:
+        sides=[]
+        for net in (pair.positive,pair.negative):
+            ends=[pin.rsplit(".",1) for pin in spec.nets[net]]
+            owner=[num for ref,num in ends if ref==main]
+            parts=[(ref,num) for ref,num in ends if ref in two_pad and re.fullmatch(r"R\d+",ref,re.I)]
+            if len(owner)!=1 or len(parts)!=1: break
+            ref,num=parts[0]
+            if ref in place: break   # 保留机械指定的摆位
+            if len(pins[ref]) != 2: break
+            other,=[k for k in pins[ref] if k!=num]
+            sides.append((ref,num,other,mpads[owner[0]],pins[ref][other]))
+        if len(sides)!=2 or sides[0][0]==sides[1][0]:continue
+        if not any((p.positive,p.negative)==(sides[0][-1],sides[1][-1]) for p in spec.differential_pairs):continue
+        pp,pn=sides[0][3],sides[1][3]
+        vx,vy=pp["ax"]-pn["ax"],pp["ay"]-pn["ay"];dist=math.hypot(vx,vy)
+        nv=outward(pp)
+        if not dist or nv!=outward(pn) or abs(vx*nv[0]+vy*nv[1])>0.1:continue
+        tangent=(vx/dist,vy/dist)
+        centre=((pp["ax"]+pn["ax"])/2,(pp["ay"]+pn["ay"])/2)
+        rot=[_rot_aligning(fps[ref],pin,other,nv,direction) for ref,pin,other,_,_ in sides]
+        boxes=[bbox(rotated_pads(fps[m[0]],k,direction)) for m,k in zip(sides,rot)]
+        along=lambda pt,axis:pt[0]*axis[0]+pt[1]*axis[1]
+        def extrem(box,axis,fn):
+            return fn(along((x,y),axis) for x in (box[0],box[2]) for y in (box[1],box[3]))
+        pitch=max(dist,extrem(boxes[1],tangent,max)-extrem(boxes[0],tangent,min)+CLEAR+1)
+        # MCU 旁有去耦时先为同侧供电引脚保留实际允许的 3 mm 区域。
+        local_power = any(is_power(p["net"]) and outward(p)==nv and
+                          math.dist((p["ax"],p["ay"]),centre)<=3*MIL for p in mpads.values())
+        cap_room = 3*MIL if decaps and local_power else 0
+        start=cap_room+extrem(mb,nv,max)-along(centre,nv)-min(extrem(b,nv,min) for b in boxes)+CLEAR+1
+        site=None
+        for step in range(13):
+            for shift in (0,-.5,.5,-1,1):
+                coords=[tuple(centre[k]+nv[k]*(start+step*.25*MIL)+tangent[k]*(sg*pitch/2+shift*MIL) for k in (0,1)) for sg in (1,-1)]
+                if all(board.fits(m[0],tuple(v+xy[i%2] for i,v in enumerate(b))) for m,b,xy in zip(sides,boxes,coords)):
+                    site=coords;break
+            if site is not None:break
+        if site is None:
+            raise SpecError([f"{pair.name} 两只串阻的共同排布空间不足，检查引脚朝向和固定器件"])
+        for (ref,pin,other,pad,far),angle,xy,net in zip(sides,rot,site,(pair.positive,pair.negative)):
+            series_members.add(ref)
+            commit(ref,*xy,angle,f'差分串阻组 {main}.{pad["num"]}，{pair.name}')
+            inner=next(q for q in rotated_pads(fps[ref],angle,direction) if q["num"]==pin)
+            target=(xy[0]+inner["dx"],xy[1]+inner["dy"])
+            # 工程的铜间距由 board.fits 保证；这里限定功能组到 MCU 两脚间的扇出区域。
+            x,y=pad["ax"],pad["ay"]
+            gap=USB2_OUTER_GEOMETRY[spec.stackup_name][0]/2
+            board.keep[f'{main}.pair.{ref}']=((min(x,target[0])-gap,min(y,target[1])-gap,
+                                                max(x,target[0])+gap,max(y,target[1])+gap),net)
+
+        # 远端同一器件上的相邻两脚必须和串阻极性同序。板边位置仍服从用户的连接器锚点。
+        remote = [[pin.rsplit(".",1) for pin in spec.nets[far] if pin.rsplit(".",1)[0] != ref]
+                  for ref,_,_,_,far in sides]
+        if all(len(row)==1 for row in remote) and remote[0][0][0]==remote[1][0][0]:
+            device=remote[0][0][0]
+            if device not in connectors and device not in place:
+                pos,neg=(row[0][1] for row in remote)
+                def along_pair(angle):
+                    pads={q["num"]:q for q in rotated_pads(fps[device],angle,direction)}
+                    return sum((pads[pos][key]-pads[neg][key])*axis for key,axis in zip(("dx","dy"),tangent))
+                pair_orientation[device]=max((0,90,180,270),key=along_pair)
+
     # P3 去耦电容 ↔ VDD/VSS 引脚对
     names = spec.pin_names.get(main, {})
     power = [p for p in mpads.values() if is_power(p["net"])]
@@ -458,6 +526,15 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                         dx=skew*15*(k//3+1)
                         x,y=cx+n[0]*k*10-n[1]*dx,cy+n[1]*k*10+n[0]*dx
                         if permitted(x,y): yield x,y,ang,rule
+            # 按焊盘走线间距采样 3 mm 可放区域。被两条走线夹住的电容常只能放在区域内部。
+            if series_members:
+                step=TRACK_CLEAR
+                radius=math.ceil(3*MIL/step)
+                offsets=sorted(((a,b) for a in range(-radius,radius+1) for b in range(-radius,radius+1)
+                                if (a*a+b*b)*step*step <= (3*MIL)**2),key=lambda q:q[0]**2+q[1]**2)
+                for a,off_y in offsets:
+                    x,y=ox+a*step,oy+off_y*step
+                    if permitted(x,y):yield x,y,ang,rule
             xs,ys={ox},{oy}
             obstacles=list(board.rects.values())+[q for q,net in board.keep.values() if net not in board.nets.get(ref,set())]
             for q in obstacles:
@@ -477,17 +554,36 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
     def interacts(req, other):
         # 扩展实际焊盘允许的放置半径；圆域不相交时这两个电容不可能互相挡住。
         return math.dist(req[6:8], other[6:8]) <= reach_by_ref[req[0]] + reach_by_ref[other[0]] + CLEAR*math.sqrt(2)
-    def assign_caps(group, i):
-        if i == len(group):
-            return True
-        req = group[i]
-        for x,y,angle,rule in cap_sites(req):
-            commit(req[0],x,y,angle,rule)
-            free = all(next(cap_sites(other),None) is not None for other in group[i+1:] if interacts(req, other))
-            if free and assign_caps(group,i+1):
-                return True
-            del place[req[0]],board.rects[req[0]]
-        return False
+    def assign_caps(group):
+        # 在实际固定器件、走廊和焊盘约束内一次枚举所有候选。去耦之间共用同一套外框间距。
+        choices={}
+        for req in group:
+            ref=req[0]
+            bounds={ang:bbox(rotated_pads(fps[ref],ang,direction)) for ang in (0,90,180,270)}
+            sites={}
+            for x,y,a,label in cap_sites(req):
+                b=bounds[a]
+                rect=tuple(round(v+(x,y)[i%2],5) for i,v in enumerate(b))
+                sites.setdefault(rect,(x,y,a,label))
+            choices[ref]=list(sites.items())
+
+        solution={}
+        def search(domains):
+            if not domains:return True
+            ref=min(domains,key=lambda r:len(domains[r]))
+            for a,pose in domains[ref]:
+                def allowed(b):
+                    return (a[2]+CLEAR<=b[0] or b[2]+CLEAR<=a[0] or
+                            a[3]+CLEAR<=b[1] or b[3]+CLEAR<=a[1])
+                remaining={r:[site for site in sites if allowed(site[0])] for r,sites in domains.items() if r!=ref}
+                if all(remaining.values()) and search(remaining):
+                    solution[ref]=pose
+                    return True
+            return False
+        solved=search(choices)
+        if solved:
+            for ref in choices:commit(ref,*solution[ref])
+        return solved
     remaining = requests[:]
     while remaining:
         group = [remaining.pop(0)]
@@ -497,7 +593,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             for other in neighbours:
                 remaining.remove(other)
         group.sort(key=requests.index)
-        if not assign_caps(group,0):
+        if not assign_caps(group):
             raise SpecError(["去耦器件无法在距指定电源焊盘 3 mm 和器件间距条件下同时排入：" +
                              "、".join(req[0] for req in group)])
 
@@ -561,6 +657,8 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                 mine = next((k for k, v in pins[ref].items() if v == pins[other][opin]), None)
                 far = next((k for k in pins[ref] if k != mine), None)
                 r = _rot_aligning(fps[ref], mine, far, n, direction) if (mine and far) else 0
+                if ref in pair_orientation:
+                    r=pair_orientation[ref]
                 ps = {p["num"]: p for p in rotated_pads(fps[ref], r, direction)}
                 gap = 1.2 * MIL
                 x = ax + n[0] * gap - (ps[mine]["dx"] if mine else 0)
@@ -577,6 +675,8 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
     def place_hubs() -> None:
         """次级芯片（如稳压器）：放在与它共享网络最多的已放器件外侧，间距 3 mm；再把它的滤波电容放在对应引脚旁。"""
         for hub in hubs:
+            if hub in pair_orientation and "near" in hints.get(hub, {}):
+                continue
             if hub in place:
                 continue
             pnets = {v for v in pins.get(hub, {}).values() if is_power(v)}
@@ -612,7 +712,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             gap = 3 * MIL
             x = ax + (edge + n[0] * gap if n[0] else 0)
             y = ay + (edge + n[1] * gap if n[1] else 0)
-            search(hub, x, y, 0, n, f"P1b 次级芯片，靠近 {best}（共享 {sorted(set(shared))}）")
+            search(hub, x, y, pair_orientation.get(hub,0), n, f"P1b 次级芯片，靠近 {best}（共享 {sorted(set(shared))}）")
         place_caps()
 
     def place_caps() -> None:

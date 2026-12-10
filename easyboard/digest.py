@@ -49,10 +49,10 @@ def _step_file(run: Path, name: str) -> Path | None:
 
 def _route_job_notes(error: str) -> list[str]:
     """只摘要当前作业自己返回的日志；百分数不能说明排队、死锁或另一块板占用。"""
-    _,mark,tail=error.partition('：{"jobId":')
-    if not mark: return []
+    match=re.search(r'：(?=\{"(?:status|jobId)":)',error)
+    if match is None: return []
     try:
-        job,_=json.JSONDecoder().raw_decode('{"jobId":'+tail)
+        job,_=json.JSONDecoder().raw_decode(error[match.end():])
     except json.JSONDecodeError as exc:
         return [f"  当前作业日志在第 {exc.pos} 个字符处无法解析，请检查该步骤原始记录"]
     rows=job.get("log",{}).get("logs",[])
