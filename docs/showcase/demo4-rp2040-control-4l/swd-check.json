@@ -1,0 +1,103 @@
+{
+  "board": "usb-control-r5",
+  "build": "20261210-091415-demo4-usb-control-r2-modify",
+  "release": "20261210-091543-usb-control-r5-release",
+  "drc": {
+    "byCategory": {}
+  },
+  "verifyNetlist": "连接 165/165 一致，多连 0，料号不符 0，多余器件 0",
+  "ipc": {
+    "pins": 192,
+    "nets": 37,
+    "namedNets": 36,
+    "compared": true,
+    "problems": []
+  },
+  "H1": {
+    "mpn": "FTSH-105-01-L-DV-007-K",
+    "lcsc": "C5296739",
+    "pins": {
+      "1": "3V3",
+      "2": "SWDIO",
+      "3": "GND",
+      "4": "SWCLK",
+      "5": "GND",
+      "6": "",
+      "8": "",
+      "9": "GND",
+      "10": "RUN"
+    },
+    "padCentresMil": [
+      {
+        "num": "1",
+        "x": 1081.1,
+        "y": 77.4,
+        "net": "3V3"
+      },
+      {
+        "num": "2",
+        "x": 1081.1,
+        "y": 237.6,
+        "net": "SWDIO"
+      },
+      {
+        "num": "3",
+        "x": 1131.1,
+        "y": 77.4,
+        "net": "GND"
+      },
+      {
+        "num": "4",
+        "x": 1131.1,
+        "y": 237.6,
+        "net": "SWCLK"
+      },
+      {
+        "num": "5",
+        "x": 1181.1,
+        "y": 77.4,
+        "net": "GND"
+      },
+      {
+        "num": "6",
+        "x": 1181.1,
+        "y": 237.6,
+        "net": ""
+      },
+      {
+        "num": "8",
+        "x": 1231.1,
+        "y": 237.6,
+        "net": ""
+      },
+      {
+        "num": "9",
+        "x": 1281.1,
+        "y": 77.4,
+        "net": "GND"
+      },
+      {
+        "num": "10",
+        "x": 1281.1,
+        "y": 237.6,
+        "net": "RUN"
+      }
+    ]
+  },
+  "gerberCopper": [
+    "GTL",
+    "G1",
+    "G2",
+    "GBL"
+  ],
+  "noDuplicateViaDrill": true,
+  "outline": {
+    "minX": 0.0,
+    "minY": 0.0,
+    "maxX": 59.9948,
+    "maxY": 80.01,
+    "width": 59.9948,
+    "height": 80.01,
+    "closed": true
+  }
+}
