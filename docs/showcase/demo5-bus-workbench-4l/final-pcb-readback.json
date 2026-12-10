@@ -1,0 +1,261 @@
+{
+ "boardMm": [
+  68.0,
+  78.0
+ ],
+ "components": 109,
+ "drc": {
+  "total": 0,
+  "groups": []
+ },
+ "noConnection": 0,
+ "innerLayerLines": {
+  "15": 0,
+  "16": 0
+ },
+ "crystalNets": {
+  "OSC_IN": {
+   "segments": 7,
+   "lengthMm": 10.81,
+   "layers": [
+    1,
+    2
+   ],
+   "vias": 2
+  },
+  "OSC_OUT": {
+   "segments": 7,
+   "lengthMm": 8.77,
+   "layers": [
+    1,
+    2
+   ],
+   "vias": 2
+  },
+  "MCP_OSC_IN": {
+   "segments": 8,
+   "lengthMm": 7.39,
+   "layers": [
+    1,
+    2
+   ],
+   "vias": 2
+  },
+  "MCP_OSC_OUT": {
+   "segments": 5,
+   "lengthMm": 6.81,
+   "layers": [
+    1
+   ],
+   "vias": 0
+  }
+ },
+ "cutouts_mil": {
+  "Y1": [
+   1090,
+   1280,
+   1153,
+   1358
+  ],
+  "Y2": [
+   1622,
+   1811,
+   1685,
+   1890
+  ]
+ },
+ "gndViasNearCutout": {
+  "Y1": 2,
+  "Y2": 4
+ },
+ "pours": [
+  {
+   "net": "5V",
+   "layer": 1,
+   "name": "R2_5V_IN_L1",
+   "fill": 16,
+   "rect_mm": [
+    7.01,
+    58.01,
+    24.0,
+    76.0
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 16,
+   "name": "GND_L16",
+   "fill": 43,
+   "rect_mm": [
+    0.3,
+    0.3,
+    67.69,
+    77.7
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 15,
+   "name": "GND_L15",
+   "fill": 43,
+   "rect_mm": [
+    0.3,
+    0.3,
+    67.69,
+    77.7
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 2,
+   "name": "GND_L2",
+   "fill": 40,
+   "rect_mm": [
+    0.3,
+    0.3,
+    67.69,
+    77.7
+   ]
+  },
+  {
+   "net": "3V3",
+   "layer": 1,
+   "name": "R2_3V3_MCU_L1",
+   "fill": 40,
+   "rect_mm": [
+    21.01,
+    35.0,
+    37.01,
+    51.99
+   ]
+  },
+  {
+   "net": "3V3",
+   "layer": 1,
+   "name": "R2_3V3_BUS_AB_L1",
+   "fill": 22,
+   "rect_mm": [
+    43.99,
+    8.99,
+    54.99,
+    51.99
+   ]
+  },
+  {
+   "net": "3V3",
+   "layer": 1,
+   "name": "R2_3V3_BUS_C_L1",
+   "fill": 7,
+   "rect_mm": [
+    43.99,
+    57.0,
+    54.99,
+    70.0
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 1,
+   "name": "GND_L1_A",
+   "fill": 43,
+   "rect_mm": [
+    0.3,
+    0.3,
+    27.69,
+    77.7
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 1,
+   "name": "GND_L1_E",
+   "fill": 46,
+   "rect_mm": [
+    42.8,
+    0.3,
+    67.69,
+    77.7
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 1,
+   "name": "GND_L1_D2",
+   "fill": 4,
+   "rect_mm": [
+    41.2,
+    48.01,
+    42.8,
+    77.7
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 1,
+   "name": "GND_L1_D1",
+   "fill": 9,
+   "rect_mm": [
+    41.2,
+    0.3,
+    42.8,
+    46.0
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 1,
+   "name": "GND_L1_C",
+   "fill": 46,
+   "rect_mm": [
+    29.29,
+    0.3,
+    41.2,
+    77.7
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 1,
+   "name": "GND_L1_B2",
+   "fill": 10,
+   "rect_mm": [
+    27.69,
+    34.49,
+    29.29,
+    77.7
+   ]
+  },
+  {
+   "net": "GND",
+   "layer": 1,
+   "name": "GND_L1_B1",
+   "fill": 2,
+   "rect_mm": [
+    27.69,
+    0.3,
+    29.29,
+    32.51
+   ]
+  }
+ ],
+ "regions": [
+  {
+   "layer": 1,
+   "rules": [
+    7
+   ]
+  },
+  {
+   "layer": 1,
+   "rules": [
+    7
+   ]
+  },
+  {
+   "layer": 1,
+   "rules": [
+    7
+   ]
+  }
+ ]
+}
