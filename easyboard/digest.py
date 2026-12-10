@@ -47,13 +47,36 @@ def _step_file(run: Path, name: str) -> Path | None:
     return hits[-1] if hits else None
 
 
+def _route_job_notes(error: str) -> list[str]:
+    """只摘要当前作业自己返回的日志；百分数不能说明排队、死锁或另一块板占用。"""
+    _,mark,tail=error.partition('：{"jobId":')
+    if not mark: return []
+    try:
+        job,_=json.JSONDecoder().raw_decode('{"jobId":'+tail)
+    except json.JSONDecodeError as exc:
+        return [f"  当前作业日志在第 {exc.pos} 个字符处无法解析，请检查该步骤原始记录"]
+    rows=job.get("log",{}).get("logs",[])
+    if not rows: return []
+    start=rows[0]["at"]
+    latest=rows[-1]
+    out=[f"  当前作业最后一条原生日志在第 {round((latest['at']-start)/1000)} 秒，{_cut(latest['message'],110)}"]
+    rounds=[m for row in rows if (m:=re.search(r"\bnet round (\d+) open (.+)",row["message"]))]
+    if rounds:
+        m=rounds[-1]
+        out.append(f"  第 {m[1]} 轮仍开放的网络 {_cut(m[2],180)}")
+    clusters=list(dict.fromkeys(m[1] for row in rows if (m:=re.search(r"\bcluster (\S+) no solution",row["message"]))))
+    if clusters: out.append("  原生局部寻路无解的网络 "+_cut("、".join(clusters),150))
+    return out
+
+
 def _details(run: Path, step: dict) -> list[str]:
     """失败步骤的关键细节。"""
     f = _step_file(run, step["name"])
     out = [f"  错误：{_cut(step.get('error') or step.get('summary') or '', 200)}"]
     if not f:
         return out
-    o = (json.loads(f.read_text(encoding="utf-8")).get("output") or {})
+    record = json.loads(f.read_text(encoding="utf-8"))
+    o = record.get("output") or {}
     if step["name"] == "verify_netlist":
         for m in (o.get("mismatch") or [])[:5]:
             out.append(f"  网络 {m.get('net')}：{m.get('problem')} {_cut(m.get('detail'), 60)}")
@@ -61,6 +84,8 @@ def _details(run: Path, step: dict) -> list[str]:
             for m in (o.get(k) or [])[:3]:
                 out.append(f"  {k}：{_cut(m, 90)}")
     elif step["name"] in ("pcb_route", "pcb_reroute", "pcb_stitch"):
+        if isinstance(record.get("error"),str):
+            out.extend(_route_job_notes(record["error"]))
         drc = o.get("drc") or {}
         for v in (drc.get("violations") or [])[:5] if isinstance(drc, dict) else []:
             out.append(f"  DRC {v.get('type')} {v.get('o1')}/{v.get('o2')} @({v.get('x')}, {v.get('y')})")
@@ -119,8 +144,11 @@ def digest(run: Path) -> str:
         if name in key and key[name].get("ok"):
             lines.append(f"  {name}: {_cut(key[name].get('summary', ''))}")
     if r.get("pcbDrc") is not None:
-        cats = (r.get("pcbDrc") or {}).get("byCategory")
-        lines.append(f"  PCB DRC：{'0 个错误' if not cats else cats}")
+        cats = r["pcbDrc"].get("byCategory")
+        if isinstance(cats,dict):
+            lines.append(f"  PCB DRC：{cats if cats else '0 个错误'}")
+        else:
+            lines.append("  PCB DRC：缺少原生分类结果，尚未确认")
     for s in failed[:1]:
         lines.append(f"失败步骤 {s['name']}：")
         lines += _details(run, s)
