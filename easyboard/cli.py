@@ -693,6 +693,21 @@ def cmd_trace_span(a) -> int:
     return 0
 
 
+def cmd_trace_usb_c(a) -> int:
+    from importlib.util import find_spec
+    if find_spec("shapely") is None:
+        print("测量需要 EasyBoard 的 cam 可选依赖。", file=sys.stderr)
+        return 2
+    from .skills.easyboard.scripts.trace_span import receptacle_paths, run_readback
+    try:
+        result = receptacle_paths(run_readback(a.run), a.connector, a.dp_end, a.dm_end)
+    except (ValueError, FileNotFoundError, KeyError) as exc:
+        print(f"无法测量两种插向：{exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({**result, "run": str(a.run)}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_plan(a) -> int:
     """离线：规格 + 封装焊盘 → 排布与完整布线计划（不连接编辑器）。用于复现、比对不同模型写的规格、回归测试。"""
     import json
@@ -1051,6 +1066,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("start",help="起点位号.焊盘编号")
     p.add_argument("end",help="终点位号.焊盘编号")
     p.set_defaults(fn=cmd_trace_span)
+
+    p = sub.add_parser("trace-usb-c", help="量 Type-C 母座两个插向至下一个器件的 D+/D− 铜线及镜像脚间短接线")
+    p.add_argument("run", type=Path)
+    p.add_argument("connector", help="使用标准 A6/B6、A7/B7 触点编号的母座位号")
+    p.add_argument("dp_end", help="D+ 所接的下一个器件焊盘")
+    p.add_argument("dm_end", help="D− 所接的下一个器件焊盘")
+    p.set_defaults(fn=cmd_trace_usb_c)
 
     p = sub.add_parser("plan", help="离线算出排布与布线计划（不连接编辑器），同样输入得到同样结果")
     p.add_argument("spec")

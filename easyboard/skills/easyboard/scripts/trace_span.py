@@ -140,6 +140,35 @@ def measure(data, net, first, last):
             "widthsMil":sorted({t["width"] for t in tracks}),
             "scope":"实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"}
 
+def receptacle_paths(data, ref, dp_end, dm_end):
+    """比较 USB 2.0 Type-C 母座两个插向。从板侧标准触点追到下一对器件焊盘。"""
+    nt = {}
+    for p in data["pads"][ref]["pads"]:
+        if p["num"] in {"A6", "B6", "A7", "B7"}:
+            if p["num"] in nt:
+                raise ValueError(f"{ref}.{p['num']} 有多个实体焊盘；请按实际封装分别追踪")
+            nt[p["num"]] = p["net"]
+    for a, b in (("A6", "B6"), ("A7", "B7")):
+        if a not in nt or b not in nt or not nt[a] or nt[a] != nt[b]:
+            raise ValueError(f"{ref}.{a}/{b} 应为同一已连接网络；请核对连接器端子图与网表")
+    if nt["A6"] == nt["A7"]:
+        raise ValueError(f"{ref} 的 D+ 与 D− 短接")
+    spans = {}
+    for side, n, end in (("DP", "6", dp_end), ("DM", "7", dm_end)):
+        a, b, net = f"{ref}.A{n}", f"{ref}.B{n}", nt[f"A{n}"]
+        if end.rsplit(".", 1)[0] == ref:
+            raise ValueError("终点需为连接器之外的同网器件焊盘")
+        spans[side] = {key: measure(data, net, p, q) for key, p, q in (
+            ("bridge", a, b), ("A", a, end), ("B", b, end))}
+    faces = {}
+    for face in ("A", "B"):
+        p, n = (spans[side][face] for side in ("DP", "DM"))
+        faces[face] = {"planarSkewMm": round(abs(p["landEdgeToEdgeMm"] - n["landEdgeToEdgeMm"]), 4),
+                       "viaCounts": [p["throughViasOnPath"], n["throughViasOnPath"]]}
+    return {"connector": ref, "spans": spans, "orientations": faces,
+            "scope": "PCB 直线中心线，扣除焊盘内部，不计孔桶。每个插向分别量到指定的第一对焊盘。"
+                     "跨器件后续走线、有效线距、参考地、两面阻抗及实物通信仍需单独验证。"}
+
 def pad_exits(data, net, pins):
     """从所选焊盘边缘向外量真实铜线，保留每个出口的层、宽度、坐标和首段长度。"""
     out=[]
