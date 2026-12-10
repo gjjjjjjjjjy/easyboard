@@ -199,6 +199,8 @@ EasyBoard 提供的四种风格与嘉立创EDA专业版拐角模式的对应关�
 
 嘉立创四层通孔板可用 [return_path.py](../scripts/return_path.py) 读取去重下单 ZIP。分析环境安装 gerbonara 1.6.3、Shapely 2.x；运行 `python return_path.py 板.zip --local G1 x y --vss GTL x y --main G2 x y --cut GTL xmin ymin xmax ymax`，把坐标换成本版 Gerber 的毫米坐标。三个探测点分别取局部地、目标焊盘和已确认的公共地实铜。切口使用焊盘内的实际汇合位置与边界；旋转焊盘需确认矩形切口不会误删旁路。检查输出中的两个布尔值并保留输入坐标。该脚本限 GTL/G1/G2/GBL、电镀通孔/槽和可选非电镀通孔，不验证振荡裕量；不同叠层或钻孔格式须用相应 CAM 工具分析。
 
+在与制造文件同版的 PCB 上，用 `pcb_pads.js` 的 `signalIntegrity=true` 回读实际走线和孔。按封装外形、负载电容及 OSC 铜线圈出保护多边形，对每个受限信号层运行 [zone_routes.py](../scripts/zone_routes.py)。例如 `python zone_routes.py readback.json --layer 2 --point 10 10 --point 14 10 --point 14 13 --point 10 13 --allow GND`。示例坐标须换成当前板的毫米坐标，允许网络按本层设计逐个列出。脚本用铜线半宽、过孔外径找出碰到区域的线段及通孔，输出网络与坐标。回读缺少弧线的几何时，单列待 CAM 复查的网络。焊盘、覆铜、保护地连续性及晶振起振要分别验证。
+
 ### 3.5 自动布线前后检查清单
 
 **布线前**
