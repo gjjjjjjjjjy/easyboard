@@ -87,6 +87,16 @@ class PlanTest(unittest.TestCase):
             self.assertEqual(len(tracks),1)
             self.assertEqual(tracks[0]["width"],expected)
 
+    def test_equidistant_ground_shell_lands_with_same_pin_number(self):
+        from easyboard.design.direct_route import plan_ground_links
+        left = {**pad("5", 100, 150, "GND"), "tht": True}
+        right = {**pad("5", 200, 150, "GND"), "tht": True}
+        for lands in ([left, right], [right, left]):
+            pads = {"J1":{"pads":lands}, "R1":{"pads":[pad("2", 150, 150, "GND")]}}
+            routes, linked = plan_ground_links(pads, (350, 300), "GND")
+            self.assertEqual(linked, {"R1.2"})
+            self.assertEqual(routes[0]["points"][-1], [100, 150])
+
     def test_straight_when_clear(self):
         pads = {"R1": {"pads": [pad("1", 100, 100, "A"), pad("2", 140, 100, "GND")]},
                 "U1": {"pads": [pad("1", 200, 100, "A"), pad("2", 200, 160, "B")]},

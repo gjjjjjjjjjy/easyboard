@@ -591,7 +591,10 @@ def plan_ground_links(pads: dict, board_mil: tuple[float, float], ground: str, s
             if p["net"] != ground or p.get("tht"):
                 continue
             pid = f"{ref}.{p['num']}"
-            cands = sorted((math.dist((p["x"], p["y"]), (q["x"], q["y"])), r2, q["num"], q) for r2, q in tht)
+            # 同一个连接器可有多个编号相同的外壳焊盘。等距时按物理坐标和尺寸选取。
+            cands = sorted(((math.dist((p["x"], p["y"]), (q["x"], q["y"])), r2, q["num"], q)
+                            for r2, q in tht), key=lambda c: (c[0], c[1], c[2], c[3]["x"], c[3]["y"],
+                                                               c[3]["w"], c[3]["h"], c[3]["rot"]))
             for d, r2, _, q in cands:
                 if d > GND_LINK_MAX or pid in linked:
                     break
