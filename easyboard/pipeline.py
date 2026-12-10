@@ -672,6 +672,8 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
           pcb_mode: str = "rules", route: bool = True, target_mode: str = "new-project",
           route_style: str = "chamfer45", signal_width: float | None = None) -> dict:
     log = RunLog(run_root, spec.name)
+    if spec.input_json:
+        log.save("spec.json", spec.input_json)
     report: dict = {"project": spec.name, "runDir": str(log.dir), "ok": False, "pcbMode": pcb_mode, "specSha256": spec.fingerprint}
     keep_open = show if keep_open is None else keep_open
     try:
@@ -950,6 +952,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
     """原位修改已有工程中的板子（规格 project.board）：
     原理图保留器件对象、只更新位置并重画导线 / 符号 / 分区；PCB 只重建覆铜（走线、过孔、器件位置不动）。"""
     log = RunLog(run_root, spec.name + "-modify")
+    if spec.input_json:
+        log.save("spec.json", spec.input_json)
     report: dict = {"project": spec.name, "board": spec.board_name, "runDir": str(log.dir), "ok": False, "targetMode": "modify",
                     "specSha256": spec.fingerprint}
     root = default_project_root()

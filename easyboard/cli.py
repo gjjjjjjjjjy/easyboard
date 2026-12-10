@@ -600,9 +600,7 @@ def cmd_build(a) -> int:
     from .pipeline import RunLog
     RunLog.VERBOSE = bool(getattr(a, "verbose", False))
     from .pipeline import build
-    spec = DesignSpec.load(a.spec, project_name=a.project)
-    if getattr(a, "power_pour", None):
-        spec.power = {**spec.power, "pour": a.power_pour}
+    spec = DesignSpec.load(a.spec, project_name=a.project, power_pour=getattr(a, "power_pour", None))
     root = default_project_root()
     exists = bool(root and (root / spec.name / f"{spec.name}.eprj3").exists())
     ch = resolve_choices(a, spec, exists)

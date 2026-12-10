@@ -170,6 +170,22 @@ class IndependentTrialInputsTest(unittest.TestCase):
             self.assertEqual(trial.description,data["project"]["description"])
             self.assertEqual(json.loads(path.read_text()),data)
 
+    def test_effective_build_input_survives_edit_and_contains_cli_overrides(self):
+        from easyboard.design.spec import DesignSpec, spec_fingerprint
+        from tempfile import TemporaryDirectory
+        import json
+        data=json.loads((Path(__file__).resolve().parents[1]/"examples/stm32-min/spec.json").read_text())
+        with TemporaryDirectory() as td:
+            f=Path(td)/"trial.json"
+            f.write_text(json.dumps(data))
+            spec=DesignSpec.load(f,project_name="trial-b",power_pour="off")
+            f.write_text("{}")
+        recorded=json.loads(spec.input_json)
+        self.assertEqual(recorded["project"]["name"],"trial-b")
+        self.assertEqual(recorded["pcb"]["power"]["pour"],"off")
+        self.assertEqual(spec_fingerprint(recorded),spec.fingerprint)
+        self.assertNotEqual(spec_fingerprint(data),spec.fingerprint)
+
     def test_placement_only_does_not_run_the_router(self):
         from easyboard.cli import main
         from tempfile import TemporaryDirectory

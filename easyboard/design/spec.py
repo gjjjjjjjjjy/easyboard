@@ -76,6 +76,8 @@ class DesignSpec:
     no_connect: set[str] = field(default_factory=set)  # noConnect：有意不接的引脚「位号.引脚号」
     fingerprint: str = ""  # 规格内容的指纹（sha256 前 16 位）：运行记录与发版核对据此判断下单文件出自哪一版规格
 
+    input_json: str = field(default="", repr=False, compare=False)
+
     @property
     def differential_nets(self) -> set[str]:
         return {n for pair in self.differential_pairs for n in (pair.positive, pair.negative)}
@@ -219,7 +221,7 @@ class DesignSpec:
                    board_auto, board_margin, str(proj.get("board", "")), routing, net_props,
                    dict((d.get("pcb") or {}).get("power") or {}), copper_layers=copper_layers,
                    stackup_name=stackup_name, differential_pairs=pairs, no_connect=no_connect,
-                   fingerprint=spec_fingerprint(d))
+                   fingerprint=spec_fingerprint(d), input_json=json.dumps(d, ensure_ascii=False, indent=2)+"\n")
         if "groundInputStraps" in routing:
             from .ground import validate_input_straps
             errors = validate_input_straps(spec)
@@ -229,10 +231,12 @@ class DesignSpec:
         return spec
 
     @classmethod
-    def load(cls, path: str | Path, *, project_name: str | None = None) -> "DesignSpec":
+    def load(cls, path: str | Path, *, project_name: str | None = None, power_pour: str | None = None) -> "DesignSpec":
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         if project_name is not None:
             data["project"]["name"] = project_name
+        if power_pour is not None:
+            data.setdefault("pcb", {}).setdefault("power", {})["pour"] = power_pour
         return cls.from_dict(data)
 
     def pins_by_ref(self) -> dict[str, dict[str, str]]:
