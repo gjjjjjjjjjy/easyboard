@@ -1,7 +1,7 @@
 {
-  "board": "usb-control-compact-r6",
-  "build": "20261210-111219-demo4-usb-control-r2-modify",
-  "release": "20261210-111447-usb-control-compact-r6-release",
+  "board": "usb-control-compact-r6b",
+  "build": "20261210-114818-demo4-usb-control-r2-modify",
+  "release": "20261210-115155-usb-control-compact-r6b-release",
   "drc": {
     "byCategory": {}
   },
@@ -99,5 +99,79 @@
     "width": 54.991,
     "height": 73.9902,
     "closed": true
-  }
+  },
+  "SWDIO": {
+    "source": "最终保存的 PCB 原生铜线",
+    "lines": 13,
+    "vias": 2,
+    "sameLayerTurnDegreesAtMil": [
+      [
+        [
+          1,
+          982.7,
+          389.7
+        ],
+        45.0
+      ],
+      [
+        [
+          1,
+          1002.7,
+          409.7
+        ],
+        45.0
+      ],
+      [
+        [
+          1,
+          1344.2,
+          409.7
+        ],
+        45.0
+      ],
+      [
+        [
+          1,
+          1358.3,
+          1395.6
+        ],
+        45.0
+      ],
+      [
+        [
+          1,
+          1328.8,
+          1395.6
+        ],
+        45.0
+      ],
+      [
+        [
+          1,
+          1322.9,
+          1389.7
+        ],
+        45.0
+      ],
+      [
+        [
+          1,
+          1259.9,
+          1389.7
+        ],
+        45.0
+      ],
+      [
+        [
+          1,
+          1236.2,
+          1413.4
+        ],
+        45.0
+      ]
+    ],
+    "excludedFromBendCount": "仅忽略铜线两端含半线宽均在同网络过孔铜盘内的碎段"
+  },
+  "postEditDrc": 0,
+  "GerberChamferConfirmed": true
 }

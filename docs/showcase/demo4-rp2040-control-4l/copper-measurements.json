@@ -90,7 +90,7 @@
   "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
  },
  "U4.6→R1.1": {
-  "net": "$4N140",
+  "net": "$4N230",
   "from": "U4.6",
   "to": "R1.1",
   "landEdgeToEdgeMm": 9.461,
@@ -110,7 +110,7 @@
   "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
  },
  "U4.4→R2.1": {
-  "net": "$4N142",
+  "net": "$4N232",
   "from": "U4.4",
   "to": "R2.1",
   "landEdgeToEdgeMm": 9.4196,
@@ -138,7 +138,7 @@
    "1": 12.5342
   },
   "throughViasOnPath": 0,
-  "otherCenterlinesMm": -0.0,
+  "otherCenterlinesMm": 0.0,
   "padsOnNetwork": [
    "R1.2",
    "U1.47"
@@ -159,7 +159,7 @@
    "1": 14.8919
   },
   "throughViasOnPath": 0,
-  "otherCenterlinesMm": -0.0,
+  "otherCenterlinesMm": 0.0,
   "padsOnNetwork": [
    "R2.2",
    "U1.46"
@@ -171,49 +171,12 @@
   ],
   "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
  },
- "U1.20→Y1.1": {
-  "net": "XIN",
-  "from": "U1.20",
-  "to": "Y1.1",
-  "landEdgeToEdgeMm": 7.7437,
-  "byEditorLayerMm": {
-   "1": 7.7437
-  },
-  "throughViasOnPath": 0,
-  "otherCenterlinesMm": 2.4024,
-  "padsOnNetwork": [
-   "C19.1",
-   "U1.20",
-   "Y1.1"
-  ],
-  "unreachedPads": [],
-  "widthsMil": [
-   5,
-   8
-  ],
-  "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
- },
- "U1.20→C19.1": {
-  "net": "XIN",
-  "from": "U1.20",
-  "to": "C19.1",
-  "landEdgeToEdgeMm": 10.1462,
-  "byEditorLayerMm": {
-   "1": 10.1462
-  },
-  "throughViasOnPath": 0,
-  "otherCenterlinesMm": 0.0,
-  "padsOnNetwork": [
-   "C19.1",
-   "U1.20",
-   "Y1.1"
-  ],
-  "unreachedPads": [],
-  "widthsMil": [
-   5,
-   8
-  ],
-  "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+ "XIN": {
+  "allOnL1": true,
+  "signalVias": 0,
+  "sumOfAllTraceSegmentsMm": 12.296,
+  "nativeFilledShapes": 2,
+  "branchLengthMeasured": false
  },
  "U1.21→R12.1": {
   "net": "XOUT_R",
@@ -277,5 +240,77 @@
    8
   ],
   "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+ },
+ "SWDIO": {
+  "source": "最终保存的 PCB 原生铜线",
+  "lines": 13,
+  "vias": 2,
+  "sameLayerTurnDegreesAtMil": [
+   [
+    [
+     1,
+     982.7,
+     389.7
+    ],
+    45.0
+   ],
+   [
+    [
+     1,
+     1002.7,
+     409.7
+    ],
+    45.0
+   ],
+   [
+    [
+     1,
+     1344.2,
+     409.7
+    ],
+    45.0
+   ],
+   [
+    [
+     1,
+     1358.3,
+     1395.6
+    ],
+    45.0
+   ],
+   [
+    [
+     1,
+     1328.8,
+     1395.6
+    ],
+    45.0
+   ],
+   [
+    [
+     1,
+     1322.9,
+     1389.7
+    ],
+    45.0
+   ],
+   [
+    [
+     1,
+     1259.9,
+     1389.7
+    ],
+    45.0
+   ],
+   [
+    [
+     1,
+     1236.2,
+     1413.4
+    ],
+    45.0
+   ]
+  ],
+  "excludedFromBendCount": "仅忽略铜线两端含半线宽均在同网络过孔铜盘内的碎段"
  }
 }
