@@ -198,7 +198,10 @@ def receptacle_paths(data, ref, dp_end, dm_end, *, geometry=False):
         faces[face] = {"planarSkewMm": round(abs(p["landEdgeToEdgeMm"] - n["landEdgeToEdgeMm"]), 4),
                        "viaCounts": [p["throughViasOnPath"], n["throughViasOnPath"]]}
     return {"connector": ref, "spans": spans, "orientations": faces, "measurementErrors": errors,
-            "scope": "PCB 直线中心线，扣除焊盘内部，不计孔桶。每个插向分别量到指定的第一对焊盘。"
+             "howToReadBranches": "bridge 只量同极短接。此时到下游保护器或串阻的 padBranchMm 往往是正常主线。"
+                                 "核对保护支线时把终点选在保护器之后的最后一对同网焊盘，分别看 A 和 B 的 padBranchMm。"
+                                 "必经保护焊盘位于这两条实际路径上时，对应支线长度为 0。",
+            "scope": "PCB 直线中心线，扣除焊盘内部，不计孔桶。每个插向分别量到指定的终点焊盘。"
                      "跨器件后续走线、有效线距、参考地、两面阻抗及实物通信仍需单独验证。"}
 
 def pad_exits(data, net, pins):
