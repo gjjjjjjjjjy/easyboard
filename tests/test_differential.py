@@ -29,6 +29,15 @@ def rect(x0, y0, x1, y1):
 
 
 class DifferentialTest(unittest.TestCase):
+    def test_interleaved_inside_exit_explains_actual_order(self):
+        from easyboard.design.differential import _mirror_exit_hint
+        b={"endpoints":[["J1.B6","J1.A6"],["J1.B7","J1.A7"]],
+           "pads":[[{"x":60,"y":10},{"x":20,"y":10}],[{"x":0,"y":10},{"x":40,"y":10}]]}
+        self.assertIn("J1.B7、J1.A6、J1.A7、J1.B6",_mirror_exit_hint(b))
+        for col in b.values():
+            for side in col: side.reverse()
+        self.assertEqual(_mirror_exit_hint(b),"")
+
     def geometry(self, count):
         raw, pads = fixture(count)
         spec = DesignSpec.from_dict(raw)

@@ -56,6 +56,17 @@ class ViaInPadTest(unittest.TestCase):
         self.assertIn("异网铜重叠需改线", msg)
         self.assertIn("过孔外环", msg)
 
+    def test_usb_connector_large_ground_land_is_an_ordinary_assembly_pad(self):
+        from easyboard.design.stitching import plan_stitching
+        smd = [pad(str(n),x,140,"SIG",10.2,45.3) for n,x in enumerate([130,150,170,190])]
+        smd.append(pad("16",100,100,"GND",59.1,59.1))
+        connector={"J1":{"pads":smd}}
+        plan = plan_stitching(connector,(400,400),"GND",[],[],[])
+        self.assertEqual(plan["thermal"],[])
+        observed = via_in_pad(connector,[via(100,100,"GND")])
+        self.assertEqual([p["pad"] for p in observed["overlaps"]],["J1.16"])
+        self.assertEqual(observed["thermal"],[])
+
     def test_clean_board(self):
         pads = {"R1": {"pads": [pad("1", 100, 100, "SIG")]}}
         r = via_in_pad(pads, [via(200, 200, "GND")])

@@ -99,9 +99,12 @@ def _hulls(pads: dict) -> list[tuple]:
     return out
 
 
-def thermal_pad(c: dict) -> tuple[dict, float] | None:
+def thermal_pad(ref: str, c: dict) -> tuple[dict, float] | None:
     """器件 c 的散热焊盘：最大的贴片焊盘，面积 ≥ 2 mm² 且是中位数的 3 倍以上（≥ 3 个焊盘的器件）。返回 (焊盘, 面积 mm²)；没有返回 None。
     plan_stitching（V3）与 design/via_check.py（盘中孔核对）共用这一判定。"""
+    from .pcb_place import edge_kind
+    if edge_kind(ref,c) in {"connector","operator","antenna"}:
+        return None  # Large mechanical lands on these parts serve mating and assembly.
     smd = [p for p in c["pads"] if not p.get("tht")]
     if len(c["pads"]) < 3 or not smd:
         return None
@@ -126,7 +129,7 @@ def plan_stitching(pads: dict, board_mil: tuple[float, float], ground: str | Non
     # V3 散热过孔：只给真正的散热焊盘（器件最大的焊盘、面积是中位数的 3 倍以上、≥ 2 mm²）。
     # 在地网络上：焊盘内过孔阵列到底层地；在电源网络上（如稳压器散热片）：底层是地不能打孔，只说明靠顶层该网络铜皮散热
     for ref, c in sorted(pads.items()):
-        hit = thermal_pad(c)
+        hit = thermal_pad(ref, c)
         if not hit:
             continue
         p, area = hit

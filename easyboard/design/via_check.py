@@ -28,7 +28,7 @@ def via_in_pad(pads: dict, vias: list[dict]) -> dict:
     返回 {"vias", "smdPads", "overlaps": [...], "thermal": [...]}：overlaps 为需要处理的，thermal 为有意打在散热焊盘里的。"""
     smd = []   # (外接框, "U1.5", 焊盘网络, 该器件的散热焊盘编号)
     for ref, c in pads.items():
-        hot = thermal_pad(c)
+        hot = thermal_pad(ref, c)
         hot_num = hot[0]["num"] if hot else None
         for p in c["pads"]:
             if p.get("tht") or not p.get("w") or not p.get("h"):

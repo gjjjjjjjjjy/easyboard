@@ -383,6 +383,22 @@ def _mirror_links(pair, board, pads, occupied, via_obs, slots):
                 yield links
 
 
+def _mirror_exit_hint(bridge):
+    """Explain an interleaved single-row connector whose requested pair departs inside both bridges."""
+    contacts = [(bridge["endpoints"][i][j], _point(bridge["pads"][i][j]), i, j)
+                for i in range(2) for j in range(2)]
+    spread = [max(c[1][k] for c in contacts)-min(c[1][k] for c in contacts) for k in (0,1)]
+    axis = int(spread[1] > spread[0])
+    if spread[1-axis] > .2 or spread[axis] < 1:
+        return ""
+    ordered = sorted(contacts,key=lambda c:c[1][axis])
+    if [c[3] for c in ordered] != [0,1,1,0] or any(a[2]==b[2] for a,b in zip(ordered,ordered[1:])):
+        return ""
+    return ("；实物单排焊盘依次为 " + "、".join(c[0] for c in ordered)
+            + "，当前从中间两脚出线。可交换前两组路径站点，改由外侧两脚向板内引出，"
+              "并让保护器和串阻的正负排布匹配新的出线次序，再复核两种插向。")
+
+
 def _route_group(group, pads, board, existing, existing_vias, slots):
     if len(group["endpoints"][0])<3 or not _mirror_endpoints(group["endpoints"]):
         return _route_group_legs(group, pads, board, existing, existing_vias, slots)
@@ -403,7 +419,7 @@ def _route_group(group, pads, board, existing, existing_vias, slots):
             continue
         return links+tracks, vias
     if issues:
-        raise ValueError(f"{group['name']} 镜像短接之后的出线走廊受阻：{issues[0]}")
+        raise ValueError(f"{group['name']} 镜像短接之后的出线走廊受阻：{issues[0]}" + _mirror_exit_hint(bridge))
     raise ValueError(f"{group['name']} 在连接器两侧均找不到满足 3.5 mm 和铜间距的同极短接线：{bridge['endpoints']}")
 
 
