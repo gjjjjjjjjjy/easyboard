@@ -46,6 +46,29 @@ class ShapeTest(unittest.TestCase):
                 self.assertEqual(pts[0], (0, 0))
                 self.assertEqual(pts[-1], b)
 
+    def test_clearance_envelope_matches_exact_distances(self):
+        from easyboard.design.direct_route import Obstacles, _pt_seg
+        pads = {"J": {"pads": [pad("1", 150, 140, "P"), pad("2", 240, 200, "P")]}}
+        obs = Obstacles(pads, (400, 400), [], None,
+                        existing_vias=[{"x": 180, "y": 180, "d": 22, "net": "V"}],
+                        existing=[{"x0": 110, "y0": 235, "x1": 250, "y1": 170, "width": 12, "net": "T"}])
+        rng = random.Random(12)
+        cases = [((120, y), (180, y)) for y in (117.999, 118, 118.001, 140)]
+        cases += [((180, 180), (180, 180)), ((230, 240), (130, 110))]
+        cases += [(tuple(rng.uniform(60, 320) for _ in range(2)),
+                   tuple(rng.uniform(60, 320) for _ in range(2))) for _ in range(300)]
+        for a, b in cases:
+            margin = 4 + CLEAR
+            expected = None
+            if any(seg_rect(a, b, box) < margin for box, _ in obs.pads):
+                expected = "靠近 P 焊盘"
+            elif any(_pt_seg(c, a, b) < margin + r for c, r, _ in obs.vias):
+                expected = "靠近 V 过孔"
+            elif any(seg_seg(a, b, c, d) < margin + r for c, d, r, _ in obs.tracks):
+                expected = "靠近 T 走线"
+            self.assertEqual(obs.clear("USB", [a, b], 8), expected, (a, b))
+            self.assertEqual(obs.clear("USB", [b, a], 8), expected, (b, a))
+
     def test_geometry(self):
         self.assertEqual(seg_seg((0, 0), (10, 10), (0, 10), (10, 0)), 0)
         self.assertAlmostEqual(seg_seg((0, 0), (10, 0), (0, 5), (10, 5)), 5)

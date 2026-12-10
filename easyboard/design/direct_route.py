@@ -201,16 +201,34 @@ class Obstacles:
                 return "离板边过近"
         for i in range(len(pts) - 1):
             a, b = pts[i], pts[i + 1]
+            # 先排除离线段包围盒足够远的物体，再按原顺序精确计算间距。
+            margin = CLEAR + hw
+            x0, x1 = sorted((a[0], b[0]))
+            y0, y1 = sorted((a[1], b[1]))
+            x0 -= margin
+            x1 += margin
+            y0 -= margin
+            y1 += margin
             for box, n in self.pads:
-                if n != net and seg_rect(a, b, box) < CLEAR + hw:
+                if box[0] > x1:  # 焊盘已按左边界排序
+                    break
+                if box[2] < x0 or box[1] > y1 or box[3] < y0:
+                    continue
+                if n != net and seg_rect(a, b, box) < margin:
                     detail = self.pad_refs.get((box,n))
                     if not identify_pad or detail is None:
                         return f"靠近 {n or '无网络'} 焊盘"
                     return f"靠近 {n or '无网络'} 焊盘 {detail}，中心 ({(box[0]+box[2])/(2*MM):.2f}, {(box[1]+box[3])/(2*MM):.2f}) mm"
             for c, r, n in self.vias:
+                if c[0] + r < x0 or c[0] - r > x1 or c[1] + r < y0 or c[1] - r > y1:
+                    continue
                 if n != net and _pt_seg(c, a, b) < CLEAR + hw + r:
                     return f"靠近 {n} 过孔"
             for c, d, hw2, n in self.tracks:
+                if max(c[0], d[0]) + hw2 < x0 or min(c[0], d[0]) - hw2 > x1:
+                    continue
+                if max(c[1], d[1]) + hw2 < y0 or min(c[1], d[1]) - hw2 > y1:
+                    continue
                 if n != net and seg_seg(a, b, c, d) < CLEAR + hw + hw2:
                     return f"靠近 {n} 走线"
             for sh in self.slots:   # 槽孔 / 定位孔不属于任何网络，同网络也要避开
