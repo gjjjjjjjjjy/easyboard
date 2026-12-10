@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 
+from .clearance import TRACK_CLEAR
 from .slots import SLOT_CLEAR, slot_box
 
 
@@ -47,6 +48,14 @@ def _seg_dist(a, b, c, d) -> float:
     return min(_pt_seg(a, c, d), _pt_seg(b, c, d), _pt_seg(c, a, b), _pt_seg(d, a, b))
 
 
+def _spoke_box_distance(a, b, rect) -> float:
+    """A ground spoke is horizontal or vertical. Measure its full centreline to the pad or slot."""
+    x0, y0, x1, y1 = rect
+    dx = max(x0 - max(a[0], b[0]), min(a[0], b[0]) - x1, 0)
+    dy = max(y0 - max(a[1], b[1]), min(a[1], b[1]) - y1, 0)
+    return math.hypot(dx, dy)
+
+
 def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_keepout: float = 0.5 / 0.0254,
                      tracks: list[dict] | None = None, connectors: set[str] | None = None, slots: list[dict] | None = None,
                      only: set[str] | None = None, skip: set[str] | None = None, existing: list[dict] | None = None,
@@ -60,6 +69,7 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
     segs = [((t["points"][i][0], t["points"][i][1]), (t["points"][i + 1][0], t["points"][i + 1][1]), t["width"] / 2)
             for t in tracks or [] if t["net"] != net for i in range(len(t["points"]) - 1)]
     boxes = [(_pad_box(p), f"{r}.{p['num']}") for r, c in pads.items() for p in c["pads"]]
+    foreign_pads = [_pad_box(p) for c in pads.values() for p in c["pads"] if p["net"] != net]
     connectors = connectors or set()
     hulls = {r: (min(_pad_box(p)[0] for p in pads[r]["pads"]), min(_pad_box(p)[1] for p in pads[r]["pads"]),
                  max(_pad_box(p)[2] for p in pads[r]["pads"]), max(_pad_box(p)[3] for p in pads[r]["pads"]))
@@ -109,12 +119,22 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
                     hit += [f"slot@{sh.get('ref', '')}" for sh in slots or [] if _slot_dist((vx, vy), sh) < r_via + SLOT_CLEAR]
                     hit += ["track" for a, b, hw in segs
                             if _pt_seg((vx, vy), a, b) < r_via + CLEAR + hw or _seg_dist((p["x"], p["y"]), (vx, vy), a, b) < TRACK / 2 + CLEAR + hw]
-                    if not hit:
-                        vias.append({"ref": ref, "pin": p["num"], "x": round(vx, 2), "y": round(vy, 2),
-                                     "fromX": p["x"], "fromY": p["y"]})
-                        boxes.append((vb, f"via@{ref}.{p['num']}"))
-                        done = True
-                        break
+                    if hit:
+                        continue
+                    # 过孔位置有空间时，仍须核对连接焊盘与过孔的整条铜线。
+                    start, end = (p["x"], p["y"]), (round(vx, 2), round(vy, 2))
+                    half = round(TRACK, 2) / 2
+                    if any(_spoke_box_distance(start, end, b) < half + TRACK_CLEAR for b in foreign_pads):
+                        continue
+                    if any((_pt_seg(sh["c"], start, end) - sh["r"] if sh["kind"] == "circle"
+                            else _spoke_box_distance(start, end, slot_box(sh))) < half + SLOT_CLEAR
+                           for sh in slots or []):
+                        continue
+                    vias.append({"ref": ref, "pin": p["num"], "x": round(vx, 2), "y": round(vy, 2),
+                                 "fromX": p["x"], "fromY": p["y"]})
+                    boxes.append((vb, f"via@{ref}.{p['num']}"))
+                    done = True
+                    break
                 if done:
                     break
             if not done:

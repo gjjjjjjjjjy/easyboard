@@ -417,6 +417,29 @@ def extended_report(rows: list[dict], part_class: dict | None = None) -> dict:
     return {**out, "suggestions": suggestions}
 
 
+def _check_top_routes(spec, pcb, items):
+    nets = [net for net, props in spec.net_props.items() if props.get("topOnly")]
+    metrics = {}
+    if not nets:
+        return metrics
+    if pcb is None or any(key not in pcb for key in ("pads", "lines", "arcs", "vias")):
+        items.append(err("error", "R01", "顶层网络需要回读实际焊盘、铜线、弧线和过孔"))
+        return metrics
+    pin_nets = {f"{ref}.{p['num']}": p["net"] for ref, part in pcb["pads"].items() for p in part["pads"]}
+    for net in nets:
+        names = {pin_nets.get(pin) for pin in spec.nets[net]}
+        if len(names) != 1 or not all(names):
+            items.append(err("error", "R01", f"{net} 的规格焊盘未映射到同一个 PCB 网络"))
+            continue
+        actual = names.pop()
+        layers = sorted({obj["layer"] for key in ("lines", "arcs") for obj in pcb[key] if obj["net"] == actual})
+        vias = sum(v["net"] == actual for v in pcb["vias"])
+        metrics[net] = {"pcbNet": actual, "layers": layers, "vias": vias}
+        if layers != [1] or vias:
+            items.append(err("error", "R01", f"{net} 指定顶层，实际走线层 {layers}，过孔 {vias} 个"))
+    return metrics
+
+
 def check(files: dict[str, bytes], spec=None, pcb: dict | None = None, part_class: dict | None = None,
           failed: dict[str, str] | None = None) -> dict:
     """核对一组导出文件。files：gerber（zip）、bom、cpl、ipc 的原始字节（缺的不给）；failed：导出失败的文件及原因。
@@ -429,6 +452,9 @@ def check(files: dict[str, bytes], spec=None, pcb: dict | None = None, part_clas
     want_parts: dict[str, str | None] = {}
     if spec is not None:
         want_parts = {p.ref: p.lcsc for p in spec.parts}
+        top_routes = _check_top_routes(spec, pcb, items)
+        if top_routes:
+            stats["topRoutes"] = top_routes
     elif pcb:
         want_parts = {ref: None for ref in pcb.get("pads", {})}
     bom = parse_bom(decode_text(files["bom"])) if "bom" in files else []

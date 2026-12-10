@@ -37,6 +37,9 @@ const copper = (await eda.pcb_Layer.getAllLayers())
 const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({
   net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') }));
 const result = { pads, outline: box, vias, lines, copper };
+if (__CLI__.args.readArcLayers) {
+  result.arcs = (await eda.pcb_PrimitiveArc.getAll()).map(a => ({ net: st(a, 'Net'), layer: st(a, 'Layer') }));
+}
 if (__CLI__.args.signalIntegrity) {
   result.physicalStackup = await eda.pcb_Layer.getStackup();
   const owners = new Map((await eda.pcb_PrimitivePour.getAll()).map(p =>

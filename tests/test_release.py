@@ -48,6 +48,24 @@ def codes(res, level=None) -> list[str]:
 
 
 class BaselineTest(unittest.TestCase):
+    def test_top_layer_check_reads_editor_net_names_arcs_and_vias(self):
+        spec = replace(SPEC, net_props={"SWCLK": {"topOnly": True}})
+        pads = {}
+        for endpoint in spec.nets["SWCLK"]:
+            ref, pin = endpoint.split(".")
+            pads.setdefault(ref, {"pads": []})["pads"].append({"num": pin, "net": "$2N7"})
+        pcb = {"pads": pads, "lines": [{"net": "$2N7", "layer": 1}], "arcs": [], "vias": []}
+        items = []
+        metrics = release._check_top_routes(spec, pcb, items)
+        self.assertEqual(items, [])
+        self.assertEqual(metrics["SWCLK"]["pcbNet"], "$2N7")
+        pcb["arcs"].append({"net": "$2N7", "layer": 2})
+        pcb["vias"].append({"net": "$2N7"})
+        metrics = release._check_top_routes(spec, pcb, items)
+        self.assertEqual(metrics["SWCLK"]["layers"], [1, 2])
+        self.assertEqual(metrics["SWCLK"]["vias"], 1)
+        self.assertEqual(items[0]["level"], "error")
+
     def test_real_export_passes(self):
         res = release.check(load(), SPEC, PCB, {"C8734": "Extended Part", "C1525": "Basic Part"})
         self.assertTrue(res["ok"], res["items"])

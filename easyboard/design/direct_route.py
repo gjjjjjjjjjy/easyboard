@@ -410,6 +410,9 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
 
     # 先电源、后信号（用户要求）：电源网络的全部连接（直线、拐角、出线、绕行、桥接）布完，再布信号；每组内先直线、再夹角
     groups = ([e for e in edges if e["rank"] <= 1], [e for e in edges if e["rank"] > 1])
+    top_edges = [e for e in edges if props[e["net"]].get("topOnly")]
+    if top_edges:
+        groups = [top_edges] + [[e for e in group if not props[e["net"]].get("topOnly")] for group in groups]
     for group, phase in ((g, ph) for g in groups for ph in ("直线", "夹角")):
         # 同一优先级先接通连接器的分裂电源脚，后续分支直接以桥接铜线为接入目标。
         for e in sorted(group, key=lambda e: (e["rank"], not e["bridge"], round(e["length"], 3), e["net"], e["from"], e["to"])):
@@ -451,7 +454,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                     ok.append((_bends(pts), round(_length(pts), 1), k, name, pts))
             if not ok and phase == "夹角" and e["entry"]:   # R7：连接器一端先出线，再按形状连接
                 ok = _stub_candidates(e, w, obs)
-            if not ok and phase == "夹角" and (e["entry"] or e["trunk"]):   # R8：网格寻路（design/maze.py）
+            surface_signal = props[e["net"]].get("topOnly", False)
+            if not ok and phase == "夹角" and (e["entry"] or e["trunk"] or surface_signal):   # R8：网格寻路（design/maze.py）
                 from .maze import route as maze_route
                 neck = max(signal_floor, min(w, e["padMin"]))      # 出线先细后粗：引脚附近按焊盘短边收窄
                 neck = neck if w - neck >= NECK_MIN_DROP else None   # 收窄不到 2 mil 不分段
@@ -463,6 +467,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                     source_segments = [t["seg"][:2] for t in group_targets(e["net"], src_pin) if "seg" in t]
                     pieces = maze_route(obs, e["net"], src, dst_pt, box_dst, w, targets=group_targets(e["net"], dst_pin),
                                         neck=neck, neck_boxes=[box_src, box_dst], source_segments=source_segments)
+                    if pieces and surface_signal and sum(_length(path) for path, _ in pieces) > MAX_ANGLED:
+                        pieces = None
                     if pieces:
                         break
                 if pieces:

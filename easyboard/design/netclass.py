@@ -59,6 +59,8 @@ def net_props(spec: DesignSpec, signal_width: float | None = None) -> dict[str, 
         kind = net_kind(net, given)
         cur = float(g.get("currentMa", 0) or 0)
         p = {"kind": kind, "currentMa": cur, "domain": g.get("domain")}
+        if g.get("topOnly"):
+            p["topOnly"] = True
         if kind != "ground":
             floor = MIN_WIDTH["power"] if kind == "power" else sig
             ipc = ipc2221_width(cur) * 1.5 if cur else 0
@@ -81,17 +83,18 @@ def net_props(spec: DesignSpec, signal_width: float | None = None) -> dict[str, 
 
 def width_classes(props: dict[str, dict], skip: set[str]) -> list[dict]:
     """把线宽相同的网络合并成布线引擎的网络类，宽的先布。标了 outerOnly 的网络（内层铜承载不了它的电流）单独成类，只走外层。"""
-    by_w: dict[tuple[float, bool], list[str]] = {}
+    by_w: dict[tuple[float, str], list[str]] = {}
     for n, p in props.items():
         if n in skip or p["kind"] == "ground" and n in skip:
             continue
         if "widthMil" in p:
-            by_w.setdefault((p["widthMil"], bool(p.get("outerOnly"))), []).append(n)
+            scope = "top" if p.get("topOnly") else "outer" if p.get("outerOnly") else ""
+            by_w.setdefault((p["widthMil"], scope), []).append(n)
     classes = []
-    for i, ((w, outer), nets) in enumerate(sorted(by_w.items(), key=lambda kv: (-kv[0][0], not kv[0][1]))):
-        c = {"name": f"W{w:g}" + ("-outer" if outer else ""), "nets": sorted(nets), "width": w, "priority": 100 - i}
-        if outer:
-            c["outerOnly"] = True
+    for i, ((w, scope), nets) in enumerate(sorted(by_w.items(), key=lambda kv: (-kv[0][0], kv[0][1] == "", kv[0][1]))):
+        c = {"name": f"W{w:g}" + (f"-{scope}" if scope else ""), "nets": sorted(nets), "width": w, "priority": 100 - i}
+        if scope:
+            c[scope + "Only"] = True
         classes.append(c)
     return classes
 

@@ -492,7 +492,10 @@ def run_release(sess, log: RunLog, report: dict, spec: DesignSpec | None, ids: d
     if spec is not None and spec.differential_pairs and "signalIntegrity" not in report:
         run_differential_check(sess, log, report, spec, ids["pcbUuid"])
     with log.step("release", {"board": name}) as s:
-        pcb = sess.invoke("pcb_pads", {"pcbUuid": ids["pcbUuid"]}, 120000)
+        read_args = {"pcbUuid": ids["pcbUuid"]}
+        if spec and any(prop.get("topOnly") for prop in spec.net_props.values()):
+            read_args["readArcLayers"] = True
+        pcb = sess.invoke("pcb_pads", read_args, 120000)
         r = sess.invoke("pcb_export", {"pcbUuid": ids["pcbUuid"], "name": name}, 300000)
         files = {k: base64.b64decode(f["base64"]) for k, f in r["files"].items() if "base64" in f}
         failed = {k: str(f.get("error") or "接口返回空") for k, f in r["files"].items() if "base64" not in f}

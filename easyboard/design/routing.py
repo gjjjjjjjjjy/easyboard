@@ -51,6 +51,9 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict],
     stack = routing_stack(2) if stack is None else stack
     outer_only = sorted({n for c in classes if c.get("outerOnly") for n in c["nets"]} - set(skip_nets))
     if style in ("free45", "free90"):
+        top_only = sorted({n for c in classes if c.get("topOnly") for n in c["nets"]} - set(skip_nets))
+        if top_only:
+            raise ValueError(f"{'、'.join(top_only)} 需要顶层布线。请调整器件使顶层预布线完成，或使用支持分层的极速引擎")
         if outer_only and stack.get("innerSignal"):
             raise ValueError(f"{'、'.join(outer_only)} 的电流超过内层铜能承载的范围，须只走外层；常规引擎（{style}）不能按网络限定走线层，"
                              "六层、八层板请改用 chamfer45 或 orthogonal")
@@ -65,7 +68,7 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict],
         "cost": {"turn45": directional["turn45"]},
         "corner": {"chamfer": directional["chamfer"]},
         "rules": engine_rules(),
-        "classes": classes,
+        "classes": list(classes),
         "skipNets": skip_nets,
         "keepExisting": True,
     }
@@ -74,4 +77,8 @@ def engine_params(style: str, skip_nets: list[str], classes: list[dict],
         config["classes"] = [{**{k: v for k, v in net_class.items() if k != "outerOnly"},
                               "layers": outer if net_class.get("outerOnly") else signal} for net_class in classes]
         config["pairClasses"] = [{"name": "Signal layers", "pairs": ["*"], "layers": signal}]
+    for index, group in enumerate(classes):
+        if group.get("topOnly"):
+            config["classes"][index] = {k: v for k, v in group.items() if k not in ("topOnly", "outerOnly")}
+            config["classes"][index]["layers"] = [1]
     return {"kind": "ultra", "config": config}

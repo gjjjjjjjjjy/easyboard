@@ -191,6 +191,13 @@ class DesignSpec:
             raise SpecError(problems)
         net_props = {str(k): dict(v) for k, v in (d.get("netProps") or {}).items()}
         for net, props in net_props.items():
+            if "topOnly" in props:
+                if net not in nets or type(props["topOnly"]) is not bool:
+                    problems.append(f"netProps.{net}.topOnly 需要有效网络名和布尔值")
+                from .sch_layout import is_ground, is_power
+                kind = props.get("kind", "ground" if is_ground(net) else "power" if is_power(net) else "signal")
+                if props["topOnly"] and (kind != "signal" or any(net in (pair.positive, pair.negative) for pair in pairs)):
+                    problems.append(f"netProps.{net}.topOnly 用于独立信号网络")
             if "externalLoadMa" in props:
                 load = props["externalLoadMa"]
                 if type(load) not in (int, float) or not math.isfinite(load) or load < 0:

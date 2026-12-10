@@ -91,6 +91,22 @@ class InnerLayerWidthTest(unittest.TestCase):
         config = plan_offline(DesignSpec.from_dict(data), fps, direction)["routing"]["engine"]["config"]
         self.assertTrue(all(c["layers"] == [1, 2] and "outerOnly" not in c for c in config["classes"]))
 
+    def test_top_only_signals_keep_their_layer_with_same_width_peers(self):
+        from easyboard.design.netclass import width_classes
+        from easyboard.design.routing import engine_params
+
+        props = {"A": {"kind": "signal", "widthMil": 8, "topOnly": True},
+                 "B": {"kind": "signal", "widthMil": 8}}
+        classes = width_classes(props, set())
+        for layers in (2, 4, 6):
+            stack = routing_stack(layers)
+            config = engine_params("chamfer45", [], classes, stack)["config"]
+            by_net = {n: c.get("layers", stack["signal"]) for c in config["classes"] for n in c["nets"]}
+            self.assertEqual(by_net, {"A": [1], "B": stack["signal"]})
+        with self.assertRaisesRegex(ValueError, "顶层"):
+            engine_params("free45", [], classes)
+        self.assertEqual(engine_params("free45", ["A"], classes)["ignoreNets"], ["A"])
+
     def test_regular_engine_cannot_restrict_layers(self):
         data, fps, direction = example("stm32-ldo", 6)
         with self.assertRaisesRegex(ValueError, "chamfer45 或 orthogonal"):
