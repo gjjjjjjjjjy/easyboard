@@ -79,32 +79,69 @@ def polygons(g):
             yield from polygons(member)
 
 
-def components(images, barrels, probes):
+def _copper_contacts(images, barrels, probes):
     shapes, owners = [], []
     for layer, surface in images.items():
         for poly in polygons(surface):
             shapes.append(poly)
             owners.append(layer)
     tree = STRtree(shapes)
-    parent = list(range(len(shapes)))
+    groups = []
+    for wall in barrels:
+        contacts = sorted(int(i) for i in tree.query(wall, predicate="intersects")
+                          if shapes[i].intersection(wall).length > 0)
+        if len(contacts) > 1:
+            groups.append((wall, contacts))
+    targets = []
+    for layer, x, y in probes:
+        matches = [int(i) for i in tree.query(Point(float(x),float(y)),predicate="within") if owners[i] == layer]
+        if len(matches) != 1:
+            raise ValueError(f"探测点必须落在一块实铜内部，请避开孔心与铜边：{(layer,x,y)}")
+        targets.append(matches[0])
+    return owners, groups, targets
 
+
+def components(images, barrels, probes):
+    owners, groups, targets = _copper_contacts(images, barrels, probes)
+    parent = list(range(len(owners)))
     def root(i):
         while parent[i] != i:
             parent[i] = parent[parent[i]]
             i = parent[i]
         return i
-
-    for wall in barrels:
-        contacts = [i for i in tree.query(wall, predicate="intersects") if shapes[i].intersection(wall).length > 0]
+    for _, contacts in groups:
         for i in contacts[1:]:
             parent[root(i)] = root(contacts[0])
-    result = []
-    for layer, x, y in probes:
-        matches = [i for i in tree.query(Point(float(x), float(y)), predicate="within") if owners[i] == layer]
-        if len(matches) != 1:
-            raise ValueError(f"探测点必须落在一块实铜内部，请避开孔心与铜边：{(layer, x, y)}")
-        result.append(int(root(matches[0])))
-    return result
+    return [root(i) for i in targets]
+
+
+def copper_witness(images, barrels, start, end):
+    """One real conductive connection using the fewest plated-hole crossings. No impedance model."""
+    from collections import deque
+    owners, groups, (a,b) = _copper_contacts(images,barrels,[start,end])
+    adjacent = [[] for _ in owners]
+    for hole, contacts in groups:
+        for x,y in itertools.combinations(contacts,2):
+            adjacent[x].append((y,hole))
+            adjacent[y].append((x,hole))
+    queue = deque([a])
+    previous = {a:None}
+    while queue and b not in previous:
+        x = queue.popleft()
+        for y,hole in adjacent[x]:
+            if y not in previous:
+                previous[y] = (x,hole)
+                queue.append(y)
+    if b not in previous:
+        return {"connected":False,"crossings":[]}
+    route = []
+    y = b
+    while y != a:
+        x,hole = previous[y]
+        route.append({"fromLayer":owners[x],"toLayer":owners[y],
+                      "holeCenterMm":[round(hole.centroid.x,5),round(hole.centroid.y,5)]})
+        y = x
+    return {"connected":True,"sameCopperPiece":a==b,"crossings":list(reversed(route))}
 
 
 def island_spacing(images, barrels, local, main, layer, bounds):
@@ -134,6 +171,7 @@ def main():
     p.add_argument("--cut", required=True, nargs=5, metavar=("LAYER", "XMIN", "YMIN", "XMAX", "YMAX"))
     p.add_argument("--spacing-window", action="append", nargs=5, default=[], metavar=("LAYER","XMIN","YMIN","XMAX","YMAX"),
                    help="可重复。按层量目标汇合点之外的局地与主地铜面间隙（mm）。")
+    p.add_argument("--explain-bypass",action="store_true",help="若虚切后仍相连，列出一条真实旁路经过的电镀孔与层；同片铜的路径没有跨孔。")
     a = p.parse_args()
     with ZipFile(a.zip) as archive:
         image, barrels = read_artwork(archive)
@@ -151,7 +189,8 @@ def main():
     isolated = after[0] != after[1]
     windows = [island_spacing(image,barrels,a.local,a.main,name,list(map(float,coords)))
                for name,*coords in a.spacing_window] if isolated else []
-    print(json.dumps({"spacing":windows,"local": a.local, "vss": a.vss, "main": a.main, "cut": a.cut,
+    extra = {"bypass":copper_witness(image,barrels,a.local,a.main)} if a.explain_bypass and not isolated else {}
+    print(json.dumps({**extra,"spacing":windows,"local": a.local, "vss": a.vss, "main": a.main, "cut": a.cut,
                       "connectedBeforeCut": connected, "isolatedAfterCut": isolated}))
     return 0 if connected and isolated else 1
 

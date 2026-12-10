@@ -25,6 +25,11 @@ class ReturnPath(unittest.TestCase):
         images["G1"] = box(0, 0, 7, 1)
         via2 = Point(6, .5).buffer(.1).boundary
         self.assertEqual(len(set(module.components(images, [via, via2], witnesses))), 1)
+        path = module.copper_witness(images,[via,via2],*witnesses)
+        self.assertEqual(path["crossings"],[{"fromLayer":"G1","toLayer":"GTL","holeCenterMm":[6,.5]}])
+        self.assertFalse(path["sameCopperPiece"])
+        self.assertFalse(module.copper_witness(images,[via],*witnesses)["connected"])
+        self.assertTrue(module.copper_witness(images,[via,via2],witnesses[0],witnesses[0])["sameCopperPiece"])
 
 
     def test_actual_clear_polarity_and_drill_barrel(self):
