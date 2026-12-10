@@ -95,10 +95,35 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
     conn = lambda r: r.upper().startswith(CONNECTOR_PREFIX)
     lines, meta, assumptions = [f"* EasyBoard 电源网络模型：{spec.name} / {spec.board_name or ''}"], {}, []
     node = lambda net: _node(net, ground)
+    from .dc_supply import supply_paths
+    elements, notes, series_parts, links, driven, series_devices = supply_paths(spec,pins,parts,rails,node,parse_values)
+    lines.extend(elements)
+    assumptions.extend(notes)
+    # 已建模的整流及保护级输出由前级供电。监测排针只有明确作为同轨输入时才施加外部电压。
+    supplied_by = {}
+    for n,r in rails.items():
+        for ref in r["source"]:
+            if conn(ref) and n in pins[ref].values() and (n not in driven or spec.net_props.get(n,{}).get("source")==ref):
+                supplied_by.setdefault(ref,set()).add(n)
+    for known in supplied_by.values():
+        pending=list(known)
+        while pending:
+            for n in links[pending.pop()]:
+                if n not in known:
+                    known.add(n)
+                    pending.append(n)
+    meta["seriesDevices"] = series_devices
     # 来源连接器
     for n, r in sorted(rails.items()):
         for s in r["source"]:
             if conn(s) and r["voltage"]:
+                if n in driven and spec.net_props.get(n,{}).get("source")!=s: continue
+                if n not in pins[s].values():
+                    if n in supplied_by.get(s,set()): continue
+                    message=f"{s} 没有焊盘直接接入 {n}；需按原理图补齐上游串联器件的直流模型"
+                    meta.setdefault("unmodeledSupplyPaths", []).append(message)
+                    assumptions.append(message)
+                    continue
                 lines += [f"Vsrc_{s}_{node(n)} src_{node(n)} 0 DC {r['voltage']:g}", f"Rsrc_{s}_{node(n)} src_{node(n)} {node(n)} {SOURCE_R:g}"]
                 meta.setdefault("sources", []).append({"ref": s, "net": n, "vsrc": f"vsrc_{s}_{node(n)}".lower(), "v": r["voltage"]})
     # 两路负载开关各有导通电阻、电流和负载，输入电流通过真实直流支路相加。
@@ -137,15 +162,28 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
                                                  "imax": imax, "vsense": f"vs{ref}".lower(), "kind": g.get("kind", "ldo")})
     # 二端无源器件与 LED
     leds = []
+    # 零欧跳线约束两端等势。并联/成环的理想短接支路无法确定各自电流，只保留独立方程。
+    joined = {}
+    def root(net):
+        while net in joined:
+            net = joined[net]
+        return net
     for ref, ps in sorted(pins.items()):
-        if len(ps) != 2 or conn(ref):
+        if len(ps) != 2 or conn(ref) or ref in series_parts:
             continue
         p = par(ref)
         a, b = ps.get("1"), ps.get("2")
         if a is None or b is None:
             continue
         val = parse_values(p.get("Value"))
-        if ref.upper().startswith("R") and val:
+        if ref.upper().startswith("R") and val == [0.0]:
+            a_node,b_node=node(a),node(b)
+            ra,rb=root(a_node),root(b_node)
+            if ra!=rb:
+                joined[ra]=rb
+                lines.append(f"Vlink_{ref} {a_node} {b_node} DC 0")
+            assumptions.append(f"{ref} 按理想零欧短接约束两端等势；实际允许电流、接触压降按器件手册核对")
+        elif ref.upper().startswith("R") and val:
             lines.append(f"R{ref} {node(a)} {node(b)} {val[0]:g}")
             meta.setdefault("resistors", []).append({"ref": ref, "r": val[0], "pmax": (parse_values(p.get("Power(Watts)")) or [None])[0]})
         elif ref.upper().startswith("C") and val:
@@ -193,7 +231,7 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
                            f"内阻 {rdrv:g} Ω{'，取 RDS(on)' if rds else ''}）")
     # 芯片负载
     for n, r in sorted(rails.items()):
-        ics = [x for x in r["loads"] if x not in two_pin and not conn(x) and x not in regs]
+        ics = [x for x in r["loads"] if x not in two_pin and not conn(x) and x not in regs and x not in series_parts]
         unknown = [x for x in ics if not parse_values(par(x).get("Current - Supply"))]
         budget = r["typicalMa"] or r["currentMa"]
         kind = "持续" if r["typicalMa"] else "设计"
@@ -280,9 +318,22 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
     out = []
     add = lambda ok, item, msg: out.append({"ok": ok, "item": item, "message": msg})
     m, nodes = model["meta"], model["nodes"]
+    for message in m.get("unmodeledSupplyPaths", []):
+        add(False, "入口至电源轨的串联通路", message)
+    if m.get("unmodeledSupplyPaths"):
+        # 诊断用的原始数值仍在 sim.log。缺少供电模型时高阻锚点的电压不代表板上工作点。
+        return out
     for message in m.get("disabledOutputs", []):
         add(False, "负载开关使能", message)
     v = lambda net: vals.get(f"v({_node(net, None)})")
+    for device in m.get("seriesDevices", []):
+        got_s,got_g=v(device["source"]),v(device["gate"])
+        if is_ground(device["gate"]): got_g=0.0
+        if got_s is None or got_g is None:
+            add(False, f"{device['ref']} 栅源电压", "缺少额定导通条件的节点电压")
+        else:
+            add(got_s-got_g>=4.5, f"{device['ref']} 栅源电压",
+                f"VSG {got_s-got_g:.3f} V，采用 52 mΩ 的条件为 VSG ≥ 4.5 V")
     tree = power_tree(spec)
     for n, r in tree["rails"].items():
         got = v(n)

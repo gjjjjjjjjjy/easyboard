@@ -102,6 +102,46 @@ class DifferentialTest(unittest.TestCase):
                     self.assertTrue(result["ok"],result)
                     self.assertLess(result["pairs"][0]["skewMm"],0.01)
 
+    def test_six_pin_esd_launch_clears_middle_power_pad(self):
+        for count in (4,6):
+            raw,pads=fixture(count)
+            raw["pcb"]["routing"]["differentialPairs"][0]["endLayer"]="top"
+            for index,ref in enumerate(("H1","H2")):
+                x=150+900*index
+                for pad,y in zip(pads[ref]["pads"],(437.4,362.6)):
+                    pad.update(y=y,w=51,h=24)
+                pads[ref]["pads"].append({"num":"3","x":x,"y":400,"w":51,"h":24,
+                                         "net":"VBUS","layer":1,"tht":False})
+            spec=DesignSpec.from_dict(raw)
+            pairs=plan_pairs(spec,pads,routing_stack(count,spec.stackup_name),"GND")
+            tracks,vias=route_pairs(pairs,pads,(1200,800),[],[],[])
+            for tr in tracks:
+                pts=tr["points"]
+                self.assertGreater(pts[1][0]-pts[0][0],32.5)
+                self.assertEqual(pts[1][1],pts[0][1])
+                self.assertGreater(pts[-1][0]-pts[-2][0],32.5)
+            geometry={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+                      "fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1200,800)]}
+                               for ly in pairs[0]["references"].values()]}
+            outcome=check_pairs(pairs,geometry,"GND",1.6)
+            self.assertTrue(outcome["ok"],outcome)
+
+    def test_overlong_uncoupled_esd_fanout_is_flagged(self):
+        raw,pads=fixture(4)
+        raw["pcb"]["routing"]["differentialPairs"][0]["endLayer"]="top"
+        for ref,x in (("H1",150),("H2",1050)):
+            pads[ref]["pads"].append({"num":"3","x":x,"y":400,"w":65,"h":20,
+                                     "net":"VBUS","layer":1,"tht":False})
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(4,spec.stackup_name),"GND")
+        tracks,vias=route_pairs(pairs,pads,(1200,800),[],[],[])
+        geometry={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+                  "fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1200,800)]}
+                           for ly in pairs[0]["references"].values()]}
+        outcome=check_pairs(pairs,geometry,"GND",1.6)
+        self.assertFalse(outcome["ok"])
+        self.assertIn("线距"," ".join(outcome["pairs"][0]["problems"]))
+
     def test_pair_rejects_a_missing_or_wrong_production_stackup(self):
         raw, _ = fixture(4)
         raw["board"].pop("stackup")

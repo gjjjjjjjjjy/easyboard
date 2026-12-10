@@ -28,6 +28,67 @@ class ParseTest(unittest.TestCase):
 
 
 class ModelTest(unittest.TestCase):
+    def test_same_supply_path_measures_the_connector_fuse_and_both_loads(self):
+        from easyboard.design.spec import Part
+        from easyboard.sim import run_ngspice
+        spec,parts=load("stm32-ldo")
+        spec.parts += [Part("F80","C845156"),Part("Q80","C2940629"),Part("R80","C999991"),Part("J80","C999992")]
+        spec.nets["5V"].remove("J1.1")
+        spec.nets["5V"]+=["Q80.2","J80.1"]
+        spec.nets.update(RAW=["J1.1","F80.1"], FUSED=["F80.2","Q80.3"], GATE=["Q80.1","R80.1"])
+        spec.nets["GND"]+=["R80.2","J80.2"]
+        spec.pin_names["Q80"]={"1":"G","2":"S","3":"D"}
+        spec.net_props["5V"].update(source="J1",externalLoadMa=1000,currentMa=1200)
+        spec.net_props.update({n:{"kind":"power","voltageV":5,"currentMa":1500} for n in ("RAW","FUSED")})
+        parts["C999991"]={"params":{"Value":"100kΩ"}}
+        model=build_model(spec,parts)
+        self.assertNotIn("unmodeledSupplyPaths",model["meta"])
+        self.assertIn("Rfuse_F80 raw fused 0.103",model["netlist"])
+        self.assertIn("Rpmos_Q80 fused 5v 0.052",model["netlist"])
+        self.assertNotIn("Vsrc_J80",model["netlist"])
+        self.assertEqual(model["netlist"].count("\nVsrc_"),1)
+        if find_ngspice():
+            with tempfile.TemporaryDirectory() as tmp:
+                cir=Path(tmp)/"test.cir";cir.write_text(model["netlist"])
+                solve=run_ngspice(cir)
+            self.assertTrue(solve["ok"],solve.get("error"))
+            vals=solve["values"]
+            self.assertGreater(vals["v(raw)"]-vals["v(fused)"],0.1)
+            self.assertGreater(vals["v(fused)"]-vals["v(5v)"],0.05)
+            self.assertLess(vals["i(vsrc_j1_raw)"],-1.0)
+
+    def test_zero_ohm_signal_links_use_independent_equipotential_constraints(self):
+        spec,parts=load("stm32-ldo")
+        from easyboard.design.spec import Part
+        for ref,a,b in (("R80","A","B"),("R81","B","C"),("R82","C","A")):
+            spec.parts.append(Part(ref=ref,lcsc="C00000"))
+            spec.nets.setdefault(a,[]).append(ref+".1")
+            spec.nets.setdefault(b,[]).append(ref+".2")
+        parts["C00000"]={"params":{"Value":"0Ω"}}
+        net=build_model(spec,parts)["netlist"]
+        self.assertIn("Vlink_R80 a b DC 0",net)
+        self.assertIn("Vlink_R81 b c DC 0",net)
+        self.assertNotIn("Vlink_R82",net)
+        self.assertNotIn("RR80 ",net)
+        if find_ngspice():
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertTrue(simulate(spec,parts,Path(tmp))["ok"])
+
+    def test_inferred_upstream_connector_does_not_inject_voltage_after_a_fuse(self):
+        spec,parts=load("stm32-ldo")
+        from easyboard.design.spec import Part
+        inp="5V"
+        connector=next(pin for pin in spec.nets[inp] if pin.split(".")[0].startswith(("J","H")))
+        ref=connector.split(".")[0]
+        spec.parts.append(Part(ref="F80",lcsc="C00001"))
+        spec.nets[inp].remove(connector)
+        spec.nets[inp].append("F80.2")
+        spec.nets["RAW"]=[connector,"F80.1"]
+        spec.net_props[inp]["source"]=ref
+        model=build_model(spec,parts)
+        self.assertNotIn(f"Vsrc_{ref}_{inp.lower()} ",model["netlist"])
+        self.assertTrue(any(inp in m for m in model["meta"]["unmodeledSupplyPaths"]))
+
     def test_ldo_model(self):
         spec, parts = load("stm32-ldo")
         m = build_model(spec, parts)

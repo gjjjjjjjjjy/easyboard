@@ -5,7 +5,7 @@ from collections import defaultdict
 from itertools import product
 import math
 
-from .clearance import DRC_BASE
+from .clearance import DRC_BASE, TRACK_CLEAR
 from .direct_route import Obstacles
 from .ground import VIA_DIA, _pad_box, _pt_seg
 from ..fab import profile
@@ -131,7 +131,22 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
     length,delta = dot(travel,forward),dot(travel,normal)
     pitch=pair["widthMil"]+pair["gapMil"]
     lead0,lead1=(abs(math.dist(*pp)-pitch)/2 for pp in (start,end))
-    left,right=lead0,length-lead1
+    def straight_escape(row, center, direction):
+        # 数据脚之间的额外焊盘（如六脚 USB ESD 的 VBUS）要求两线先平行出脚，再向中间收拢。
+        # 投影用实际板坐标的焊盘包围盒，同时覆盖旋转后的封装。
+        half=math.dist(*row)/2
+        escape=0.0
+        for (x0,y0,x1,y1),net in obstacles.pads:
+            if net in (pair["positive"],pair["negative"]): continue
+            corners=[(x-center[0],y-center[1]) for x in (x0,x1) for y in (y0,y1)]
+            along=[dot(c,direction) for c in corners]
+            across=[dot(c,normal) for c in corners]
+            if min(along)<=0<=max(along) and min(across)<half and max(across)>-half:
+                escape=max(escape,max(along)+TRACK_CLEAR+pair["widthMil"]/2+0.01)
+        return escape
+    head=straight_escape(start,a,forward)
+    tail=straight_escape(end,b,(-forward[0],-forward[1]))
+    left,right=head+lead0,length-tail-lead1
     def world(x,y):
         return (round(a[0]+x*forward[0]+y*normal[0],3),round(a[1]+x*forward[1]+y*normal[1],3))
     def same(p,q): return math.dist(p,q)<0.01
@@ -156,7 +171,9 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
                         body.append(world(ix-2*off*math.sin(theta),iy+2*off*math.cos(theta)))
                 else:
                     body.append(world(x-scale*(incoming[1]+outgoing[1]), y+scale*(incoming[0]+outgoing[0])))
-            path=[start[j]]+body+[end[j]]
+            sign=(1,-1)[j]
+            path=[start[j],world(head,sign*math.dist(*start)/2)]+body+[
+                world(length-tail,delta+sign*math.dist(*end)/2),end[j]]
             pts=[path[0]]
             for p in path[1:]:
                 if not same(p,pts[-1]): pts.append(p)
