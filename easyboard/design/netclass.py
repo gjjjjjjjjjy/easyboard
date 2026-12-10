@@ -40,6 +40,13 @@ def reference_ground(spec: DesignSpec) -> str | None:
     return next((net for net in grounds if net == "GND"), None)
 
 
+def net_kind(net: str, props: dict) -> str:
+    """规格中的显式 kind 优先于名字推断。"""
+    if "kind" in props.get(net, {}):
+        return props[net]["kind"]
+    return "ground" if is_ground(net) else "power" if is_power(net) else "signal"
+
+
 def net_props(spec: DesignSpec, signal_width: float | None = None) -> dict[str, dict]:
     """每个网络的属性：kind、currentMa、widthMil、pour、domain、依据。"""
     out = {}
@@ -49,7 +56,7 @@ def net_props(spec: DesignSpec, signal_width: float | None = None) -> dict[str, 
         raise ValueError(f"信号线宽 {sig:g} mil 低于最低 {MIN_WIDTH['signal']:g} mil")
     for net in spec.nets:
         g = given.get(net, {})
-        kind = g.get("kind") or ("ground" if is_ground(net) else "power" if is_power(net) else "signal")
+        kind = net_kind(net, given)
         cur = float(g.get("currentMa", 0) or 0)
         p = {"kind": kind, "currentMa": cur, "domain": g.get("domain")}
         if kind != "ground":

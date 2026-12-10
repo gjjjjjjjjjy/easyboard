@@ -97,6 +97,20 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
             if conn(s) and r["voltage"]:
                 lines += [f"Vsrc_{s}_{node(n)} src_{node(n)} 0 DC {r['voltage']:g}", f"Rsrc_{s}_{node(n)} src_{node(n)} {node(n)} {SOURCE_R:g}"]
                 meta.setdefault("sources", []).append({"ref": s, "net": n, "vsrc": f"vsrc_{s}_{node(n)}".lower(), "v": r["voltage"]})
+    # 两路负载开关各有导通电阻、电流和负载，输入电流通过真实直流支路相加。
+    for ref, device in tree["loadSwitches"].items():
+        for channel in device["channels"]:
+            ch = channel["channel"]
+            if channel["enable"] is None or is_ground(channel["enable"]):
+                msg = f"{ref} 通道 {ch} 高有效 EN 未接或接地，不能为 {channel['out']} 供电"
+                meta.setdefault("disabledOutputs", []).append(msg)
+                assumptions.append(msg)
+                continue
+            tag = f"switch_{ref}_{ch}".lower()
+            lines += [f"R{tag} {node(channel['in'])} {tag} {channel['ronOhm']:g}",
+                      f"V{tag} {tag} {node(channel['out'])} 0"]
+            meta.setdefault("switches", []).append({**channel,"ref":ref,"vsense":"v"+tag})
+            assumptions.append(f"{ref} 通道 {ch} 按 EN 有效、稳态导通 {channel['ronOhm']:g} Ω；EN 网络 {channel['enable']}，未模拟控制时序、限流及反向电流")
     # 稳压器
     for ref, g in sorted(regs.items()):
         p = par(ref)
@@ -151,7 +165,7 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
         for start_pin in ("1", "2"):
             net, prev, seen = pins[led][start_pin], led, {led}
             for _ in range(4):
-                if is_power(net) or is_ground(net):
+                if net in rails or is_ground(net):
                     break
                 hits = [(r, k) for r, ps in pins.items() for k, v in ps.items() if v == net and r not in seen]
                 ic = [(r, k) for r, k in hits if r not in two_pin and not conn(r)]
@@ -166,7 +180,7 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
                 seen.add(r)
                 net = next(v for kk, v in pins[r].items() if kk != k)
     for (r, k), d in drivers.items():
-        supply = next((v for v in pins[r].values() if is_power(v)), None)
+        supply = next((v for v in pins[r].values() if v in rails), None)
         level = 0.0 if d["sink"] else (voltage_of(supply, spec.net_props) or 3.3)
         rds = (parse_values(par(r).get("RDS(on)")) or [None])[0]   # 分立 MOS 用导通电阻，芯片引脚按 25 Ω
         rdrv = rds or DRIVE_R
@@ -220,6 +234,7 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
     prints = [f"v({x})" for x in nodes] + [f"i({s['vsrc']})" for s in meta.get("sources", [])] + \
              [f"i({g['vsense']})" for g in meta.get("regulators", [])] + [f"@r{r['ref'].lower()}[i]" for r in meta.get("resistors", [])] + \
              [f"@d{d['ref'].lower()}[id]" for d in meta.get("leds", [])]
+    prints += [f"i({sw['vsense']})" for sw in meta.get("switches", [])]
     lines += [".control", "op"] + [f"print {p}" for p in prints] + [".endc", ".end"]
     return {"netlist": "\n".join(lines) + "\n", "meta": meta, "assumptions": assumptions, "nodes": {node(n): n for n in spec.nets}}
 
@@ -256,6 +271,8 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
     out = []
     add = lambda ok, item, msg: out.append({"ok": ok, "item": item, "message": msg})
     m, nodes = model["meta"], model["nodes"]
+    for message in m.get("disabledOutputs", []):
+        add(False, "负载开关使能", message)
     v = lambda net: vals.get(f"v({_node(net, None)})")
     tree = power_tree(spec)
     for n, r in tree["rails"].items():
@@ -278,6 +295,7 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
         if "externalLoadMa" not in props:
             continue
         meters = [(f"i({g['vsense']})", 1) for g in m.get("regulators", []) if g["out"] == net]
+        meters += [(f"i({g['vsense']})", 1) for g in m.get("switches", []) if g["out"] == net]
         meters += [(f"i({s['vsrc']})", -1) for s in m.get("sources", []) if s["net"] == net]
         if meters and all(k in vals for k, _ in meters):
             current_ma = sum(sign * vals[k] for k, sign in meters) * 1000

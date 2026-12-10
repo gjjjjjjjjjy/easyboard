@@ -26,6 +26,7 @@ import math
 import re
 
 from .sch_layout import is_ground, is_power
+from .netclass import net_kind
 from .spec import DesignSpec
 
 MM = 1 / 0.0254
@@ -96,20 +97,14 @@ def power_needs(spec: DesignSpec, props: dict, pads: dict) -> dict:
         notes.append("电源铺铜总开关为 off：电源一律走线，下面只报告散热估算")
     banned = {n for n, g in spec_props.items() if g.get("pour") is False}
     by_spec = {p.get("specNet") or n: n for n, p in props.items()}
-    for ref, ps in sorted(pins.items()):
-        pnets = sorted({v for v in ps.values() if is_power(v)})
-        if len(pnets) < 2 or not any(is_ground(v) for v in ps.values()) or ref not in pads:
+    for ref, reg in sorted(power_tree(spec)["regulators"].items()):
+        if ref not in pads:
             continue
-        volts = {n: voltage_of(n, spec_props) for n in pnets}
-        if any(v is None for v in volts.values()):
-            notes.append(f"{ref}：电源网络 {pnets} 的电压无法从名字判断，请在 netProps 写 voltageV，未做散热估算")
+        if reg.get("kind") == "buck":
+            notes.append(f"{ref} 为降压开关稳压器，散热需按开关损耗和导通损耗计算")
             continue
-        vin_net, vout_net = max(pnets, key=lambda n: volts[n]), min(pnets, key=lambda n: volts[n])
-        inductor = any(re.match(r"^L\d", r.upper()) and len(q) == 2 and any(v in ps.values() for v in q.values() if not is_ground(v))
-                       for r, q in pins.items() if r != ref)  # 位号 L + 数字的两脚器件（LED1 不算）
-        if inductor:
-            notes.append(f"{ref} 引脚网络上有电感，按开关稳压器处理，不做线性功耗估算")
-            continue
+        vin_net, vout_net = reg["in"], reg["out"]
+        volts = {n: voltage_of(n, spec_props) for n in (vin_net, vout_net)}
         g_out = spec_props.get(vout_net) or {}
         iout = float(g_out.get("typicalMa") or g_out.get("currentMa") or 0)
         basis = "持续电流" if g_out.get("typicalMa") else "设计电流（未写 typicalMa，偏保守）"
@@ -246,28 +241,67 @@ def width_capacity_ma(width_mil: float, rise_c: float = 10, copper_oz: float = 1
     return min(rule, ipc)
 
 
+# TI SLVSB28, p. 3. 两路同时使能的直流工况。70 mΩ 是额定结温范围最大值。
+LOAD_SWITCH_MODELS = {
+    # TPS2553-Q1, 表 6.5，DBV 封装 -40 至 125 °C 的最大值。
+    "C130055": {"part": "TPS2553QDBVRQ1", "inputPins": ("1",), "channels": (("3", "6"),), "ronOhm": 0.135},
+    "C473357": {"part": "TPS2561ADRCR", "inputPins": ("2", "3"), "channels": (("4", "9"), ("5", "8")), "ronOhm": 0.070},
+}
+
+
+def load_switches(spec: DesignSpec, pins: dict) -> tuple[dict, list]:
+    devices, findings = {}, []
+    for part in spec.parts:
+        if part.lcsc not in LOAD_SWITCH_MODELS:
+            continue
+        model = LOAD_SWITCH_MODELS[part.lcsc]
+        ps = pins.get(part.ref, {})
+        inputs = {ps.get(k) for k in model["inputPins"]}
+        device = devices[part.ref] = {"part": model["part"], "channels": []}
+        if len(inputs) != 1 or None in inputs:
+            findings.append({"level": "warn", "rail": part.ref, "message": f"{part.ref} 共用输入脚需要接到同一路电源，当前 {inputs}"})
+            continue
+        source, = inputs
+        for ch, (en, out) in enumerate(model["channels"], 1):
+            if out in ps:
+                device["channels"].append({"channel": ch, "in": source, "out": ps[out], "enable": ps.get(en),
+                                           "ronOhm": model["ronOhm"]})
+    return devices, findings
+
+
 def power_tree(spec: DesignSpec) -> dict:
     """电源树：每路电源的来源（连接器或稳压器）、负载、滤波电容、下游稳压器，以及电流预算检查。"""
     from .pcb_place import CONNECTOR_PREFIX
     pins = spec.pins_by_ref()
     sp = spec.net_props
-    rails = sorted(n for n in spec.nets if is_power(n) or (sp.get(n) or {}).get("kind") == "power")
+    rails = sorted(n for n in spec.nets if net_kind(n, sp) == "power")
     conn = lambda r: r.upper().startswith(CONNECTOR_PREFIX)
     decap = lambda r: not conn(r) and len(pins[r]) == 2 and any(is_ground(v) for v in pins[r].values()) and any(v in rails for v in pins[r].values())
     # 多个连接器都接某路电源时，输入型连接器（USB、J…）作来源，排针等其余连接器视为对外输出（负载）
     src_rank = lambda r: next((i for i, p in enumerate(("USB", "J", "CN", "CON", "P", "H")) if r.upper().startswith(p)), 9)
     block_of = {r: n for n, rs in spec.blocks for r in rs}
+    switches, switch_findings = load_switches(spec, pins)
     regs = {}
     for ref, ps in pins.items():
+        if ref in switches:
+            continue
         pn = sorted({v for v in ps.values() if v in rails})
         if len(pn) >= 2 and any(is_ground(v) for v in ps.values()) and not conn(ref):
             volts = {n: voltage_of(n, sp) for n in pn}
             if all(v is not None for v in volts.values()):
+                output = min(pn, key=volts.get)
+                if volts[output] == max(volts.values()):
+                    continue
+                if "source" in sp.get(output, {}) and sp[output]["source"] != ref:
+                    continue
+                named = [spec.pin_names.get(ref, {}).get(k) for k, v in ps.items() if v == output]
+                if all(named) and all(name.upper() in {"VIO", "VDDIO", "VDD", "VDDA", "VCC", "VDDB"} for name in named):
+                    continue
                 regs[ref] = {"in": max(pn, key=volts.get), "out": min(pn, key=volts.get), "pinsIn": [k for k, v in ps.items() if v == max(pn, key=volts.get)],
                              "pinsOut": [k for k, v in ps.items() if v == min(pn, key=volts.get)]}
     # 降压芯片：输出经电感接到另一路电源（芯片引脚上只有输入电源）——芯片的某个引脚网络经两脚电感 L* 接到另一路电源即视为降压
     for ref, ps in pins.items():
-        if ref in regs or conn(ref) or len(ps) < 4 or not any(is_ground(v) for v in ps.values()):
+        if ref in switches or ref in regs or conn(ref) or len(ps) < 4 or not any(is_ground(v) for v in ps.values()):
             continue
         rin = [v for v in ps.values() if v in rails]
         for lref, lps in pins.items():
@@ -278,7 +312,7 @@ def power_tree(spec: DesignSpec) -> dict:
                 if sw in ps.values() and sw not in rails and outn in rails and rin and outn not in rin:
                     regs[ref] = {"in": rin[0], "out": outn, "pinsIn": [k for k, v in ps.items() if v == rin[0]], "pinsOut": [],
                                  "kind": "buck", "inductor": lref}
-    out, checks = {}, []
+    out, checks = {}, switch_findings
 
     def upstream(n: str, depth: int = 0, seen: frozenset = frozenset()) -> list[str]:
         """沿串联的保险丝 F*、二极管 D*、磁珠 FB* 往上游找来源连接器（如 端子 → 保险丝 → 防反接二极管 → VIN）。"""
@@ -298,17 +332,26 @@ def power_tree(spec: DesignSpec) -> dict:
         return []
     for n in rails:
         given = (sp.get(n) or {}).get("source")
-        src = ([given] if given else None) or [r for r, g in regs.items() if g["out"] == n] or upstream(n)
+        switch_sources = [r for r, dev in switches.items() if any(ch["out"] == n for ch in dev["channels"])]
+        drivers = switch_sources + [ref for ref, reg in regs.items() if reg["out"] == n]
+        if given:
+            src = [given]
+        elif drivers:
+            src = drivers
+        else:
+            src = upstream(n)
         caps = sorted(r for r in pins if decap(r) and n in pins[r].values())
         feeds = sorted(r for r, g in regs.items() if g["in"] == n)
-        loads = sorted(r for r, ps in pins.items() if n in ps.values() and r not in src and r not in caps and r not in feeds)
+        loads = sorted(r for r, ps in pins.items() if n in ps.values() and r not in src and r not in caps and r not in feeds and r not in switches)
         g = sp.get(n) or {}
         out[n] = {"voltage": voltage_of(n, sp), "source": src, "regulatorsFed": feeds, "loads": loads, "caps": caps,
                   "currentMa": float(g.get("currentMa") or 0), "typicalMa": float(g.get("typicalMa") or 0)}
     for n, r in out.items():
-        down = sum(out[regs[f]["out"]]["currentMa"] for f in r["regulatorsFed"] if regs[f]["out"] in out)
-        if r["regulatorsFed"] and r["currentMa"] and r["currentMa"] < down:
-            checks.append({"level": "warn", "rail": n, "message": f"{n} 设计电流 {r['currentMa']:.0f} mA 小于下游稳压器输出合计 {down:.0f} mA（线性稳压器输入电流 ≈ 输出电流）"})
+        switch_outputs = {ch["out"] for dev in switches.values() for ch in dev["channels"] if ch["in"] == n}
+        down = sum(out[k]["currentMa"] for k in switch_outputs if k in out)
+        down += sum(out[regs[f]["out"]]["currentMa"] for f in r["regulatorsFed"] if regs[f]["out"] in out)
+        if r["currentMa"] and r["currentMa"] < down:
+            checks.append({"level": "warn", "rail": n, "message": f"{n} 设计电流 {r['currentMa']:.0f} mA 小于下游稳压器及负载开关的输出预算合计 {down:.0f} mA（线性稳压器输入电流 ≈ 输出电流）"})
         if not r["source"]:
             checks.append({"level": "warn", "rail": n, "message": f"{n} 找不到来源（连接器或稳压器输出）"})
     # 电源主干焊盘：每路电源的来源（连接器或稳压器输出脚）、它供电的稳压器输入脚、与来源或这些稳压器同一功能块的滤波电容
@@ -321,4 +364,8 @@ def power_tree(spec: DesignSpec) -> dict:
         for c in r["caps"]:
             if block_of.get(c) in blocks:
                 trunk |= on(c, n)
-    return {"rails": out, "regulators": regs, "checks": checks, "trunk": sorted(trunk)}
+    for ref, device in switches.items():
+        if device["channels"]:
+            part = next(p for p in spec.parts if p.ref == ref)
+            trunk.update((ref, k) for k in LOAD_SWITCH_MODELS[part.lcsc]["inputPins"])
+    return {"rails": out, "regulators": regs, "loadSwitches": switches, "checks": checks, "trunk": sorted(trunk)}

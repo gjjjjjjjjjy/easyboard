@@ -3,7 +3,9 @@
 // args: { projectId, schematicName, pageName, stub, components: { REF: { primitiveId, pageName?, pins: { num: net }, expectNames?: { num: name } } } }
 const a = __CLI__.args;
 const id = { projectId: a.projectId, schematicName: a.schematicName, pageName: a.pageName };
-const stub = a.stub || 20;
+const stub = a.stub ?? 20;
+if (!(Number.isFinite(stub) && stub > 0)) throw new Error('stub must be a positive length');
+const vectors = new Map([['left', [-1, 0]], ['right', [1, 0]], ['top', [0, 1]], ['bottom', [0, -1]]]);
 const wires = [];
 const nameCheck = [];
 for (const [ref, c] of Object.entries(a.components)) {
@@ -20,11 +22,12 @@ for (const [ref, c] of Object.entries(a.components)) {
       nameCheck.push({ ref, num, symbolName: p.pinName, expected: want, ok });
       if (!ok) { wires.push({ ref, num, net, ok: false, error: 'PIN_NAME_MISMATCH' }); continue; }
     }
-    // 连接点在本体包围盒哪一侧就朝哪一侧引出，与坐标轴方向约定无关
-    const b = p.bodyBBox;
-    let dx = 0, dy = 0;
-    if (p.x < b.minX) dx = -stub; else if (p.x > b.maxX) dx = stub;
-    else if (p.y > b.maxY) dy = stub; else if (p.y < b.minY) dy = -stub;
+    // SourcePin 的 side 是该实例变换后的引出侧。连接点可以落在图形包围盒上或内部。
+    if (!vectors.has(p.side)) {
+      wires.push({ ref, num, net, ok: false, error: 'PIN_SIDE_UNKNOWN', side: p.side, x: p.x, y: p.y });
+      continue;
+    }
+    const [dx, dy] = vectors.get(p.side).map(v => v * stub);
     const r = await eda.sch_SourcePrimitiveWire.add({ ...cid, line: [[p.x, p.y], [p.x + dx, p.y + dy]], net });
     wires.push({ ref, num, net, ok: r.ok, error: r.ok ? undefined : r.error });
   }

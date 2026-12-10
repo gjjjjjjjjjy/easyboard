@@ -96,3 +96,7 @@ EasyBoard 以后支持更高速的接口时，下面的资料要先拿到，再�
 - 3W 保守、适用于较厚介质，串扰只在边沿发生、平行时最大：[Altium, *Crosstalk Analysis, Reduction, and Elimination Techniques*](https://resources.altium.com/p/crosstalk-elimination-techniques-in-altium-designer)（打开核对）。`1/(1+(s/h)²)` 只在 SI-List 讨论帖的检索摘要中见到，原帖无法打开。
 - GPIO 速度档位与 EMI / 同时开关噪声：[ST AN4899](https://www.st.com/resource/en/application_note/an4899-stm32-gpio-configuration-for-hardware-settings-and-lowpower-consumption-stmicroelectronics.pdf)（检索摘要，未通读）。
 - 抖动 SNR 公式及「孔径抖动与时钟抖动方和根」：[ADI MT-007](https://www.analog.com/media/en/training-seminars/tutorials/MT-007.pdf)（Rev.A，通读抖动一节）；Micron TN-41-13 / TN-40-40 只在检索摘要中见到（第三方镜像），列为待取资料。
+
+### USB-C 正反插与完整信号路径
+
+画完后从插座的实际接触焊盘一直追到收发器。分别追 A 面和 B 面的 D+、D−，列出合流处、保护器件各焊盘、串联元件两侧、主干和各支线。为每段记录测得的铜线长度、线宽线距、换层和参考地。单个两端点差分对的报告只覆盖表里对应的那一段。查明每条额外分支通向哪里，避免靠添加零欧电阻拆网来扩大报告的表面覆盖。按实际叠层向板厂核对阻抗。互连长度、DRC 与稳态仿真各有自己的验证范围，USB 高速枚举、双插向和眼图仍需样机验证。

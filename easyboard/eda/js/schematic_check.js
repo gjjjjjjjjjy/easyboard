@@ -9,16 +9,10 @@ const file = await eda.sch_ManufactureData.getNetlistFile(a.netlistName || 'netl
 const netlistText = file ? await file.text() : null;
 let drc;
 try { drc = await eda.sch_Drc.check(true, false, true); } catch (e) { drc = { error: String((e && e.message) || e) }; }
-let image = null;
-try {
-  const png = await eda.sch_ManufactureData.getPngFile(a.netlistName || 'schematic', { width: a.pngWidth || 2400 });
-  if (png) {
-    const b64 = await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-      reader.readAsDataURL(png);
-    });
-    image = { name: png.name, type: png.type, base64: b64 };
-  }
-} catch (e) { image = { error: String((e && e.message) || e) }; }
+// 原图直接写入本次运行的私有临时文件，CLI 回应只承载元数据。
+const png = await eda.sch_ManufactureData.getPngFile(a.netlistName ?? 'schematic', {width: a.pngWidth ?? 2400});
+if (!png || !png.size) throw new Error('原理图导出为空');
+const written = await eda.sys_FileSystem.saveFileToFileSystem(a.imagePath, png);
+if (!written) throw new Error('原理图导出文件未写入 ' + a.imagePath);
+const image = {name: png.name, type: png.type, size: png.size};
 return { ready, consistent: { ok: consistent.ok, timeout: consistent.timeout }, netlistText, drc, image };

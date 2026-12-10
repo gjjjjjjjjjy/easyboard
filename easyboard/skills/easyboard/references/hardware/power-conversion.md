@@ -89,3 +89,7 @@ D = 0.5，ΔI = 5 A（50 % Io，偏大，程序会提示），IL,rms = 10.10 A�
 
 - 死区下限与「在不直通前提下越短越好」：[TI SDAA165](https://www.ti.com/lit/pdf/sdaa165)（死区应大于关断延时加下降时间）、[Vishay 死区匹配说明](https://www.vishay.com/docs/67527/matchingsystemdeadtime.pdf)（死区过长使体二极管导通更久、损耗上升）。
 - 其余为教科书公式与行业经验，已在条目中标注；具体器件的数值以其手册为准。
+
+### 多端口同时供电
+
+从每个连接器的 VBUS 焊盘向入口逐级核对。多个端口同时满载时，输入预算要覆盖各支路、控制器及其他本板负载；在规定的输入电压下限核算端口电压和导线压降。按所选封装和温度取导通电阻最大值。EasyBoard 对 [TPS2561ADRCR](https://www.ti.com/lit/ds/symlink/tps2561a.pdf) 与 [TPS2553QDBVRQ1](https://www.ti.com/lit/ds/symlink/tps2553-q1.pdf) 按各自通道作稳态模型。EN 由控制器驱动时，模型假设已使能；另查上电默认状态、使能极性、限流电阻及容差、短路恢复、反灌和温升。端口瞬态与热插拔保留为样机试验。其他型号按完整料号核对模型覆盖。

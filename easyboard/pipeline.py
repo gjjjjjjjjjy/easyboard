@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import base64
 import os
-import io
+import tempfile
+import shutil
 import json
 import math
 import time
@@ -783,10 +784,9 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                     s["summary"] = f"引出线 {len(r['wires']) - len(bad)}/{len(r['wires'])}"
 
             with log.step("schematic_check") as s:
-                r = sess.invoke("schematic_check", {"pageUuid": ids["pageUuid"], "netlistName": spec.name}, 180000)
+                r = schematic_check(sess, log.dir, ids["pageUuid"], spec.name)
                 netlist = json.loads(r.pop("netlistText") or "{}")
                 log.save("netlist.enet", netlist)
-                r["imageFiles"] = save_image(log.dir, r.pop("image", None))
                 r["drcSummary"] = summarize_sch_drc(r.pop("drc"))
                 s["output"] = r
                 s["ok"] = bool(netlist) and r["consistent"]["ok"]
@@ -829,23 +829,38 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
     return report
 
 
-def save_image(run_dir: Path, image: dict | None) -> list[str]:
-    """保存编辑器导出的原理图 PNG；多图页时为 zip，解压出各页 PNG。供有视觉能力的模型直接看图。"""
-    if not image or "base64" not in image:
-        return []
-    data = base64.b64decode(image["base64"])
-    if data[:2] == b"PK":
+def schematic_check(sess, run_dir: Path, page: str, name: str) -> dict:
+    """保留原图分辨率，使用编辑器原生文件传输，避开 CLI JSON 的 8 MiB 上限。"""
+    with tempfile.TemporaryDirectory(dir=run_dir) as tmp:
+        source = Path(tmp).resolve() / "schematic-export"
+        result = sess.invoke("schematic_check", {"pageUuid": page, "netlistName": name,
+                                                "imagePath": source.as_posix()}, 180000)
+        expected = result.pop("image")["size"]
+        if not source.is_file() or source.stat().st_size != expected or expected <= 0:
+            raise EdaError("SCHEMATIC_EXPORT", "编辑器返回的原理图文件长度与实际文件不符")
+        result["imageFiles"] = unpack_schematic(source, run_dir)
+        return result
+
+
+def unpack_schematic(source: Path, run_dir: Path) -> list[str]:
+    if zipfile.is_zipfile(source):
         out = run_dir / "schematic_png"
         out.mkdir(exist_ok=True)
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            for n in z.namelist():
-                if n.lower().endswith(".png"):
-                    target = out / Path(n).name
-                    target.write_bytes(z.read(n))
-        return sorted(str(p) for p in out.glob("*.png"))
-    p = run_dir / "schematic.png"
-    p.write_bytes(data)
-    return [str(p)]
+        with zipfile.ZipFile(source) as z:
+            members = [i for i in z.infolist() if i.filename.lower().endswith(".png")]
+            names = [Path(i.filename).name for i in members]
+            if not names or len(set(names)) != len(names):
+                raise EdaError("SCHEMATIC_EXPORT", "编辑器导出包中缺少 PNG 或图页名重复")
+            for member, name in zip(members, names):
+                with z.open(member) as src, (out / name).open("wb") as dest:
+                    shutil.copyfileobj(src, dest)
+        return [str(out / n) for n in names]
+    with source.open("rb") as f:
+        if f.read(8) != b"\x89PNG\r\n\x1a\n":
+            raise EdaError("SCHEMATIC_EXPORT", "编辑器导出的原理图不是 PNG 或 ZIP")
+    dest = run_dir / "schematic.png"
+    source.replace(dest)
+    return [str(dest)]
 
 
 def project_tree(project_dir: Path | None) -> dict:
@@ -1000,10 +1015,9 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                     s["output"], s["ok"] = r2, not bad
                     s["summary"] = f"引出线 {len(r2['wires']) - len(bad)}/{len(r2['wires'])}"
             with log.step("schematic_check") as s:
-                r = sess.invoke("schematic_check", {"pageUuid": ids["pageUuid"], "netlistName": spec.board_name}, 180000)
+                r = schematic_check(sess, log.dir, ids["pageUuid"], spec.board_name)
                 netlist = json.loads(r.pop("netlistText") or "{}")
                 log.save("netlist.enet", netlist)
-                r["imageFiles"] = save_image(log.dir, r.pop("image", None))
                 r["drcSummary"] = summarize_sch_drc(r.pop("drc"))
                 s["output"], s["ok"] = r, bool(netlist)
                 s["summary"] = f"原理图 DRC {r['drcSummary'].get('byTypeRule')}；图片 {r['imageFiles']}"
