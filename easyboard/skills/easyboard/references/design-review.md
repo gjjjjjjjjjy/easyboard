@@ -74,3 +74,5 @@ easyboard review "runs/本次构建运行" --spec spec.json --release "runs/本�
 
 
 对于封装输入脚，用 `trace_span.py PCB回读.json 5V_IN U2.2 U2.3 --pad-exits` 列出每个焊盘边缘向外的实际直线、铜宽、所在层、首段长度和过孔。沿后的汇流点和接口继续核对。看到 48 mil 主干时，仍要看 5 mil 引线是否承担全负载；工具列出的出口数量也不能直接当作均流证明。
+
+量同一版铜长可直接执行 `easyboard trace-span 运行目录 网络名 起点位号.焊盘号 终点位号.焊盘号`。它读取该次布线实际焊盘、层序、走线和通孔。USB-C 的两种插向分别量，串联元件两侧分别量。位于不同层的同一 XY 坐标只有经真实通孔才连通。若中心线不能还原连接，可用同版 Gerber 与电镀孔核对实铜；将未量出的长度记作未知。该命令需要 Shapely，仓库安装可用 `python -m pip install ".[cam]"`。

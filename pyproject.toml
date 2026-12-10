@@ -14,6 +14,7 @@ dependencies = ["pdfplumber>=0.11"]   # 读数据手册（本地解析，不上�
 
 [project.optional-dependencies]
 preview = ["matplotlib>=3.8"]
+cam = ["shapely>=2,<3", "gerbonara==1.6.3"]
 
 [project.scripts]
 easyboard = "easyboard.cli:main"

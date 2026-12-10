@@ -69,6 +69,26 @@ class PinEvidence(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("shapely"),"optional geometry dependencies")
 class CopperEvidence(unittest.TestCase):
+    def test_native_run_direct_trace_length_rejects_disconnected_layers(self):
+        import tempfile
+        from pathlib import Path
+        import json
+        m=script("trace_span")
+        with tempfile.TemporaryDirectory() as temp:
+            steps=Path(temp)/"steps";steps.mkdir()
+            pads={"U1":{"pads":[{"num":str(i),"net":"wire","x":x,"y":0,"rot":0,"w":10,"h":10,"layer":1,"tht":False} for i,x in [(1,0),(2,100)]]}}
+            fp={"U1":{"pads":[{"num":str(i),"shape":"RECT"} for i in [1,2]]}}
+            lines=[{"net":"wire","x0":0,"y0":0,"x1":100,"y1":0,"width":5,"layer":1}]
+            rows=[("pcb_prepare",{"footprints":fp}),("pcb_apply",{"pads":pads}),("pcb_stackup",{"copper":[1,15,16,2]}),
+                  ("pcb_route",{"fills":[],"routed":{"arcs":[],"vias":[],"lines":lines}})]
+            for i,(name,output) in enumerate(rows):
+                (steps/f"{i}_{name}.json").write_text(json.dumps({"output":output}))
+            data=m.run_readback(temp)
+            self.assertAlmostEqual(m.measure(data,"wire","U1.1","U1.2")["landEdgeToEdgeMm"],90*.0254,places=4)
+            data["lines"][0]["layer"]=2
+            with self.assertRaisesRegex(ValueError,"中心线无法连通"):
+                m.measure(data,"wire","U1.1","U1.2")
+
     def test_common_supply_pad_exits_keep_local_width_and_layer(self):
         m=script("trace_span")
         pad=dict(num="2",x=100,y=100,w=20,h=10,rot=0,shape="RECT",net="VIN",tht=False,layer=1)

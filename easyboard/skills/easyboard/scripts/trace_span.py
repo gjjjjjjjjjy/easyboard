@@ -154,6 +154,32 @@ def pad_exits(data, net, pins):
             "containsArcs":net in data["arcNets"],
             "scope":"所选焊盘的直线中心线出口。并行分流、覆铜、焊盘铜皮侧面相接和过孔载流需从 CAM 与负载工况另行核对。"}
 
+def run_readback(directory):
+    """Read one native build's pad geometry, actual layer order and routed tracks at pcb_route."""
+    steps=Path(directory)/"steps"
+    def output(name):
+        found=list(steps.glob(f"*_{name}.json"))
+        if len(found)!=1:
+            raise ValueError(f"{directory} 中应有唯一的原生 {name} 步骤，实际 {len(found)} 项。请选择一份完整的布线运行。")
+        return json.loads(found[0].read_text(encoding="utf-8"))["output"]
+    copper=output("pcb_stackup")["copper"]
+    footprints=output("pcb_prepare")["footprints"]
+    pads=output("pcb_apply")["pads"]
+    routed=output("pcb_route")
+    for ref, part in pads.items():
+        geometries=defaultdict(set)
+        for native in footprints[ref]["pads"]:
+            geometries[str(native["num"])].add(native["shape"])
+        for pad in part["pads"]:
+            shapes=geometries[str(pad["num"])]
+            if len(shapes)!=1:
+                raise ValueError(f"{ref}.{pad['num']} 在原生封装中有 {len(shapes)} 种形状；请复核原生铜盘。")
+            pad["shape"],=shapes
+    shape=routed["routed"]
+    return {"pads":pads,"fills":routed["fills"],"copper":copper,"arcNets":sorted({a["net"] for a in shape["arcs"]}),
+            "lines":shape["lines"],"vias":shape["vias"]}
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("readback","net"):
@@ -162,9 +188,13 @@ if __name__=="__main__":
     p.add_argument("--pad-exits",action="store_true",help="量各焊盘出线宽度及首段长度")
     a=p.parse_args()
     if not a.pad_exits and len(a.pins)!=2:p.error("追踪长度需要起点和终点两个焊盘")
-    data=json.loads(Path(a.readback).read_text())
     try:
-        pcb=data["output"] if "output" in data else data
+        source=Path(a.readback)
+        if source.is_dir():
+            pcb=run_readback(source)
+        else:
+            data=json.loads(source.read_text(encoding="utf-8"))
+            pcb=data["output"] if "output" in data else data
         result=pad_exits(pcb,a.net,a.pins) if a.pad_exits else measure(pcb,a.net,*a.pins)
         print(json.dumps(result,ensure_ascii=False,indent=2))
     except ValueError as exc:

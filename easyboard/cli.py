@@ -676,6 +676,23 @@ def cmd_plan_pages(a) -> int:
     return 0
 
 
+def cmd_trace_span(a) -> int:
+    from importlib.util import find_spec
+    if find_spec("shapely") is None:
+        print("量实际铜线需要 Shapely。请在安装 EasyBoard 的 Python 环境执行 python -m pip install 'shapely>=2,<3'。",file=sys.stderr)
+        return 2
+    from .skills.easyboard.scripts.trace_span import measure, run_readback
+    try:
+        result=measure(run_readback(a.run),a.net,a.start,a.end)
+    except (ValueError, FileNotFoundError, KeyError) as exc:
+        print(f"未取得焊盘间中心线测量：{exc}",file=sys.stderr)
+        return 1
+    result["source"]=str(Path(a.run)/"steps")
+    result["stage"]="pcb_route 原生读回；之后的编辑器改线和制板图另核。"
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+    return 0
+
+
 def cmd_plan(a) -> int:
     """离线：规格 + 封装焊盘 → 排布与完整布线计划（不连接编辑器）。用于复现、比对不同模型写的规格、回归测试。"""
     import json
@@ -1037,6 +1054,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("spec", type=Path)
     p.add_argument("--symbols", required=True, type=Path, help="原生构建的 NN_symbol_geometry.json")
     p.set_defaults(fn=cmd_plan_pages)
+    p = sub.add_parser("trace-span",help="从一次原生 build 的 PCB 铜线量两个实际焊盘间的同网长度和过孔")
+    p.add_argument("run",type=Path)
+    p.add_argument("net")
+    p.add_argument("start",help="起点位号.焊盘编号")
+    p.add_argument("end",help="终点位号.焊盘编号")
+    p.set_defaults(fn=cmd_trace_span)
+
     p = sub.add_parser("plan", help="离线算出排布与布线计划（不连接编辑器），同样输入得到同样结果")
     p.add_argument("spec")
     p.add_argument("--footprints", required=True, help="封装焊盘：tests/fixtures/*.footprints.json 或运行目录 steps/*_pcb_prepare.json")
