@@ -91,6 +91,25 @@ class UsbHubPortPower(unittest.TestCase):
         spec.parts[0]=Part("U1","C111")
         self.assertEqual(findings(),[])
 
+    def test_active_low_fault_path_uses_native_diode_polarity(self):
+        from easyboard.design.lint import floating_pins
+        from easyboard.design.spec import Part
+        parts=[Part("H","C9359"),Part("SW","C130055"),Part("D","C2931736")]
+        spec=DesignSpec("hub","",(40,40),parts,{"input":["H.26","D.3"],"sink":["SW.4","D.1"]})
+        def symbol(names):
+            return {"pins":[{"pinNumber":n,"pinName":name} for n,name in names]}
+        geom={"H":symbol([("26","OVCJ")]),"SW":symbol([("4","FAULT#")]),
+              "D":symbol([("1","A"),("2","NC"),("3","K")])}
+        def issues():
+            return [x for x in floating_pins(spec,geom) if x["code"]=="L23"]
+        self.assertEqual(issues()[0]["pins"],["SW.4","D.1","D.3","H.26"])
+        geom["SW"]=symbol([("4","#FAULT1")])
+        self.assertEqual(issues()[0]["pins"],["SW.4","D.1","D.3","H.26"])
+        spec.nets={"input":["H.26","D.1"],"sink":["SW.4","D.3"]}
+        self.assertEqual(issues(),[])
+        spec.nets={"wired_or":["H.26","SW.4","D.1"],"unrelated":["D.3"]}
+        self.assertEqual(issues(),[])
+
     def test_shared_pin_alias_on_real_usb2512b_symbol(self):
         from easyboard.design.lint import _usb_pair_warnings
         from easyboard.design.spec import Part

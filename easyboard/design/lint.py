@@ -217,10 +217,40 @@ def _external_fe_supply(spec, part, symbol, pin_nets, geometry):
     return set()
 
 
+def _fault_sink_polarity(spec, geom, pin_nets):
+    """Read the actual diode between an active-low status output and hub OC input."""
+    from ..circuits import diode_pin_numbers
+    from .power import LOAD_SWITCH_MODELS
+    sinks, monitors, diodes = {}, {}, []
+    for part in spec.parts:
+        names = {str(p["pinNumber"]):p["pinName"] for p in geom.get(part.ref, {}).get("pins", [])}
+        for number, name in names.items():
+            end = f"{part.ref}.{number}"
+            if end not in pin_nets:
+                continue
+            if part.lcsc in LOAD_SWITCH_MODELS and re.fullmatch(r"(?:#(?:FAULT|OC)[12]?|(?:FAULT|OC)[12]?(?:#|_N))", name):
+                sinks.setdefault(pin_nets[end], []).append(end)
+            if part.lcsc in USB_HUB_SYMBOLS and re.fullmatch(r"OVCJ|OCS_N[1-4]", name):
+                monitors.setdefault(pin_nets[end], []).append(end)
+        diode = diode_pin_numbers(names)
+        if diode:
+            diodes.append(tuple(f"{part.ref}.{n}" for n in diode))
+    findings = []
+    for anode, cathode in diodes:
+        an, ca = pin_nets.get(anode), pin_nets.get(cathode)
+        if an != ca and an in sinks and ca in monitors:
+            sn, mn = sorted(sinks[an]), sorted(monitors[ca])
+            findings.append({"level":"warn","code":"L23","pins":[*sn,anode,cathode,*mn],
+                             "message":f"{', '.join(sn)} 拉低时，阳极 {anode} 接 {an}、阴极 {cathode} 接 {ca}，"
+                                       f"这条二极管支路反偏，不能将 {', '.join(mn)} 拉低。"
+                                       "按接收端上拉到故障输出的电流方向复核，另算 VOL、二极管压降和 VIL。"})
+    return findings
+
+
 def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
     """画图前用符号核对必接引脚、普通悬空及 noConnect 中的实际脚号。"""
     pin_nets = {e: net for net, ends in spec.nets.items() for e in ends}
-    warnings = []
+    warnings = _fault_sink_polarity(spec, geom, pin_nets)
     bad, rest, unknown_nc, unknown_wired = [], [], [], []
     by_ref = spec.pins_by_ref()
     for p in spec.parts:

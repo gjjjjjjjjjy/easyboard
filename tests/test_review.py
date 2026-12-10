@@ -56,6 +56,29 @@ class ReviewTest(unittest.TestCase):
             self.assertEqual(main(["review", *map(str, args), "--json"]), expected_status)
         return json.loads(out.getvalue())
 
+    def test_route_comparison_shows_exchanged_opens_at_constant_error_count(self):
+        from easyboard.review import compare_routing
+        old = self.root/"older"
+        report = json.loads((self.run/"report.json").read_text())
+        self.write(old/"report.json",report)
+        def save(run, net):
+            issue={"errorType":"Connection Error","obj1":{"typeName":"SMD Pad","suffix":f"({net}): U1_18"},"net":net}
+            self.write(run/"steps/26_pcb_route.json",{"output":{"status":{"state":"completed"},
+                "drc":[{"name":"Connection Error","list":[{"name":net,"list":[issue]}]}]}})
+        save(old,"GPIO15")
+        save(self.run,"GPIO23")
+        comp=self.command(self.run,"--compare-routing",old)["routingComparison"]
+        self.assertEqual([(r["nets"],len(r["before"]),len(r["after"])) for r in comp["rows"]],
+                         [(["GPIO15"],1,0),(["GPIO23"],0,1)])
+        self.assertEqual(comp["rows"][1]["after"][0]["pads"],["U1_18"])
+        report["ids"]["pcbUuid"]="unrelated"
+        self.write(old/"report.json",report)
+        with self.assertRaisesRegex(ValueError,"同一 PCB"):
+            compare_routing(old,self.run)
+        self.write(old/"steps/26_pcb_route.json",{"output":{"status":{"state":"timeout"},"drc":[]}})
+        with self.assertRaisesRegex(ValueError,"已结束"):
+            compare_routing(old,self.run)
+
     def test_draft_reads_connector_in_pin_order(self):
         result = self.command("--spec", self.spec)
         self.assertEqual(result["spec"]["state"], "draft")

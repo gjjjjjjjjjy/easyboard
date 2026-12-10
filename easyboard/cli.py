@@ -403,6 +403,11 @@ def cmd_review(a) -> int:
     symbol_reader = read_symbols if a.read_symbols or a.symbols else None
     try:
         result = review_context(a.spec, a.run, a.release, a.pins, symbol_reader)
+        if a.compare_routing:
+            if a.run is None:
+                raise ValueError("--compare-routing 需要指定本次构建运行")
+            from .review import compare_routing
+            result["routingComparison"] = compare_routing(a.compare_routing, a.run)
     except (OSError, ValueError) as exc:
         print(f"评审输入有误：{exc}", file=sys.stderr)
         return 2
@@ -1023,6 +1028,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run", nargs="?", type=Path, help="本次构建运行目录；省略时读取规格草案")
     p.add_argument("--spec", type=Path, help="设计规格")
     p.add_argument("--release", type=Path, help="单独导出的 release 目录")
+    p.add_argument("--compare-routing", type=Path, metavar="上次运行", help="按网络比较同一块板两次首次原生布线的 DRC 明细")
     p.add_argument("--pins", nargs="+", default=[], metavar="位号", help="展开指定器件的引脚")
     symbols = p.add_mutually_exclusive_group()
     symbols.add_argument("--read-symbols", action="store_true", help="草案阶段从编辑器只读获取本批料号的符号")

@@ -158,6 +158,60 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
     return result
 
 
+def compare_routing(previous: Path, current: Path) -> dict:
+    """Compare the native pcb_route step at the same stage, before repour or stitching."""
+    import re
+
+    def snapshot(run):
+        report = read_json(run / "report.json")
+        files = list((run / "steps").glob("*_pcb_route.json"))
+        if len(files) != 1:
+            raise ValueError(f"{run} 需要一次原生 pcb_route 的读回")
+        raw = read_json(files[0]).get("output")
+        if (not isinstance(raw, dict) or not isinstance(raw.get("drc"), list)
+                or not isinstance(raw.get("status"), dict) or raw["status"].get("state") != "completed"
+                or raw["status"].get("partial") is True):
+            raise ValueError(f"{files[0]} 缺少已结束的布线和原生 DRC 明细")
+        rows = {}
+        def visit(node, category, group):
+            if "errorType" not in node:
+                if not isinstance(node.get("list"), list):
+                    raise ValueError(f"{files[0]} 的 DRC 分组格式未知")
+                for child in node["list"]:
+                    visit(child, category, node["name"])
+                return
+            nets, pads = set(), set()
+            if node.get("net"):
+                nets.add(node["net"])
+            for side in ("obj1", "obj2"):
+                obj = node.get(side)
+                if not isinstance(obj, dict):
+                    continue
+                suffix = obj.get("suffix", "")
+                match = re.match(r"^\(([^)]+)\):\s*(.*)$", suffix)
+                if match:
+                    nets.add(match[1])
+                    if obj.get("typeName", "").endswith("Pad"):
+                        pads.add(match[2])
+            key = (category, tuple(sorted(nets)), group if not nets else "")
+            rows.setdefault(key, []).append({"pads":sorted(pads), "editorPosition":node.get("pos")})
+        for c in raw["drc"]:
+            visit(c, c["name"], c["name"])
+        return report, str(files[0]), rows
+
+    old, a, before = snapshot(previous)
+    new, b, after = snapshot(current)
+    old_id = old.get("ids", {}).get("pcbUuid")
+    if not old_id or old_id != new.get("ids", {}).get("pcbUuid") or old.get("project") != new.get("project"):
+        raise ValueError("需指定同一工程、同一 PCB 的两次原生运行")
+    rows=[]
+    for key in sorted(before.keys() | after.keys()):
+        cat, nets, group = key
+        rows.append({"category":cat, "nets":list(nets), "group":group,
+                     "before":before.get(key, []), "after":after.get(key, [])})
+    return {"beforeFile":a, "afterFile":b, "scope":"首次原生布线后的 DRC，后续补地与最终发版另核", "rows":rows}
+
+
 def render_review(data: dict) -> str:
     states = {"draft": "待评审的草案", "matched": "同版", "different": "版本不符", "unverified": "来源待核"}
     lines = []
@@ -182,6 +236,16 @@ def render_review(data: dict) -> str:
         return "\n".join(lines)
 
     lines.append(f"运行 {data['run']} · {data['project']} / {data['board']} · PCB {data['pcbUuid']}")
+    if "routingComparison" in data:
+        comp = data["routingComparison"]
+        lines.extend([comp["scope"], f"  {comp['beforeFile']} → {comp['afterFile']}"])
+        if not comp["rows"]:
+            lines.append("  两次首次布线的原生 DRC 均为零")
+        for row in comp["rows"]:
+            detail = "、".join(row["nets"]) if row["nets"] else row["group"]
+            pads = sorted({pad for issue in row["after"] for pad in issue["pads"]})
+            pins = f"（本次焊盘 {', '.join(pads)}）" if pads else ""
+            lines.append(f"  {row['category']} {detail}：{len(row['before'])} → {len(row['after'])}{pins}")
     if data["buildOk"] is not True:
         lines.append("构建未通过，按已有产物评审")
     netlist = data["files"].get("netlist.enet")
