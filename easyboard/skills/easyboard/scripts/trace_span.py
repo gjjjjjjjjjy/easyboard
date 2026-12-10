@@ -1,6 +1,8 @@
 """量两个实际焊盘之间的铜线中心线，按层报告，并列出该网其余中心线。单位 mm。"""
 import argparse
 from collections import defaultdict, deque
+from itertools import count
+from heapq import heapify, heappop, heappush
 import json
 import math
 from pathlib import Path
@@ -115,7 +117,23 @@ def measure(data, net, first, last):
         length,ly=graph[u][v]
         if ly is not None:
             measured[ly]+=length
-    return {"net":net,"from":first,"to":last,"landEdgeToEdgeMm":round(sum(measured.values())*MIL,4),
+    # Distance along the actual conductor from each other contact to this specific through path.
+    # Zero-weight pad edges join traces in copper. A coincident XY on two SMD layers stays separate.
+    seq=count()
+    distances={u:0.0 for u in path}
+    frontier=[(0.0,next(seq),u) for u in path]
+    heapify(frontier)
+    while frontier:
+        dist,_,u=heappop(frontier)
+        if dist!=distances[u]:continue
+        for v,(length,layer) in graph[u].items():
+            trial=dist+length
+            if v not in distances or trial<distances[v]:
+                distances[v]=trial
+                heappush(frontier,(trial,next(seq),v))
+    leads={r:round(distances[("pad",r)]*MIL,4) for r in sorted(terminals)
+           if r not in (first,last) and ("pad",r) in distances}
+    return {"net":net,"from":first,"to":last,"padBranchMm":leads,"landEdgeToEdgeMm":round(sum(measured.values())*MIL,4),
             "byEditorLayerMm":{k:round(v*MIL,4) for k,v in measured.items()},
             "throughViasOnPath":sum(n[0]=="via" for n in path),"otherCenterlinesMm":round((sum(total.values())-sum(measured.values()))*MIL,4),
             "padsOnNetwork":sorted(terminals),"unreachedPads":sorted(r for r in terminals if ("pad",r) not in parent),

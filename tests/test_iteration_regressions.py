@@ -89,6 +89,19 @@ class CopperEvidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"中心线无法连通"):
                 m.measure(data,"wire","U1.1","U1.2")
 
+    def test_through_route_separates_inline_land_from_a_remote_protection_stub(self):
+        m=script("trace_span")
+        positions={"A":(0,0),"B":(200,0),"INLINE":(75,0),"ESD":(120,55),"OPEN":(120,100)}
+        pads={r:{"pads":[dict(num="1",shape="RECT",x=x,y=y,w=10,h=10,rot=0,layer=1,tht=False,net="D")]}
+              for r,(x,y) in positions.items()}
+        def track(x0,y0,x1,y1):return dict(net="D",layer=1,width=8,x0=x0,y0=y0,x1=x1,y1=y1)
+        geom={"copper":[1,15,16,2],"pads":pads,"lines":[track(0,0,200,0),track(120,0,120,55)],
+              "vias":[],"fills":[],"arcNets":[]}
+        out=m.measure(geom,"D","A.1","B.1")
+        self.assertEqual(out["padBranchMm"],{"ESD.1":round(50*.0254,4),"INLINE.1":0})
+        self.assertEqual(out["unreachedPads"],["OPEN.1"])
+        self.assertAlmostEqual(out["landEdgeToEdgeMm"],180*.0254,4)
+
     def test_common_supply_pad_exits_keep_local_width_and_layer(self):
         m=script("trace_span")
         pad=dict(num="2",x=100,y=100,w=20,h=10,rot=0,shape="RECT",net="VIN",tht=False,layer=1)
