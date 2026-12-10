@@ -158,14 +158,21 @@ def receptacle_paths(data, ref, dp_end, dm_end):
         a, b, net = f"{ref}.A{n}", f"{ref}.B{n}", nt[f"A{n}"]
         if end.rsplit(".", 1)[0] == ref:
             raise ValueError("终点需为连接器之外的同网器件焊盘")
-        spans[side] = {key: measure(data, net, p, q) for key, p, q in (
-            ("bridge", a, b), ("A", a, end), ("B", b, end))}
+        spans[side] = {}
+        for key, p, q in (("bridge", a, b), ("A", a, end), ("B", b, end)):
+            try:
+                spans[side][key] = measure(data, net, p, q)
+            except ValueError as error:
+                spans[side][key] = {"from":p, "to":q, "error":str(error)}
     faces = {}
+    errors = [v["error"] for side in spans.values() for v in side.values() if "error" in v]
     for face in ("A", "B"):
         p, n = (spans[side][face] for side in ("DP", "DM"))
+        if "error" in p or "error" in n:
+            continue
         faces[face] = {"planarSkewMm": round(abs(p["landEdgeToEdgeMm"] - n["landEdgeToEdgeMm"]), 4),
                        "viaCounts": [p["throughViasOnPath"], n["throughViasOnPath"]]}
-    return {"connector": ref, "spans": spans, "orientations": faces,
+    return {"connector": ref, "spans": spans, "orientations": faces, "measurementErrors": errors,
             "scope": "PCB 直线中心线，扣除焊盘内部，不计孔桶。每个插向分别量到指定的第一对焊盘。"
                      "跨器件后续走线、有效线距、参考地、两面阻抗及实物通信仍需单独验证。"}
 

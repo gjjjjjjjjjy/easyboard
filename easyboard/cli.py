@@ -705,7 +705,7 @@ def cmd_trace_usb_c(a) -> int:
         print(f"无法测量两种插向：{exc}", file=sys.stderr)
         return 1
     print(json.dumps({**result, "run": str(a.run)}, ensure_ascii=False, indent=2))
-    return 0
+    return int(bool(result["measurementErrors"]))
 
 
 def cmd_plan(a) -> int:

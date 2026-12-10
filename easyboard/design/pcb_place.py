@@ -1110,7 +1110,7 @@ def pads_from_plan(fps: dict[str, dict], plan: dict) -> dict:
         for p in fp["pads"]:
             dx, dy = rot_vec(p["dx"], p["dy"], pl["rotation"], plan["rotationDirection"])
             ps.append({"num": p["num"], "x": round(pl["x"] + dx, 2), "y": round(pl["y"] + dy, 2),
-                       "rot": ((p["rot"] or 0) + pl["rotation"]) % 360, "w": p["w"], "h": p["h"], "net": p["net"], "tht": p.get("tht", False)})
+                       "rot": ((p["rot"] or 0) + pl["rotation"]) % 360, "w": p["w"], "h": p["h"], "net": p["net"], "tht": p.get("tht", False), **{k:p[k] for k in ("layer","shape") if k in p}})
         out[pl["ref"]] = {"x": pl["x"], "y": pl["y"], "rotation": pl["rotation"], "pads": ps}
     return out
 

@@ -192,7 +192,8 @@ def load_footprints(path) -> tuple[dict, str]:
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     if "output" in d:  # 运行步骤文件
         d = d["output"]
-    fps = {r: {"primitiveId": v.get("primitiveId"), "pads": [{k: p.get(k) for k in ("num", "dx", "dy", "rot", "w", "h", "net", "tht")}
+    fps = {r: {"primitiveId": v.get("primitiveId"), "pads": [{**{k: p.get(k) for k in ("num", "dx", "dy", "rot", "w", "h", "net", "tht")},
+                                                              **{k:p[k] for k in ("layer","shape") if k in p}}
                                                               for p in v["pads"]]} for r, v in d["footprints"].items()}
     return fps, d["rotation"]
 

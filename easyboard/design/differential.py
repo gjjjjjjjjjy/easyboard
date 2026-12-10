@@ -51,6 +51,7 @@ def _legs(pair):
     ps,ns=pair["pads"]
     for i in range(len(ps)-1):
         yield {**pair,"pads":[ps[i:i+2],ns[i:i+2]],"endpoints":[s[i:i+2] for s in pair["endpoints"]],
+               "launchClearanceMil":pair.get("launchClearanceMil",0.0) if i==0 else 0.0,
                "terminalLayers":(pair["terminalLayers"][0] if i==0 else None,
                                  pair["terminalLayers"][1] if i+2==len(ps) else None)}
 
@@ -180,7 +181,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
     # Express the arrival tangent in the departure frame, keeping P on the same side.
     arrival=(0.0,-math.copysign(1.0,dot(nx,forward))) if orthogonal else (1.0,0.0)
     arrival_world=(arrival[0]*forward[0]+arrival[1]*normal[0], arrival[0]*forward[1]+arrival[1]*normal[1])
-    head=straight_escape(start,a,forward,normal)
+    head=max(pair.get("launchClearanceMil",0.0), straight_escape(start,a,forward,normal))
     tail=straight_escape(end,b,(-arrival_world[0],-arrival_world[1]),nx)
     left=head+lead0
     right=length-arrival[0]*(tail+lead1)
@@ -303,7 +304,95 @@ def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[lis
     return tracks, vias
 
 
+def _mirror_endpoints(ends):
+    """只识别同一 USB-C 母座的标准 USB2 镜像触点；普通反序焊盘不作此解释。"""
+    if len(ends) != 2 or min(map(len, ends)) < 2:
+        return False
+    names = [[pin.rsplit(".", 1) for pin in side[:2]] for side in ends]
+    if len({ref for side in names for ref, _ in side}) != 1:
+        return False
+    rows = [tuple(pair[1] for pair in row) for row in zip(*names)]
+    return set(rows) == {("A6", "A7"), ("B6", "B7")}
+
+
+def _mirror_links(pair, board, pads, occupied, via_obs, slots):
+    """在两极各自的焊盘端头外短接，然后从第二组触点成对出线。几何单位 mil。"""
+    p, n = pair["positive"], pair["negative"]
+    lands = pair["pads"]
+    if any("layer" not in pad for side in lands for pad in side):
+        raise ValueError(f"{pair['name']} 需要镜像触点的实际层号，请用同版 pcb_prepare 原生封装读回")
+    layer = lands[0][0]["layer"]
+    wanted = pair["terminalLayers"][0]
+    layer_for = dict(zip(("top", "bottom"),pair["references"]))
+    if wanted is not None and layer != layer_for[wanted]:
+        raise ValueError(f"{pair['name']} 的指定起始层 {wanted} 与母座触点实际铜层 {layer} 不符")
+    if any(pad["tht"] or pad["layer"] != layer for side in lands for pad in side):
+        raise ValueError(f"{pair['name']} 的镜像短接需要同一外层上的四个独立贴片触点")
+    width = pair["widthMil"]
+    pads_on_layer = {r: {"pads": [v for v in comp["pads"] if v["tht"] or v.get("layer",1)==layer]}
+                     for r, comp in pads.items()}
+    def shape(net, pins, side, sign, extra):
+        a, b = map(_point, side)
+        dx, dy = b[0]-a[0], b[1]-a[1]
+        length = math.hypot(dx, dy)
+        if length < width or min(abs(dx), abs(dy)) > 0.2:
+            return
+        ux, uy = dx/length, dy/length
+        # 固定在板坐标中的法向，两极的同号表示同侧，与各自引脚编号方向无关。
+        nx, ny = ((0,sign) if abs(dx)>abs(dy) else (sign,0))
+        boxes = [_pad_box(v) for row in lands for v in row]
+        end = max((bb[2]-bb[0])*abs(nx)/2 + (bb[3]-bb[1])*abs(ny)/2 for bb in boxes)
+        span = end + TRACK_CLEAR + width/2 + extra
+        cut = min(length/3, span/3)
+        def pt(base,h,z):
+            return (round(base[0]+h*nx+z*ux,3), round(base[1]+h*ny+z*uy,3))
+        points = [a, pt(a,span-cut,0), pt(a,span,cut), pt(b,span,-cut), pt(b,span-cut,0), b]
+        ln = sum(map(math.dist, points, points[1:]))
+        if ln/MM <= 3.5:
+            return {"net":net,"layer":layer,"points":points,"width":width,"from":pins[0],"to":pins[1],
+                    "shape":"USB-C 同极短接","lengthMil":ln}
+    for sign in (-1, 1):
+        for extra in (0.1, width/2, width):
+            links = []
+            for i, (net, flip) in enumerate(((p, sign), (n, -sign))):
+                tr = shape(net, pair["endpoints"][i], lands[i], flip, extra)
+                if tr is None:
+                    break
+                obs = Obstacles(pads_on_layer, board, [], None,
+                                existing=[q for q in occupied if q.get("layer",1)==layer]+track_segments(links),
+                                existing_vias=via_obs, slots=slots)
+                if obs.clear(net,tr["points"],width,identify_pad=True):
+                    break
+                links.append(tr)
+            if len(links)==2:
+                yield links
+
+
 def _route_group(group, pads, board, existing, existing_vias, slots):
+    if len(group["endpoints"][0])<3 or not _mirror_endpoints(group["endpoints"]):
+        return _route_group_legs(group, pads, board, existing, existing_vias, slots)
+    bridge = next(_legs(group))
+    rest = {**group, "pads":[s[1:] for s in group["pads"]], "endpoints":[s[1:] for s in group["endpoints"]]}
+    issues = []
+    for links in _mirror_links(bridge, board, pads, existing, existing_vias, slots):
+        # 从插座端头到四脚局部短接外才开始收拢。否则两条新线会切过相邻的同组触点。
+        dx = abs(bridge["pads"][0][0]["x"]-bridge["pads"][0][1]["x"])
+        dy = abs(bridge["pads"][0][0]["y"]-bridge["pads"][0][1]["y"])
+        axis = 1 if dx>dy else 0
+        span = max(abs(pt[axis]-tr["points"][0][axis]) for tr in links for pt in tr["points"])
+        rest["launchClearanceMil"] = span + TRACK_CLEAR
+        try:
+            tracks, vias = _route_group_legs(rest,pads,board,existing+track_segments(links),existing_vias,slots)
+        except ValueError as err:
+            issues.append(str(err))
+            continue
+        return links+tracks, vias
+    if issues:
+        raise ValueError(f"{group['name']} 镜像短接之后的出线走廊受阻：{issues[0]}")
+    raise ValueError(f"{group['name']} 在连接器两侧均找不到满足 3.5 mm 和铜间距的同极短接线：{bridge['endpoints']}")
+
+
+def _route_group_legs(group, pads, board, existing, existing_vias, slots):
     tracks, vias = [], []
     for pair in _legs(group):
         layers = list(pair["references"])
@@ -462,6 +551,42 @@ def check_board(spec, pcb: dict) -> dict:
     fab_stack = profile(spec.copper_layers)["stackups"][spec.stackup_name]
     result = check_pairs(pairs, pcb, ground, fab_stack["thicknessMm"])
     problems, warnings = [], []
+    for pair, row in zip(pairs, result["pairs"]):
+        if len(pair["endpoints"][0])<3 or not _mirror_endpoints(pair["endpoints"]):
+            continue
+        try:
+            from ..skills.easyboard.scripts.trace_span import receptacle_paths
+        except ModuleNotFoundError as error:
+            if error.name != "shapely":
+                raise
+            row["problems"].append("USB-C 两个插向尚未测量，请安装 EasyBoard 的 cam 依赖")
+            continue
+        ref = pair["endpoints"][0][0].rsplit(".",1)[0]
+        try:
+            read = receptacle_paths(pcb,ref,*(side[-1] for side in pair["endpoints"]))
+        except (ValueError, KeyError) as error:
+            row["problems"].append(f"未能核对 USB-C 两个插向的实际铜线：{error}")
+            continue
+        row["usbReceptacle"] = read
+        row["problems"].extend(read["measurementErrors"])
+        for side, endpoints in zip(("DP","DM"),pair["endpoints"]):
+            bridge = read["spans"][side]["bridge"]
+            if "error" not in bridge:
+                length = bridge["landEdgeToEdgeMm"] + bridge["throughViasOnPath"]*fab_stack["thicknessMm"]
+                if length > 3.5:
+                    row["problems"].append(f"{ref} {side} 两镜像触点短接铜长约 {length:.3f} mm，超过 3.5 mm")
+            for face in ("A","B"):
+                span = read["spans"][side][face]
+                if "error" in span:
+                    continue
+                for pin in endpoints[2:-1]:
+                    length = span["padBranchMm"].get(pin)
+                    if length is None or length > 0.00254:
+                        row["problems"].append(f"{face} 面 {side} 到末端的实际路径未经过 {pin}；分支长度 {length} mm")
+        for face, measures in read["orientations"].items():
+            a,b = measures["viaCounts"]
+            if a != b or measures["planarSkewMm"] > pair["maxSkewMm"]:
+                row["problems"].append(f"{ref} {face} 面 P/N 孔数 {a}/{b}、板面长度差 {measures['planarSkewMm']} mm")
     if set(pcb["copper"]) != set(stack["copper"]):
         problems.append("PCB 启用的铜层与板厂叠层不一致")
     measured = measure_stack(pcb["physicalStackup"],stack["copper"],fab_stack["layers"])
@@ -470,7 +595,7 @@ def check_board(spec, pcb: dict) -> dict:
         warnings.append(f"编辑器/订板目标厚度不同（mm）：{', '.join(diff)}。下单需指定 {spec.stackup_name}，阻抗尚未实测")
     elif measured["editorThicknessMatches"] is None:
         warnings.append(f"编辑器物理层厚、顺序或单位未完整读回，下单时按 {spec.stackup_name} 确认叠层")
-    result.update(ok=result["ok"] and not problems,problems=problems,warnings=warnings,stackup=spec.stackup_name,
+    result.update(ok=all(not row["problems"] for row in result["pairs"]) and not problems,problems=problems,warnings=warnings,stackup=spec.stackup_name,
                   layers=stack["copper"],thicknessMm=fab_stack["thicknessMm"],**measured)
     return result
 

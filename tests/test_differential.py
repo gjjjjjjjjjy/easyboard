@@ -43,6 +43,52 @@ class DifferentialTest(unittest.TestCase):
         geometry["vias"].extend({**v, "net": "GND", "type": 0, "d": 23.62} for v in returns)
         return pairs, geometry
 
+    def test_receptacle_bridges_preserve_both_actual_orientations(self):
+        from importlib.util import find_spec
+        if find_spec("shapely") is None:
+            self.skipTest("需要 cam 可选依赖")
+        from easyboard.design.differential import check_board
+        for layers in (4, 6):
+            raw, _ = fixture(layers)
+            raw["parts"] = [{"ref":r,"lcsc":"C1"} for r in ("J1","R1","R2")]
+            paths = [["J1.A6","J1.A7"],["J1.B6","J1.B7"],["R1.1","R2.1"]]
+            raw["nets"] = {"P":[r[0] for r in paths],"N":[r[1] for r in paths],"GND":[]}
+            raw["pcb"]["routing"]["differentialPairs"]=[dict(name="UP",positive="P",negative="N",path=paths)]
+            def pad(num,x,y,net,w,h,rot):
+                return dict(num=num,x=x,y=y,w=w,h=h,rot=rot,net=net,tht=False,layer=1,shape="RECT")
+            pads={"J1":{"pads":[pad(num,600,y,n,10,45,90) for y,num,n in (
+                (370,"B7","N"),(390,"A6","P"),(410,"A7","N"),(430,"B6","P"))]},
+                  "R1":{"pads":[pad("1",320,430,"P",10,20,0)]},"R2":{"pads":[pad("1",320,370,"N",10,20,0)]}}
+            spec=DesignSpec.from_dict(raw)
+            stack=routing_stack(layers,spec.stackup_name)
+            pairs=plan_pairs(spec,pads,stack,"GND")
+            tracks,vias=route_pairs(pairs,pads,(1100,800),[],[],[])
+            self.assertTrue(all(t["lengthMil"]*.0254<3.5 for t in tracks[:2]))
+            geom={"pads":pads,"lines":track_segments(tracks),"vias":vias,"arcNets":[],"copper":stack["copper"],
+                  "physicalStackup":{"layers":[]},"fills":[{"layer":ly,"net":"GND","polygon":[rect(0,0,1100,800)]}
+                  for ly in stack["groundPlanes"]]}
+            result=check_board(spec,geom)
+            self.assertTrue(result["ok"],result)
+            both=result["pairs"][0]["usbReceptacle"]["orientations"]
+            self.assertEqual(set(both),{"A","B"})
+            self.assertLess(both["A"]["planarSkewMm"],1)
+            self.assertEqual(both["B"]["viaCounts"],[0,0])
+            # 主链中心线等长也不能代替翻转插向的实际焊盘边缘间测量。
+            strict=copy.deepcopy(raw)
+            strict["pcb"]["routing"]["differentialPairs"][0]["maxSkewMm"]=.05
+            fail=check_board(DesignSpec.from_dict(strict),geom)
+            self.assertFalse(fail["ok"])
+            self.assertIn("A 面",str(fail["pairs"][0]["problems"]))
+            # 接插件两边都有异网焊盘时保留真正的障碍，不能画穿去完成短接。
+            blocked=copy.deepcopy(pads)
+            blocked["SH1"]={"pads":[pad("1",x,390,"GND",20,140,0) for x in (558,642)]}
+            with self.assertRaisesRegex(ValueError,"同极短接"):
+                route_pairs(pairs,blocked,(1100,800),[],[],[])
+            bottom={**pairs[0],"terminalLayers":("bottom",None)}
+            with self.assertRaisesRegex(ValueError,"指定起始层"):
+                route_pairs([bottom],pads,(1100,800),[],[],[])
+
+
     def test_inline_esd_path_checks_every_physical_pad_and_the_entire_channel(self):
         raw,pads=fixture()
         pair=raw["pcb"]["routing"]["differentialPairs"][0]
