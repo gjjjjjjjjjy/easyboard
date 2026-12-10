@@ -151,12 +151,14 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
     if dot(travel,forward)<0:
         forward = (-forward[0],-forward[1])
     nx = unit(end[1],end[0])
-    if dot(nx,normal) < 0.99999:
+    alignment = dot(nx,normal)
+    orthogonal = abs(alignment)<0.00001
+    if alignment < 0.99999 and not orthogonal:
         raise ValueError(f"{pair['name']} 两端正负焊盘次序或出线方向不同，需为转向或换层保留空间：{pair['endpoints']}")
     length,delta = dot(travel,forward),dot(travel,normal)
     pitch=pair["widthMil"]+pair["gapMil"]
     lead0,lead1=(abs(math.dist(*pp)-pitch)/2 for pp in (start,end))
-    def straight_escape(row, center, direction):
+    def straight_escape(row, center, direction, across_axis):
         # 数据脚之间的额外焊盘（如六脚 USB ESD 的 VBUS）要求两线先平行出脚，再向中间收拢。
         # 投影用实际板坐标的焊盘包围盒，同时覆盖旋转后的封装。
         half=math.dist(*row)/2
@@ -165,7 +167,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
             if net in (pair["positive"],pair["negative"]): continue
             corners=[(x-center[0],y-center[1]) for x in (x0,x1) for y in (y0,y1)]
             along=[dot(c,direction) for c in corners]
-            across=[dot(c,normal) for c in corners]
+            across=[dot(c,across_axis) for c in corners]
             # 细脚距封装需向外展开，两侧相邻的电源或信号脚也可能挡住扇出。
             # 把两线中心从实际脚距到目标节距的扫过范围投影到焊盘列上。
             clearance=TRACK_CLEAR+pair["widthMil"]/2
@@ -175,9 +177,14 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
             if min(along)<=0<=max(along) and (near_launch or between):
                 escape=max(escape,max(along)+TRACK_CLEAR+pair["widthMil"]/2+0.01)
         return escape
-    head=straight_escape(start,a,forward)
-    tail=straight_escape(end,b,(-forward[0],-forward[1]))
-    left,right=head+lead0,length-tail-lead1
+    # Express the arrival tangent in the departure frame, keeping P on the same side.
+    arrival=(0.0,-math.copysign(1.0,dot(nx,forward))) if orthogonal else (1.0,0.0)
+    arrival_world=(arrival[0]*forward[0]+arrival[1]*normal[0], arrival[0]*forward[1]+arrival[1]*normal[1])
+    head=straight_escape(start,a,forward,normal)
+    tail=straight_escape(end,b,(-arrival_world[0],-arrival_world[1]),nx)
+    left=head+lead0
+    right=length-arrival[0]*(tail+lead1)
+    end_y=delta-arrival[1]*(tail+lead1)
     def world(x,y):
         return (round(a[0]+x*forward[0]+y*normal[0],3),round(a[1]+x*forward[1]+y*normal[1],3))
     def same(p,q): return math.dist(p,q)<0.01
@@ -189,7 +196,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
             body=[]
             for k,(x,y) in enumerate(spine):
                 incoming = (1,0) if k==0 else directions[k-1]
-                outgoing = (1,0) if k==len(spine)-1 else directions[k]
+                outgoing = arrival if k==len(spine)-1 else directions[k]
                 scale=off/(1+dot(incoming,outgoing))
                 turn = incoming[0]*outgoing[1]-incoming[1]*outgoing[0]
                 if off*turn < -0.000001:
@@ -204,7 +211,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
                     body.append(world(x-scale*(incoming[1]+outgoing[1]), y+scale*(incoming[0]+outgoing[0])))
             sign=(1,-1)[j]
             path=[start[j],world(head,sign*math.dist(*start)/2)]+body+[
-                world(length-tail,delta+sign*math.dist(*end)/2),end[j]]
+                (end[j][0]-arrival_world[0]*tail,end[j][1]-arrival_world[1]*tail),end[j]]
             pts=[path[0]]
             for p in path[1:]:
                 if not same(p,pts[-1]): pts.append(p)
@@ -218,6 +225,22 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
     peaks=sorted({0,delta,*[origin+s*pitch*k for origin in (0,delta) for s in (-1,1) for k in (2,4,8,16)]},
                  key=lambda y:(abs(y)+abs(delta-y),abs(y)))
     def candidates():
+        if orthogonal:
+            # A 90-degree change of heading uses two 45-degree bends with a straight diagonal.
+            # When the landing faces the opposite way, provide a lateral approach between
+            # two 45-degree transitions and check the whole swept pair against real obstacles.
+            sgn=arrival[1]
+            for excursion in [0,*[pitch*i for i in (2,4,8,12,16,24,32,48)]]:
+                y=-sgn*excursion
+                available=min(right-left-excursion,(end_y-y)*sgn)
+                if available<=0: continue
+                for fraction in (.5,.25,.75,.9,.125):
+                    diagonal=available*fraction
+                    for lead in (0.1,.4,.7):
+                        first=left+(right-left-excursion-diagonal)*lead
+                        yield [(left,0),(first,0),(first+excursion,y),(right-diagonal,y),
+                               (right,y+sgn*diagonal),(right,end_y)]
+            return
         for peak in peaks:
             up,down=abs(peak),abs(delta-peak)
             spare=clearance_run-up-down
@@ -251,7 +274,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
             else: spine.append(v)
         # 内侧偏移线在折点切掉 d*tan(theta/2)。逐段用实际角度核算，避免短段回折，
         # 也避免把不足一个完整节距、却能合法容纳两个 45° 转角的走廊拒掉。
-        dirs=[(1,0)]+[unit(p,q) for p,q in zip(spine,spine[1:])]+[(1,0)]
+        dirs=[(1,0)]+[unit(p,q) for p,q in zip(spine,spine[1:])]+[arrival]
         cut=[pitch/2*abs(u[0]*v[1]-u[1]*v[0])/(1+dot(u,v)) for u,v in zip(dirs,dirs[1:])]
         if any(math.dist(p,q)<=cut[j]+cut[j+1]+0.01 for j,(p,q) in enumerate(zip(spine,spine[1:]))):
             continue

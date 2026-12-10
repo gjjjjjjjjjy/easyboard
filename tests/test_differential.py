@@ -71,6 +71,28 @@ class DifferentialTest(unittest.TestCase):
             with self.assertRaisesRegex(SpecError,"path"):
                 DesignSpec.from_dict(raw)
 
+    def test_quarter_turn_between_perpendicular_pad_rows(self):
+        for layers in (4,6):
+            raw,pads=fixture(layers)
+            raw["pcb"]["routing"]["differentialPairs"][0]["endLayer"]="top"
+            for i,(start,end) in enumerate(zip(pads["H1"]["pads"],pads["H2"]["pads"])):
+                start.update(x=200,y=200+(10,-10)[i],w=10,h=10,tht=False,layer=1)
+                end.update(x=900+(-10,10)[i],y=650,w=10,h=10,tht=False,layer=1)
+            spec=DesignSpec.from_dict(raw)
+            pairs=plan_pairs(spec,pads,routing_stack(layers,spec.stackup_name),"GND")
+            tracks,vias=route_pairs(pairs,pads,(1200,800),[],[],[])
+            geometry={"lines":track_segments(tracks),"vias":vias,"arcNets":[],
+                      "fills":[{"layer":layer,"net":"GND","polygon":[rect(0,0,1200,800)]}
+                               for layer in pairs[0]["references"].values()]}
+            result=check_pairs(pairs,geometry,"GND",1.6)
+            self.assertTrue(result["ok"],result)
+            self.assertEqual(vias,[])
+            self.assertGreater(result["pairs"][0]["skewMm"],0.7)
+            self.assertLess(result["pairs"][0]["skewMm"],0.8)
+            pads["barrier"]={"pads":[dict(pads["H1"]["pads"][0],num="1",net="3V3",x=500,y=400,w=60,h=800)]}
+            with self.assertRaisesRegex(ValueError,"3V3.*barrier"):
+                route_pairs(pairs,pads,(1200,800),[],[],[])
+
     def test_paired_termination_follows_actual_mcu_pad_order(self):
         from easyboard.design.pcb_place import plan_pcb, pads_from_plan, check_pcb, MIL
         def fp(ref, rows):
