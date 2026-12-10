@@ -248,7 +248,7 @@ for (const l of lines) {
 const arcs = await eda.pcb_PrimitiveArc.getAll();
 stats.arcs = arcs.filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
 const invalidLayers = [...new Set([...lines, ...arcs]
-  .filter((x) => st(x, 'Net') && groundPlanes.includes(st(x, 'Layer'))).map((x) => st(x, 'Layer')))];
+  .filter((x) => st(x, 'Net') && st(x, 'Net') !== a.pourNet && groundPlanes.includes(st(x, 'Layer'))).map((x) => st(x, 'Layer')))];
 if (invalidLayers.length) throw new Error(`布线占用了整板参考地层，EDA 图层 ID：${invalidLayers.join('/')}`);
 stats.vias = vias.filter((x) => st(x, 'Net') && !keep.has(st(x, 'Net'))).length;
 stats.orthoRatio = +(stats.orthoMil / Math.max(1, stats.orthoMil + stats.diagMil)).toFixed(3);

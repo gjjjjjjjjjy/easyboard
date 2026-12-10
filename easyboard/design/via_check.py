@@ -4,7 +4,7 @@
 所以由程序自己核对，不看网络：任何网络的过孔，只要孔环（外径）与非通孔焊盘的铜重叠就记一条。
 
 不算问题、单独计数的：布线后过孔步骤（design/stitching.py，V3）有意打在散热焊盘里的地过孔——
-过孔与焊盘同网络、焊盘是该器件的散热焊盘（stitching.thermal_pad 的判定）。这些下单时要选塞孔或盖油（DFM-03）。
+过孔与焊盘同网络、焊盘是该器件的散热焊盘（stitching.thermal_pad 的判定）。焊盘的钢网、钻孔与填孔盖铜工艺需一起核对（DFM-03）。
 
 焊盘按外接矩形（含 90° 旋转）计算：圆形与椭圆焊盘四角、多边形焊盘（外接框）会偏严；通孔焊盘不参与。单位 mil，
 pads 与 vias 须在同一坐标系。
@@ -49,11 +49,11 @@ def via_in_pad(pads: dict, vias: list[dict]) -> dict:
 
 def summarize(res: dict) -> str:
     n, t = len(res["overlaps"]), len(res["thermal"])
-    head = f"过孔 {res['vias']} 个" + (f"，其中 {t} 个有意打在散热焊盘内（下单选塞孔或盖油，DFM-03）" if t else "")
+    head = f"过孔 {res['vias']} 个" + (f"，其中 {t} 个有意打在散热焊盘内（核对钢网和填孔盖铜工艺，DFM-03）" if t else "")
     if not n:
         return head + "；没有过孔压在其他贴片焊盘上"
     pads = sorted({o["pad"] for o in res["overlaps"]})
-    return head + f"；⚠ {n} 个过孔压在贴片焊盘上（{'、'.join(pads[:6])}{'…' if len(pads) > 6 else ''}）：焊锡会顺孔流走，需挪出焊盘或下单选塞孔 [DFM-03]"
+    return head + f"；⚠ {n} 个过孔压在贴片焊盘上（{'、'.join(pads[:6])}{'…' if len(pads) > 6 else ''}）：核对钻孔、阻焊及锡膏开口，优先移出焊盘。保留开放焊盘中的同网孔须确认填孔、电镀铜盖帽 [DFM-03]"
 
 
 def lint_items(res: dict, code: str = "R40") -> list[dict]:
@@ -63,8 +63,8 @@ def lint_items(res: dict, code: str = "R40") -> list[dict]:
         shown = "；".join(f"{o['pad']}（焊盘 {o['padNet'] or '无网络'}，过孔 {o['viaNet'] or '无网络'}，({o['x']:g}, {o['y']:g}) mil）" for o in res["overlaps"][:8])
         out.append({"level": "warn", "code": code,
                     "message": f"{len(res['overlaps'])} 个过孔压在贴片焊盘上：{shown}"
-                               + ("…" if len(res["overlaps"]) > 8 else "") + "。回流焊时焊锡顺孔流走，少锡、虚焊 [DFM-03]；挪到焊盘外用短线连接，或在下单页选择过孔塞孔 / 盖油"})
+                               + ("…" if len(res["overlaps"]) > 8 else "") + "。此项按过孔外环与焊盘包围框检查。请对照实际钻孔、阻焊和锡膏层。异网铜重叠需改线；同网孔优先移出焊盘，用短线连接。保留焊盘内的孔时与板厂确认填孔、电镀铜盖帽工艺（POFV）[DFM-03]"})
     if res["thermal"]:
         out.append({"level": "info", "code": code,
-                    "message": f"{len(res['thermal'])} 个过孔有意打在散热焊盘内（{'、'.join(sorted({o['pad'] for o in res['thermal']}))}）：下单时选塞孔或盖油 [DFM-03]"})
+                    "message": f"{len(res['thermal'])} 个过孔有意打在散热焊盘内（{'、'.join(sorted({o['pad'] for o in res['thermal']}))}）：核对器件推荐钢网和下单工艺，需要可焊平面时采用填孔、电镀铜盖帽（POFV）[DFM-03]"})
     return out

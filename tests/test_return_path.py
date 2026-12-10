@@ -49,6 +49,17 @@ class ReturnPath(unittest.TestCase):
             self.assertFalse(surfaces["G1"].covers(Point(5.6, 5)))
             roots = module.components(surfaces, barrels, [("G1", 4.5, 5), ("GBL", 4.5, 5)])
             self.assertEqual(roots[0], roots[1])
+            z.writestr("Drill_PTH_Through_Via.DRL", drill)
+            _, checked = module.read_artwork(z)
+            self.assertEqual(len(checked), 1)
             z.writestr("old/Drill_PTH_Through.DRL", drill)
             with self.assertRaisesRegex(ValueError, "重名"):
+                module.read_artwork(z)
+
+        with ZipFile(BytesIO(), "w") as z:
+            for layer in module.LAYERS:
+                z.writestr("copper." + layer, gerber)
+            z.writestr("Drill_PTH_Through.DRL", drill)
+            z.writestr("Drill_PTH_Through_Via.DRL", drill.replace("C0.300", "C0.200"))
+            with self.assertRaisesRegex(ValueError, "孔径不符"):
                 module.read_artwork(z)

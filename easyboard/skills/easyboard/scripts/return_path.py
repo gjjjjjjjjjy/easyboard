@@ -51,16 +51,22 @@ def read_artwork(archive):
         raise ValueError(f"钻孔文件重名，需确认唯一的下单版本：{drill_files}")
     plated = "Drill_PTH_Through.DRL"
     plain = "Drill_NPTH_Through.DRL"
-    if plated not in drills or set(drills) - {plated, plain}:
+    via_table = "Drill_PTH_Through_Via.DRL"
+    if plated not in drills or set(drills) - {plated, plain, via_table}:
         raise ValueError(f"需要已核对的通孔下单包，钻孔文件为 {list(drills)}")
-    barrels, holes = [], []
-    for name, path in drills.items():
-        drill = ExcellonFile.from_string(archive.read(str(path)).decode("ascii"), plated=name == plated)
-        for obj in drill.objects:
-            hole = union_all([primitive(p) for p in obj.to_primitives(unit=MM)])
-            holes.append(hole)
-            if name == plated:
-                barrels.append(hole.boundary)
+    def openings(name):
+        drill = ExcellonFile.from_string(archive.read(str(drills[name])).decode("ascii"), plated=name != plain)
+        return [union_all([primitive(p) for p in obj.to_primitives(unit=MM)]) for obj in drill.objects]
+
+    plated_holes = openings(plated)
+    if via_table in drills:
+        # 4.1.126 可同时导出总电镀孔表和过孔子表。核对几何完全相同，再只按总表计数。
+        tree = STRtree(plated_holes)
+        for hole in openings(via_table):
+            if not any(plated_holes[i].equals(hole) for i in tree.query(hole)):
+                raise ValueError(f"过孔子表与总电镀孔表的坐标或孔径不符：{hole.bounds}")
+    barrels = [hole.boundary for hole in plated_holes]
+    holes = plated_holes + (openings(plain) if plain in drills else [])
     void = union_all(holes)
     return {k: image.difference(void) for k, image in images.items()}, barrels
 

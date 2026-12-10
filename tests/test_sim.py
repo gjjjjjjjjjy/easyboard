@@ -89,6 +89,11 @@ class ModelTest(unittest.TestCase):
         self.assertIn("Brect_D71 raw 5v", model["netlist"])
         self.assertNotIn("Vsrc_J71", model["netlist"])
         self.assertNotIn("unmodeledSupplyPaths", model["meta"])
+        for label in ("C", "Cathode"):
+            native["C8678"]["pins"][0]["pinName"] = label
+            labeled = build_model(spec, parts, symbols=native)
+            self.assertIn("Brect_D71 raw 5v", labeled["netlist"])
+            self.assertNotIn("Vsrc_J71", labeled["netlist"])
         unknown = build_model(spec, parts)
         self.assertNotIn("Vsrc_J71", unknown["netlist"])
         self.assertIn("D71 (C8678)", " ".join(unknown["meta"]["unmodeledSupplyPaths"]))

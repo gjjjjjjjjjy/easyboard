@@ -124,13 +124,67 @@ def _check_described_pinouts(spec: DesignSpec, pins: dict) -> list[dict]:
 MUST_CONNECT = re.compile(r"^(?:[ADP]?(?:GND|VSS|VCC|VDD|VBUS|VIN)(?:[A-Z]{0,2}|[_\-]?\d+[A-Z]?|[_\-].*)?|CC[12]?)$", re.I)
 
 
+# Pin pairs are read from the native symbol only for verified high-speed hub SKUs.
+USB_HUB_SYMBOLS = {"C9359", "C633333", "C220747"}
+
+
+def _usb_pair_warnings(spec, part, symbol, pin_nets):
+    if part.lcsc not in USB_HUB_SYMBOLS:
+        return []
+    buses = {}
+    for pin in symbol:
+        name = pin["pinName"].split("/")[0]
+        match = re.fullmatch(r"D([PM])(U|[1-4])", name) if part.lcsc == "C9359" else re.fullmatch(r"USBD([PM])_(UP|DN[1-4])", name)
+        if match:
+            polarity, port = match.groups()
+            buses.setdefault(port, {})[polarity] = str(pin["pinNumber"])
+    declared = {(pair.positive, pair.negative) for pair in spec.differential_pairs}
+    warnings = []
+    for port, pins in buses.items():
+        if set(pins) != {"P", "M"}:
+            continue
+        ends = [f"{part.ref}.{pins[side]}" for side in ("P", "M")]
+        pair = tuple(pin_nets.get(end) for end in ends)
+        if None in pair or pair[0] == pair[1] or pair in declared:
+            continue
+        warnings.append({"level": "warn", "code": "L22", "pins": ends,
+                         "message": f"高速 USB {part.ref} {port} 的 D+/D− 分别接 {pair[0]} / {pair[1]}。"
+                         "请在 pcb.routing.differentialPairs 按极性声明这一段，串阻两侧与 Type-C 两种插向分别沿成板铜线核对。"})
+    return warnings
+
+
+def _external_fe_supply(spec, part, symbol, pin_nets, geometry):
+    # FE1.1s Rev. B SSOP-28, p.8: leave VDD5 open when VD33F is externally supplied.
+    vdd5 = f"{part.ref}.20"
+    if part.lcsc != "C9359" or vdd5 not in spec.no_connect:
+        return set()
+    names = {str(pin["pinNumber"]): pin["pinName"] for pin in symbol}
+    if names.get("20") != "VDD5" or names.get("21") != "VD33F":
+        return set()
+    rail = pin_nets.get(f"{part.ref}.21")
+    if rail is None:
+        return set()
+    props = spec.net_props.get(rail, {})
+    source = props.get("source")
+    if source == part.ref or props.get("voltageV") != 3.3:
+        return set()
+    outputs = {str(pin["pinNumber"]) for pin in geometry.get(source, {}).get("pins", [])
+               if pin.get("pinName") in {"OUT", "VOUT", "VO"}}
+    if any(f"{source}.{n}" in spec.nets[rail] for n in outputs):
+        return {vdd5}
+    return set()
+
+
 def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
     """画图前用符号核对必接引脚、普通悬空及 noConnect 中的实际脚号。"""
-    used = {e for ends in spec.nets.values() for e in ends}
+    pin_nets = {e: net for net, ends in spec.nets.items() for e in ends}
+    warnings = []
     bad, rest, unknown_nc, unknown_wired = [], [], [], []
     by_ref = spec.pins_by_ref()
     for p in spec.parts:
         sym = [q for q in (geom.get(p.ref) or {}).get("pins") or []]
+        warnings.extend(_usb_pair_warnings(spec, p, sym, pin_nets))
+        intentional = _external_fe_supply(spec, p, sym, pin_nets, geom)
         pin_numbers = {str(q["pinNumber"]) for q in sym}
         if pin_numbers:
             unknown_nc.extend(sorted(e for e in spec.no_connect
@@ -138,7 +192,7 @@ def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
             unknown_wired.extend(f"{p.ref}.{n}" for n in sorted(by_ref[p.ref].keys() - pin_numbers))
         for q in sym:
             pin = f"{p.ref}.{q['pinNumber']}"
-            if pin in used:
+            if pin in pin_nets or pin in intentional:
                 continue
             name = str(q.get("pinName") or "")
             label = f"{pin}（{name}）" if name and name != str(q["pinNumber"]) else pin
@@ -160,7 +214,7 @@ def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
         out.append({"level": "warn", "code": "L16", "pins": rest,
                     "message": f"未接的引脚 {len(rest)} 个：{'、'.join(rest[:12])}{' 等' if len(rest) > 12 else ''}"
                                "；有意不接的写进 noConnect，否则补上连接（完整列表见本步输出 pins）"})
-    return out
+    return out + warnings
 
 
 def summarize(items: list[dict]) -> str:

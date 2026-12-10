@@ -1,6 +1,8 @@
 """电源入口中已核实的串联通路，用于额定正向、室温静态压降分析。"""
 from collections import defaultdict
 
+from .circuits import diode_pin_numbers
+
 
 # SART S1206-S revision D, p.1, Max Cold DCR at 25 °C (test current ≤10% of fuse rating).
 # TECH PUBLIC device data sheets, RDS(on) at VGS = -4.5 V, 25 °C; verify this bias after solving.
@@ -21,6 +23,7 @@ def supply_paths(spec, pins, parts, rails, node, values, *, symbol_names=None):
         nets = pins.get(ref, {})
         names = {label.upper(): nets[pin] for pin, label in names_by_ref.get(ref, {}).items() if pin in nets}
         params = parts.get(part.lcsc, {}).get("params", {})
+        diode = diode_pin_numbers(names_by_ref.get(ref, {}))
         if part.lcsc in FUSE_COLD_OHM and set(nets) == {"1", "2"}:
             a, b = nets["1"], nets["2"]
             if a not in rails or b not in rails: continue
@@ -29,13 +32,13 @@ def supply_paths(spec, pins, parts, rails, node, values, *, symbol_names=None):
             notes.append(f"{ref} 按 {model} 的 25 °C 最大冷态电阻 {resistance:g} Ω；发热和熔断时间需另核")
             links[b].add(a)
         elif ("Current - Rectified" in params and len(set(nets.values())) == 2
-              and set(nets.values()) <= set(rails) and not {"A", "K"} <= set(names)):
+              and set(nets.values()) <= set(rails) and diode is None):
             unresolved.append(f"{ref} ({part.lcsc}) 连接两路电源，缺少阳极 A / 阴极 K 的焊盘证据；"
                               "请读取原生符号或按手册标明极性。诊断排针不能代替供电入口。")
             directed_outputs.update(nets.values())
             continue
-        elif set(names) >= {"A", "K"} and "Voltage - Forward(Vf@If)" in params:
-            a, b = names["A"], names["K"]
+        elif diode is not None and set(diode) <= set(nets) and "Voltage - Forward(Vf@If)" in params:
+            a, b = (nets[number] for number in diode)
             if a not in rails or b not in rails: continue
             vi = values(params["Voltage - Forward(Vf@If)"])
             if len(vi)!=2 or min(vi)<=0:

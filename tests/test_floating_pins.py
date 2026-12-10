@@ -100,6 +100,34 @@ class FloatingPinsTest(unittest.TestCase):
             DesignSpec.from_dict(d)
         self.assertEqual(len(cm.exception.problems), 2)
 
+    def test_external_3v3_mode_requires_real_separate_source_and_explicit_nc(self):
+        from easyboard.design.spec import Part
+        spec = DesignSpec("hub", "", (50, 50), [Part("U1", "C9359"), Part("U2", "C51118")],
+                          {"rail": ["U1.21", "U2.5"]}, no_connect={"U1.20"})
+        geometry = {"U1": {"pins": [{"pinNumber": str(n), "pinName": k} for n, k in
+                                     [(20, "VDD5"), (21, "VD33F"), (1, "VSS")]]}}
+        geometry["U2"] = {"pins": [{"pinNumber": "5", "pinName": "VOUT"}]}
+        for source, value, required in [("U1", 3.3, True), ("U2", 5, True), ("J9", 3.3, True), ("U2", 3.3, False)]:
+            spec.net_props["rail"] = {"source": source, "voltageV": value}
+            pins = next(i["pins"] for i in floating_pins(spec, geometry) if i["code"] == "L15")
+            self.assertEqual("U1.20（VDD5）" in pins, required)
+            self.assertIn("U1.1（VSS）", pins)
+        spec.no_connect.clear()
+        self.assertIn("U1.20（VDD5）", floating_pins(spec, geometry)[0]["pins"])
+
+    def test_high_speed_hub_pair_coverage_uses_symbol_polarity_and_actual_nets(self):
+        from easyboard.design.spec import Part, DifferentialPair
+        for sku, p, m in [("C9359", "DP1", "DM1"), ("C220747", "USBDP_DN1/PRT_DIS_P1", "USBDM_DN1/PRT_DIS_M1"),
+                          ("C633333", "USBDP_UP", "USBDM_UP")]:
+            spec = DesignSpec("hub", "", (50, 50), [Part("HUB", sku)], {"foo": ["HUB.5"], "bar": ["HUB.4"]})
+            geometry = {"HUB": {"pins": [{"pinNumber": "5", "pinName": p}, {"pinNumber": "4", "pinName": m}]}}
+            spec.differential_pairs = [DifferentialPair("reversed", "bar", "foo", 1)]
+            self.assertEqual([i["pins"] for i in floating_pins(spec, geometry) if i["code"] == "L22"], [["HUB.5", "HUB.4"]])
+            spec.differential_pairs = [DifferentialPair("declared", "foo", "bar", 1)]
+            self.assertEqual(floating_pins(spec, geometry), [])
+            spec.nets = {"disable": ["HUB.5", "HUB.4"]}
+            self.assertEqual(floating_pins(spec, geometry), [])
+
     def test_power_pin_name_variants(self):
         from easyboard.design.lint import MUST_CONNECT
         for name in ("GND", "AGND", "VSS_1", "VDD", "VDDA", "VCC2", "VBUS", "CC1", "CC"):

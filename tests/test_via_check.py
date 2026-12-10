@@ -48,6 +48,14 @@ class ViaInPadTest(unittest.TestCase):
         self.assertIn("DFM-03", msg)
         self.assertIn("有意打在散热焊盘内", msg)
 
+    def test_release_guidance_distinguishes_copper_overlap_and_solderable_via_process(self):
+        pads = {"D3": {"pads":[pad("1", 40, 50, "5V_OR", 79, 79)]}}
+        result = via_in_pad(pads, [via(58, 25, "5V_OR")])
+        msg = lint_items(result)[0]["message"]
+        self.assertIn("填孔、电镀铜盖帽", msg)
+        self.assertIn("异网铜重叠需改线", msg)
+        self.assertIn("过孔外环", msg)
+
     def test_clean_board(self):
         pads = {"R1": {"pads": [pad("1", 100, 100, "SIG")]}}
         r = via_in_pad(pads, [via(200, 200, "GND")])

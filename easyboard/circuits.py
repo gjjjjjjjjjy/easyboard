@@ -471,6 +471,11 @@ def diode_ends(lcsc: str) -> tuple[str, str] | None:
     同系列不同料号的脚序可能相反（SMBJ24A 1 = K，SMBJ28A 1 = A），所以按脚名找，不按脚号。"""
     from . import library
     pins = next((p.get("pins") or {} for p in library.parts() if p["lcsc"] == lcsc), {})
+    return diode_pin_numbers(pins)
+
+
+def diode_pin_numbers(pins: dict) -> tuple[str, str] | None:
+    """Resolve polarity from actual symbol names. Ambiguous labels provide no polarity evidence."""
     a = [n for n, v in pins.items() if str(v).upper() in ("A", "ANODE")]
     k = [n for n, v in pins.items() if str(v).upper() in ("K", "C", "CATHODE")]
     return (a[0], k[0]) if len(a) == 1 and len(k) == 1 else None
