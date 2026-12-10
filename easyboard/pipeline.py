@@ -186,9 +186,9 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
         s["summary"] = "；".join(failures) if failures else f"{len(result['pairs'])} 对线宽、线距、等长、参考地和换层回流通过"
 
 
-def route_job_budgets(layers: int, jobs: int) -> tuple[int, int]:
+def route_job_budgets(layers: int, jobs: int, seconds: int | None = None) -> tuple[int, int]:
     """每个 EDA 作业的时间以及包含所有作业、重铺铜和保存的 CLI 请求预算（毫秒）。"""
-    per_job = 900_000 if layers > 2 else 300_000
+    per_job = seconds * 1000 if seconds is not None else (900_000 if layers > 2 else 300_000)
     return per_job, jobs * per_job + 120_000
 
 
@@ -272,9 +272,10 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
                     "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"],
                     "tracks": [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]],
                     "signalVias": rp["direct"].get("vias", []), "teardrops": rp.get("teardrops", [])}
-        route_in["timeoutMs"] = 900000
         with log.step("pcb_route", route_in) as s:
-            r = sess.invoke("pcb_route", route_in, 960000)
+            per_job, request_ms = route_job_budgets(spec.copper_layers, 2 if route_in["fallbackEngine"] else 1, spec.routing.get("engineTimeoutSeconds"))
+            route_in["timeoutMs"] = per_job
+            r = sess.invoke("pcb_route", route_in, request_ms)
             shape_summary = clean_route_shape(sess, r, rp, pads, board_mil)
             report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
             s["output"] = {**r, "drcSummary": report["pcbDrc"]}
@@ -1105,13 +1106,12 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 classes = rp["widthClasses"]
                 tracks = [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]]
                 with log.step("pcb_reroute", {"style": route_style, "classes": classes, "tracks": tracks}) as s:
-                    per_job, request_ms = route_job_budgets(spec.copper_layers, 2 if rp["fallbackEngine"] else 1)
+                    per_job, request_ms = route_job_budgets(spec.copper_layers, 2 if rp["fallbackEngine"] else 1, spec.routing.get("engineTimeoutSeconds"))
                     r = sess.invoke("pcb_route", {"timeoutMs":per_job, "slotExclusions": routing_exclusions(slots, box[:2]), "pourNet": pour, "createGround": False, "clearSignal": True,
                                                   "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"], "tracks": tracks,
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],
-                                                  "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil"),
-                                                  "timeoutMs": 900000}, 960000)
+                                                  "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil")}, request_ms)
                     shape_summary = clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
                     report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
                     cats = report["pcbDrc"].get("byCategory") or {}

@@ -41,6 +41,21 @@ class PinEvidence(unittest.TestCase):
             self.assertGreater(window, 300000)
             self.assertGreater(request, window * count)
 
+    def test_explicit_native_job_budget_matches_spec_and_cli(self):
+        from easyboard.design.spec import DesignSpec,SpecError
+        from easyboard.pipeline import route_job_budgets
+        from pathlib import Path
+        import json
+        d=json.loads((Path(__file__).resolve().parents[1]/"examples/stm32-min/spec.json").read_text())
+        cfg=d.setdefault("pcb",{}).setdefault("routing",{})
+        cfg["engineTimeoutSeconds"]=2400
+        sp=DesignSpec.from_dict(d)
+        self.assertEqual(route_job_budgets(4,2,sp.routing["engineTimeoutSeconds"]),(2400000,4920000))
+        for invalid in (0,-2,True,8.5,"900"):
+            cfg["engineTimeoutSeconds"]=invalid
+            with self.assertRaisesRegex(SpecError,"engineTimeoutSeconds"):
+                DesignSpec.from_dict(d)
+
     def test_separate_transceiver_power_domains(self):
         s=DesignSpec.from_dict({"project":{"name":"domains"},"parts":[{"ref":"U1","lcsc":"C5342108"},{"ref":"J1","lcsc":"C492405"}],
           "nets":{"5V":["J1.1","U1.3"],"3V3":["J1.2","U1.5"],"GND":["U1.2","J1.3"]},

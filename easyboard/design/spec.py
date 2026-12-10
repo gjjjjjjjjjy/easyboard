@@ -155,6 +155,10 @@ class DesignSpec:
             no_connect.add(str(e))
 
         routing = dict((d.get("pcb") or {}).get("routing") or {})
+        if "engineTimeoutSeconds" in routing:
+            seconds=routing["engineTimeoutSeconds"]
+            if type(seconds) is not int or seconds<=0:
+                problems.append("pcb.routing.engineTimeoutSeconds 需要正整数秒")
         pairs = parse_differential_pairs(routing.get("differentialPairs", []), nets, stackup_name, problems)
         pin_names = {r: {str(k): str(v) for k, v in m.items()} for r, m in (d.get("pinNames") or {}).items()}
 
