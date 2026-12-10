@@ -101,12 +101,33 @@ def components(images, barrels, probes):
     return result
 
 
+def island_spacing(images, barrels, local, main, layer, bounds):
+    """量虚拟开路后属于两侧的真实铜面之间的间隙。bounds 为预定汇合点外的测量区域。"""
+    from shapely.ops import nearest_points
+    x0,y0,x1,y1 = bounds
+    if x0 >= x1 or y0 >= y1:
+        raise ValueError("测量窗口宽高须为正")
+    pieces = list(polygons(images[layer].intersection(box(*bounds))))
+    probes = [local,main] + [(layer,p.representative_point().x,p.representative_point().y) for p in pieces]
+    group = components(images, barrels, probes)
+    if group[0] == group[1]:
+        raise ValueError("虚拟切割后地岛仍连着主地，无法分别量两侧铜面")
+    sides = [[p for label,p in zip(group[2:],pieces) if label == key] for key in group[:2]]
+    if not all(sides):
+        return {"layer":layer, "windowMm":bounds, "measured":False,"reason":"测量窗口没有同时覆盖地岛和主地的铜面"}
+    a,b = nearest_points(union_all(sides[0]),union_all(sides[1]))
+    return {"layer":layer, "windowMm":bounds, "measured":True, "clearanceMm":a.distance(b),
+            "atMm":[list(a.coords[0]),list(b.coords[0])]}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("zip")
     for name in ("local", "vss", "main"):
         p.add_argument("--" + name, required=True, nargs=3, metavar=("LAYER", "X", "Y"))
     p.add_argument("--cut", required=True, nargs=5, metavar=("LAYER", "XMIN", "YMIN", "XMAX", "YMAX"))
+    p.add_argument("--spacing-window", action="append", nargs=5, default=[], metavar=("LAYER","XMIN","YMIN","XMAX","YMAX"),
+                   help="可重复。按层量目标汇合点之外的局地与主地铜面间隙（mm）。")
     a = p.parse_args()
     with ZipFile(a.zip) as archive:
         image, barrels = read_artwork(archive)
@@ -122,7 +143,9 @@ def main():
     after = components(image, barrels, [a.local, a.main])
     connected = len(set(before)) == 1
     isolated = after[0] != after[1]
-    print(json.dumps({"local": a.local, "vss": a.vss, "main": a.main, "cut": a.cut,
+    windows = [island_spacing(image,barrels,a.local,a.main,name,list(map(float,coords)))
+               for name,*coords in a.spacing_window] if isolated else []
+    print(json.dumps({"spacing":windows,"local": a.local, "vss": a.vss, "main": a.main, "cut": a.cut,
                       "connectedBeforeCut": connected, "isolatedAfterCut": isolated}))
     return 0 if connected and isolated else 1
 

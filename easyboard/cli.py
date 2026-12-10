@@ -770,7 +770,10 @@ def cmd_reroute(a) -> int:
         else:
             print("未给 --spec：只按网络名推断地网络，所有连接交给布线引擎，线宽用引擎默认值", file=sys.stderr)
             route_in["engine"] = engine_params(style, [a.ground], [])
-        r = sess.invoke("pcb_route", route_in, 420000)
+        from .pipeline import route_job_budgets
+        per_job, request_ms = route_job_budgets(len(copper), 2 if route_in.get("fallbackEngine") else 1)
+        route_in["timeoutMs"] = per_job
+        r = sess.invoke("pcb_route", route_in, request_ms)
         if a.spec:
             clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
         si = None

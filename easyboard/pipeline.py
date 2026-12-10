@@ -183,6 +183,12 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
         s["summary"] = "；".join(failures) if failures else f"{len(result['pairs'])} 对线宽、线距、等长、参考地和换层回流通过"
 
 
+def route_job_budgets(layers: int, jobs: int) -> tuple[int, int]:
+    """每个 EDA 作业的时间以及包含所有作业、重铺铜和保存的 CLI 请求预算（毫秒）。"""
+    per_job = 900_000 if layers > 2 else 300_000
+    return per_job, jobs * per_job + 120_000
+
+
 def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mode: str = "rules", route: bool = True,
             route_style: str = "chamfer45", signal_width: float | None = None, stitch: bool = True, *,
             import_schematic: bool = True) -> None:
@@ -517,7 +523,7 @@ def run_release(sess, log: RunLog, report: dict, spec: DesignSpec | None, ids: d
 def run_datasheet(log: RunLog, report: dict, spec: DesignSpec, parts: dict, geom: dict) -> None:
     """读数据手册（本地解析）核对芯片引脚：手册与符号、手册与规格 pinNames。下载或解析失败只记录，不阻塞。"""
     from .datasheet import package_hint, read
-    from .verify.pins import pin_name_matches
+    from .verify.pins import datasheet_covers
     with log.step("datasheet_pins") as s:
         out, lines, failed = {}, [], []
         pins = spec.pins_by_ref()
@@ -540,8 +546,7 @@ def run_datasheet(log: RunLog, report: dict, spec: DesignSpec, parts: dict, geom
                              "找「引脚」「Pin」表，核对后把用到的引脚名写进规格 pinNames")
                 continue
             want = spec.pin_names.get(p.ref, {})
-            bad = [k for k, v in want.items() if k.upper() in r["pins"] and not pin_name_matches(r["pins"][k.upper()]["name"], v)
-                   and _norm_pin(r["pins"][k.upper()]["name"]) != _norm_pin(v)]
+            bad = [k for k, v in want.items() if k.upper() in r["pins"] and not datasheet_covers(r["pins"][k.upper()]["name"], v, r["pins"][k.upper()].get("function", ""))]
             # 已接线的引脚：手册与符号名称不一致、或手册里没有，要核对（未接线的只计数）。手册可能把同系列多个型号列在一张表里，
             # 解析可能取错列，所以这里提示不拦截；规格 pinNames 明写的名称与手册不符则拦截（规格是模型写的，必须与手册一致）
             wired = set(pins.get(p.ref, {}))
@@ -1097,7 +1102,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 classes = rp["widthClasses"]
                 tracks = [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]]
                 with log.step("pcb_reroute", {"style": route_style, "classes": classes, "tracks": tracks}) as s:
-                    r = sess.invoke("pcb_route", {"pourNet": pour, "createGround": False, "clearSignal": True,
+                    per_job, request_ms = route_job_budgets(spec.copper_layers, 2 if rp["fallbackEngine"] else 1)
+                    r = sess.invoke("pcb_route", {"timeoutMs":per_job, "pourNet": pour, "createGround": False, "clearSignal": True,
                                                   "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"], "tracks": tracks,
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],

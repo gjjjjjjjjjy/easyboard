@@ -11,6 +11,8 @@
 const a = __CLI__.args;
 const { copper, signal, groundPlanes } = a.layerStack;
 const multi = copper.length > 2;
+const {timeoutMs = multi ? 900000 : 300000} = a;
+if (!(Number.isFinite(timeoutMs) && timeoutMs > 0)) throw new Error('timeoutMs 须为正数');
 const steps = [];
 const sleep = (ms) => new Promise((r) => eda.sys_Timer.setTimeoutTimer('easyboard-' + Math.random(), ms, r));
 const step = async (name, fn) => { const t0 = Date.now(); try { const v = await fn(); steps.push({ name, ok: true, ms: Date.now() - t0, value: v }); return v; } catch (e) { steps.push({ name, ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) }); } };
@@ -112,10 +114,20 @@ const route = async (e, tag) => {
   }
   let s = null;
   const t0 = Date.now();
-  while (Date.now() - t0 < (a.timeoutMs || 300000)) {
+  while (Date.now() - t0 < timeoutMs) {
     await sleep(2000);
     s = await eda.pcb_Document.getAutoJobStatus(job.jobId);
     if (!s || ['completed', 'failed', 'cancelled', 'canceled', 'error'].includes(String(s.state).toLowerCase())) break;
+  }
+  if (s && ['running','pending','queued'].includes(String(s.state).toLowerCase())) {
+    const log = await eda.pcb_Document.getAutoJobLog(job.jobId);
+    const cancelled = await eda.pcb_Document.cancelAutoJob(job.jobId);
+    const finalStatus = await eda.pcb_Document.getAutoJobStatus(job.jobId);
+    if (String(finalStatus?.state).toLowerCase() === 'completed') {
+      s = finalStatus;
+    } else {
+      throw new Error(`本次 ${e.kind} 作业达到 ${timeoutMs}ms，未提交已完成布线：${JSON.stringify({jobId:job.jobId,cancelled,finalStatus,log})}`);
+    }
   }
   steps.push({ name: `routeStatus:${tag}`, ok: !!s && String(s.state).toLowerCase() === 'completed', ms: Date.now() - t0, value: s });
   if (multi && String(s?.state).toLowerCase() !== 'completed') {

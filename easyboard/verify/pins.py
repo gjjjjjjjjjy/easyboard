@@ -22,3 +22,16 @@ def _canon(name: str) -> str:
 
 def pin_name_matches(symbol: str, datasheet: str) -> bool:
     return _canon(symbol) == _canon(datasheet)
+
+
+def datasheet_covers(evidence: str, claimed: str, function: str = "") -> bool:
+    """规格逐项声称的引脚复用名应均能从该脚的手册定义得到。保留 USB 极性。"""
+    def names(value):
+        return {_canon(word).replace("_", "").replace(" ", "") for word in value.split("/") if word.strip()}
+    stated = names(claimed)
+    defined = names(evidence)
+    # PDF 上划线经常没有文字编码，仅在原文明确说明低有效时识别 # 记法。
+    desc = function.lower().replace(" ", "").replace("‑","-")
+    if desc.startswith(("active-low", "activelow", "低电平有效", "低有效")):
+        defined.update({n + "#" for n in defined if not n.endswith("#")})
+    return bool(stated) and stated <= defined

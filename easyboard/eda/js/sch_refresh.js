@@ -98,6 +98,18 @@ for (const [uuid, act] of Object.entries(a.perPage)) {
   allClosed = (await closePage(tab, act.name)) && allClosed;
 }
 let persisted = await waitPersist();
+// 原厂 Source API 按名称寻页。关闭画布并落盘之后再按原 UUID 读工程目录，
+ // 早先 modifySchematicPageName 的即时回显可能在持久化时变化。
+if (persisted.ok) {
+  const actualPages = await listPages();
+  for (const [planned, uuid] of Object.entries(uuidOf)) {
+    const page = actualPages.find(pg => pg.uuid === uuid);
+    if (!page || actualPages.filter(pg => pg.name === page.name).length !== 1) {
+      throw new Error('图页 UUID 缺失或实际图页名不唯一：' + uuid);
+    }
+    nameOf[planned] = page.name;
+  }
+}
 const written = new Map();
 if (persisted.ok && writeErrors.length === 0 && lost.length === 0 && !placed.some((q) => 'error' in q)) {
   for (const p of a.add) {

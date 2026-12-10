@@ -1,0 +1,80 @@
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+from unittest.mock import patch
+from easyboard.datasheet import extract_pins
+from easyboard.verify.pins import datasheet_covers
+from easyboard.design.spec import DesignSpec
+from easyboard.sim import build_model, check
+
+ROOT=Path(__file__).resolve().parents[1]
+def script(name):
+    s=importlib.util.spec_from_file_location(name,ROOT/f"easyboard/skills/easyboard/scripts/{name}.py")
+    m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
+
+class PinEvidence(unittest.TestCase):
+    def test_variant_and_continued_table_do_not_mix(self):
+        header=["SOP16 Pin No.","Pin name","Type","Description"]
+        tables=[(3,[header,["7","XI","IN","CH340T/R/G: external"],["","NC.","NC","CH340C: open"],
+                        ["8","XO","OUT","CH340T/R/G: clock"],["","OUT#","OUT","CH340C: output"]]),
+                (4,[["","","","continuation"],["13","DTR#","O","control"],["15","R232","I","CH340T/R/G/C: strap"],
+                    ["15","TNOW","O","CH340B: transmit"]])]
+        with patch("easyboard.datasheet._tables",return_value=tables):
+            r=extract_pins(Path("fixture"),"SOP16",16,"CH340C",{"7","8","13","15"})
+        self.assertEqual({k:v["name"] for k,v in r["pins"].items()},{"7":"NC.","8":"OUT#","13":"DTR#","15":"R232"})
+        self.assertEqual(r["pins"]["15"]["page"],4)
+
+    def test_claimed_alternates_must_all_have_evidence(self):
+        self.assertTrue(datasheet_covers("STRAP/USBDM_DN1","USBDM_DN1/STRAP"))
+        self.assertFalse(datasheet_covers("STRAP/USBDM_DN1","USBDP_DN1/STRAP"))
+        self.assertFalse(datasheet_covers("D-","D+"))
+        self.assertFalse(datasheet_covers("FAULT","FAULT#","Active-high fault output"))
+        self.assertTrue(datasheet_covers("FAULT","FAULT#","Active-low open-drain output"))
+
+    def test_native_and_request_deadlines_cover_each_job(self):
+        from easyboard.pipeline import route_job_budgets
+        for count in (1,2):
+            window, request = route_job_budgets(4,count)
+            self.assertGreater(window, 300000)
+            self.assertGreater(request, window * count)
+
+    def test_separate_transceiver_power_domains(self):
+        s=DesignSpec.from_dict({"project":{"name":"domains"},"parts":[{"ref":"U1","lcsc":"C5342108"},{"ref":"J1","lcsc":"C492405"}],
+          "nets":{"5V":["J1.1","U1.3"],"3V3":["J1.2","U1.5"],"GND":["U1.2","J1.3"]},
+          "netProps":{"3V3":{"source":"J1"},"5V":{"source":"J1"}}})
+        m=build_model(s,{"C5342108":{"params":{"Voltage - Supply":"4.5V~5.5V"}}})
+        vals={"v(5v)":4.97,"v(3v3)":3.30}
+        c={x['item']:x['ok'] for x in check(m,vals,s)}
+        self.assertTrue(c["U1.5 VIO 供电"]);self.assertTrue(c["U1.3 VCC 供电"])
+        vals["v(3v3)"]=2.7
+        self.assertFalse(next(x for x in check(m,vals,s) if x["item"]=="U1.5 VIO 供电")["ok"])
+
+@unittest.skipUnless(importlib.util.find_spec("shapely"),"optional geometry dependencies")
+class CopperEvidence(unittest.TestCase):
+    def test_mirrored_contacts_include_full_branch_and_layer_change(self):
+        m=script("trace_span")
+        def pad(n,x,y):return {"num":n,"x":x,"y":y,"rot":0,"w":2,"h":2,"net":"D","layer":1,"shape":"RECT","tht":False}
+        def line(ly,x,y,X,Y):return dict(net="D",layer=ly,x0=x,y0=y,x1=X,y1=Y,width=5)
+        s={"pads":{"J":{"pads":[pad("A",0,0),pad("B",10,10)]},"U":{"pads":[dict(pad("1",40,0),layer=2)]}},
+           "lines":[line(1,0,0,20,0),line(1,10,10,10,0),line(2,20,0,40,0)],"vias":[{"x":20,"y":0,"type":0,"net":"D"}],
+           "copper":[1,15,16,2],"fills":[],"arcNets":[]}
+        r=m.measure(s,"D","J.A","U.1")
+        self.assertAlmostEqual(r["landEdgeToEdgeMm"],38*.0254,4)
+        self.assertAlmostEqual(r["otherCenterlinesMm"],9*.0254,4)
+        self.assertEqual(r["throughViasOnPath"],1)
+        self.assertEqual(r["unreachedPads"],[])
+        s["lines"] += [line(1,2,0,3,5),line(1,3,5,10,0)]
+        with self.assertRaisesRegex(ValueError,"多条"):m.measure(s,"D","J.A","U.1")
+
+    @unittest.skipUnless(importlib.util.find_spec("gerbonara"),"optional CAM dependencies")
+    def test_same_net_etch_gap_after_virtual_cut(self):
+        from shapely.geometry import box
+        m=script("return_path")
+        gap=.003
+        img={"GTL":box(0,0,1,1).union(box(1+gap,0,2,1))}
+        r=m.island_spacing(img,[],("GTL",.5,.5),("GTL",1.5,.5),"GTL",[0,0,2,1])
+        self.assertAlmostEqual(r["clearanceMm"],gap)
+        self.assertFalse(m.island_spacing(img,[],("GTL",.5,.5),("GTL",1.5,.5),"GTL",[0,0,.5,.5])["measured"])

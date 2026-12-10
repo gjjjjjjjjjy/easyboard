@@ -135,7 +135,7 @@ def _from_table(rows: list[list[str]], package: str | None, expect: int | None, 
     if not num_cols:
         return None
     package_cols = [i for i in num_cols if re.search(r"(?:SOT|SOIC|SSOP|SOP|QFP|QFN|BGA|DIP|DFN|WLCSP)[- ]?\d+", head[i]+" "+head_rev[i], re.I)]
-    for hint in (part, package):  # 料号优先（同一张表里列出多个型号时，如 CH340G / CH340C），其次封装名
+    for hint in (part, re.split(r"[-/]", part, maxsplit=1)[0] if part else None, package):  # 料号优先（同一张表里列出多个型号时，如 CH340G / CH340C），其次封装名
         if not hint:
             continue
         pk = re.sub(r"[^A-Z0-9]", "", hint.upper())
@@ -165,11 +165,32 @@ def _from_table(rows: list[list[str]], package: str | None, expect: int | None, 
     func_cols = [i for i in range(width) if i not in (num_col, name_col, type_col) and i not in num_cols
                  and (H_FUNC.search(head[i]) or H_FUNC.search(head_rev[i]))]
     out = {"__head__": " ".join(head)}
+    matrix = bool(re.search(r"\bSymbol\b", " ".join(head), re.I) and re.search(r"Pin Numbers", " ".join(head), re.I))
+    prev_num = ""
     for r in body:
+        cell = r[num_col]
+        if cell:
+            prev_num = cell
         name = r[name_col]
+        description = " ".join(r[i] for i in func_cols)
+        qualifier = re.match(r"^([A-Z]+[0-9]{2,})([A-Z])((?:/[A-Z])+|)\s*[:：]", description)
+        if qualifier:
+            family, first, others = qualifier.groups()
+            variants = {family+suffix for suffix in [first, *others.split("/")[1:]]}
+            if part is None:
+                raise PackageColumnError(f"引脚功能随完整型号变化，见 {sorted(variants)}")
+            if part.upper() not in variants:
+                continue
+            cell = prev_num
+
         if not name or not NAME.match(name.split(" ")[0]):
             continue
-        for no in pin_numbers(r[num_col]):
+        for no in pin_numbers(cell):
+            if matrix and no in out:
+                previous_names = out[no]["name"].split("/")
+                if name not in previous_names:
+                    out[no]["name"] = "/".join([*previous_names, name])
+                continue
             out[no] = {"name": name, "type": r[type_col] if type_col is not None else "",
                        "function": " / ".join(r[i] for i in func_cols if r[i])[:200]}
     return out if len(out) > 1 else None
@@ -225,7 +246,13 @@ def extract_pins(pdf_path: Path, package: str | None = None, expect: int | None 
     补充新引脚且不冲突的续表。期望引脚编号来自编辑器符号（只用来挑表，不用来定名称）。"""
     want = {str(x).upper() for x in (expected_pins or [])} or ({str(k) for k in range(1, expect + 1)} if expect else set())
     cands, unresolved = [], []
+    previous = None
     for pn, rows in _tables(pdf_path):
+        # 续页第一行只有前页引脚描述的尾句，列宽及后续编号结构与前页相同。
+        if previous is not None and pn == previous[0]+1 and len(rows[0]) == len(previous[1]):
+            if not any(rows[0][:-1]) and rows[0][-1] and any(_is_pin_cell(v) for v in rows[1]):
+                rows = [previous[1], *rows[1:]]
+        previous = (pn, rows[0]) if any(H_NAME.search(cell) for cell in rows[0]) else None
         try:
             t = _from_table(rows, package, expect, part)
         except PackageColumnError as exc:
@@ -248,6 +275,14 @@ def extract_pins(pdf_path: Path, package: str | None = None, expect: int | None 
         new = {k: v for k, v in t.items() if k not in pins and (not want or k in want)}
         # 续表：同宽度、表头相同（或续页没有表头）、相距不超过 8 页、与已有引脚不冲突
         same_head = _norm(head) == _norm(bhead) or not H_NAME.search(head)
+        if w == width and abs(pn-page) == 1 and head == bhead and re.search(r"\bSymbol\b", head, re.I) and "Pin Numbers" in head:
+            for number, item in t.items():
+                if number in pins:
+                    aliases = list(dict.fromkeys(pins[number]["name"].split("/") + item["name"].split("/")))
+                    pins[number]["name"] = "/".join(aliases)
+                else:
+                    pins[number] = {**item, "page": pn}
+            continue
         if w == width and same_head and new and abs(pn - page) <= 8 and all(pins[k]["name"] == v["name"] for k, v in t.items() if k in pins):
             pins.update({k: {**v, "page": pn} for k, v in new.items()})
     if want and len(set(pins) & want) < len(want) * 0.6:

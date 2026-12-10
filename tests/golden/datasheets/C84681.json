@@ -23,7 +23,7 @@
   "16": "VCC"
  },
  "method": "table",
- "coverage": 0.812,
+ "coverage": 1,
  "reliable": true,
  "pins": {
   "1": "GND",
@@ -32,33 +32,22 @@
   "4": "V3",
   "5": "UD+",
   "6": "UD-",
-  "7": "XI",
-  "8": "XO",
+  "7": "NC.",
+  "8": "OUT#",
   "9": "CTS#",
   "10": "DSR#",
   "11": "RI#",
   "12": "DCD#",
+  "13": "DTR#",
+  "14": "RTS#",
+  "15": "R232",
   "16": "VCC"
  },
  "symbol": {
   "checked": 16,
-  "same": 11,
-  "diff": [
-   {
-    "pin": "7",
-    "datasheet": "XI",
-    "symbol": "NC."
-   },
-   {
-    "pin": "8",
-    "datasheet": "XO",
-    "symbol": "OUT#"
-   }
-  ],
-  "missing": [
-   "13",
-   "14",
-   "15"
-  ]
+  "same": 16,
+  "diff": [],
+  "missing": [],
+  "rate": 1.0
  }
 }

@@ -79,6 +79,10 @@ def _node(net: str, ground: str | None) -> str:
     return n
 
 
+# NXP TJA1051, static characteristics. 仅 TJA1051T/3 的 5 脚为独立 VIO。
+SUPPLY_DOMAINS = {"C5342108": {"3": ("VCC", "4.5V~5.5V"), "5": ("VIO", "2.8V~5.5V")}}
+
+
 def build_model(spec: DesignSpec, parts: dict) -> dict:
     """parts：立创 C 编号 → resolve_parts 结果（含 params）。返回 {netlist, prints, meta, assumptions}。"""
     pins = spec.pins_by_ref()
@@ -224,7 +228,12 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
             if known or share is not None:
                 lines.append(f"I{x}_{node(n)} {node(n)} 0 DC {i_:g}")
             p = par(x)
-            meta.setdefault("ics", []).append({"ref": x, "net": n, "i": i_, "vrange": p.get("Voltage - Supply")})
+            if lcsc[x] in SUPPLY_DOMAINS:
+                for no, (domain, limits) in SUPPLY_DOMAINS[lcsc[x]].items():
+                    if pins[x].get(no) == n:
+                        meta.setdefault("ics", []).append({"ref": x, "domain": domain, "pin": no, "net": n, "i": i_, "vrange": limits})
+            else:
+                meta.setdefault("ics", []).append({"ref": x, "net": n, "i": i_, "vrange": p.get("Voltage - Supply")})
     # 直流工作点里没有源 / 负载的网络会悬空（如 RS-485 的 A、B、TERM），ngspice 解不唯一，
     # 稳压器支路电流可能被解成安培级假值（rs485-3v3 实测 1849 mA，5V 源却只有 -15 mA）。
     # 给每个网络加 1 GΩ 对地锚定，只影响数值稳定性（5 V 上泄漏 5 nA）。
@@ -322,7 +331,10 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
         if got is None or not rng:
             continue
         ok = (rng[0] * 0.97 <= got <= rng[-1] * 1.03) if len(rng) == 2 and "~" in str(ic["vrange"]) else any(abs(got - x) <= 0.1 * x for x in rng)
-        add(ok, f"{ic['ref']} 供电", f"{got:.2f} V（器件参数 {ic['vrange']}）")
+        if "domain" in ic:
+            ok = rng[0] <= got <= rng[-1]
+        pin = f".{ic['pin']} {ic['domain']}" if "domain" in ic else ""
+        add(ok, f"{ic['ref']}{pin} 供电", f"{got:.2f} V（器件参数 {ic['vrange']}）")
     return out
 
 
