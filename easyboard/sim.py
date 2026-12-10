@@ -147,9 +147,27 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
                       f"V{tag} {tag} {node(channel['out'])} 0"]
             meta.setdefault("switches", []).append({**channel,"ref":ref,"vsense":"v"+tag})
             assumptions.append(f"{ref} 通道 {ch} 按 EN 有效、稳态导通 {channel['ronOhm']:g} Ω；EN 网络 {channel['enable']}，未模拟控制时序、限流及反向电流")
+    # TI TPS630702RNMR. Derive the setpoint from the real feedback network at VSEL low.
+    from .dc_supply import tps630702_dc
+    for part in spec.parts:
+        if part.lcsc == "C2071354" and part.ref not in regs:
+            meta.setdefault("unmodeledSupplyPaths", []).append(f"{part.ref} 的 VIN 12 和 VOUT 7 须接到不同的已声明电源轨")
     # 稳压器
     for ref, g in sorted(regs.items()):
         p = par(ref)
+        if g.get("kind") == "buckBoost":
+            dc, issue = tps630702_dc(ref, pins, par, parse_values, is_ground)
+            if issue:
+                meta.setdefault("unmodeledSupplyPaths", []).append(issue)
+                continue
+            i_, o_ = node(g["in"]), node(g["out"])
+            tag = f"bb_{ref}".lower()
+            setpoint = dc["vout"]
+            lines.extend([f"B{tag} {tag}_out 0 V={setpoint:.9g}", f"V{tag} {tag}_out {o_} 0",
+                          f"B{tag}_in {i_} 0 I=V({o_})*I(V{tag})/(max(V({i_}),0.5)*0.85)"])
+            meta.setdefault("regulators", []).append({**g,**dc,"ref":ref,"vsense":"v"+tag})
+            assumptions.append(f"{ref} TPS630702 以 VFB=0.8 V 及 {dc['top']}/{dc['bottom']} 实际分压求得 {setpoint:.4f} V，按 85% 效率估算稳态输入功率。启动、限流动态、纹波、开关损耗和峰值电感电流需单独核对。")
+            continue
         vout = (parse_values(p.get("Output Voltage")) or [voltage_of(g["out"], spec.net_props)])[0]
         dropout = (parse_values(p.get("Voltage Dropout")) or [1.0])[0]
         imax = (parse_values(p.get("Output Current")) or [None])[0]
@@ -358,11 +376,34 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
         i = vals.get(f"i({g['vsense']})", 0)
         if vin is None or vout is None:
             continue
+        if g.get("kind") == "buckBoost":
+            v_enable = v(g["enable"])
+            add(3 <= vin <= 16 and v_enable is not None and v_enable >= .83, f"{g['ref']} 启动供电与使能",
+                f"VIN {vin:.3f} V（启动 3–16 V），EN {v_enable} V（上升阈值最大 0.83 V）")
+            add(2.5 <= g["vout"] <= 9 and abs(vout-g["vout"]) <= .01*g["vout"], f"{g['ref']} 反馈分压", f"设定 {g['vout']:.4f} V，工作点 {vout:.4f} V")
+            if vin > 0:
+                input_current = vout*i/(vin*.85)
+                budget = spec.net_props[g["in"]].get("currentMa")
+                if budget is not None:
+                    add(input_current*1000 <= budget, f"{g['ref']} 输入支路电流", f"{input_current*1000:.1f} mA，入口总预算 {budget:g} mA，其他支路另计")
+                add(True, f"{g['ref']} 估计变换损耗", f"{vout*i*(1/.85-1):.3f} W（85% 效率情景，非结温或限流实测）")
+            continue
         head = vin - vout
         add(head >= g["dropout"] - 1e-6 and vout >= g["vout"] * 0.98, f"{g['ref']} 压差余量", f"Vin {vin:.2f} V − Vout {vout:.2f} V = {head:.2f} V（{g['dropoutSource']}压差 {g['dropout']:g} V）")
         if g["imax"]:
             add(i <= g["imax"], f"{g['ref']} 输出电流", f"{i * 1000:.1f} mA（额定 {g['imax'] * 1000:.0f} mA）")
         add(True, f"{g['ref']} 功耗", f"{head * i:.3f} W（是否需要散热铺铜见布线步骤的电源策略）")
+    converter_inputs = {g["in"] for g in m.get("regulators", []) if g.get("kind") == "buckBoost"}
+    for source in m.get("sources", []):
+        net = source["net"]
+        if net in converter_inputs and "currentMa" in spec.net_props[net]:
+            key = f"i({source['vsrc']})"
+            if key in vals:
+                ma = -1000 * vals[key]
+                budget = spec.net_props[net]["currentMa"]
+                add(0 <= ma <= budget, f"{source['ref']} 入口供电预算", f"{ma:.1f} mA / {budget:g} mA（同入口全部支路）")
+            else:
+                add(False, f"{source['ref']} 入口供电预算", "原始工作点缺少入口总电流")
     for net, props in spec.net_props.items():
         if "externalLoadMa" not in props:
             continue

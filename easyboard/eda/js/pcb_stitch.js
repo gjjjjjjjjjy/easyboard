@@ -42,12 +42,30 @@ for (const q of await eda.pcb_PrimitivePoured.getAll()) {
 let drc = null;
 if (a.drc) {
   try {
-    const r = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
-    if (!Array.isArray(r.groups)) throw new Error("缝合后缺少原生 DRC 分组");
-    if (!Array.isArray(r.violations)) throw new Error("缝合后缺少原生 DRC 明细");
-    drc = { violationCount: r.violations.length, groups: r.groups.filter((g) => g.count).map((g) => ({ name: g.name, count: g.count })),
-            noConnection: r.violations.filter((v) => v.errorType === 'No Connection').length,
-            violations: r.violations.slice(0, 20).map((v) => ({ type: v.errorType, rule: v.ruleName, x: v.position && v.position.x, y: v.position && v.position.y, o1: v.obj1Type, o2: v.obj2Type })) };
+    const tree = await eda.pcb_Drc.check(true, false, true);
+    if (!Array.isArray(tree)) throw new Error("缝合后缺少原生 DRC 分组树");
+    const violations = [], groups = [];
+    function visit(n) {
+      if (typeof n.errorType === 'string') {
+        const data = n.explanation?.errData;
+        if (!data?.errorType) throw new Error("缝合后 DRC 明细缺少错误类型");
+        violations.push({ type: data.errorType, rule: n.ruleName, net: n.net,
+                          x: n.pos?.x * 10, y: n.pos?.y * 10, o1: n.obj1?.typeName, o2: n.obj2?.typeName,
+                          object1: n.obj1?.suffix, object2: n.obj2?.suffix });
+        return;
+      }
+      if (!Array.isArray(n.list)) throw new Error("缝合后 DRC 分组缺少明细");
+      n.list.forEach(visit);
+    }
+    for (const group of tree) {
+      const start = violations.length;
+      visit(group);
+      const count = violations.length - start;
+      if (count === 0 && group.count > 0) throw new Error("缝合后 DRC 分组报告错误但未返回明细");
+      if (count) groups.push({name: group.name, count});
+    }
+    drc = { violationCount: violations.length, groups, violations,
+            noConnection: violations.filter(v => v.type === 'No Connection').length };
   } catch (e) { drc = { error: String((e && e.message) || e) }; }
 }
 const vias = (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') }));

@@ -346,7 +346,8 @@ def final_stitch_drc(drc):
         return {"error":drc.get("error","缝合后未取得有效原生 DRC 分组") if isinstance(drc,dict) else "缝合后未取得有效原生 DRC 分组"}
     groups={g["name"]:g["count"] for g in drc["groups"]}
     count=drc.get("violationCount")
-    if type(count) is not int or count<0 or bool(count)!=bool(groups):
+    if (type(count) is not int or count < 0 or any(type(n) is not int or n <= 0 for n in groups.values())
+            or sum(groups.values()) != count):
         return {"error":"缝合后原生 DRC 分组与违规数量不完整或不相符"}
     return {"byCategory":groups}
 

@@ -68,3 +68,25 @@ def supply_paths(spec, pins, parts, rails, node, values, *, symbol_names=None):
         components.add(ref)
         links[a].add(b)
     return elements, notes, components, links, directed_outputs, series_devices, unresolved
+
+
+def tps630702_dc(ref, pins, params, values, is_ground):
+    """TI SLVSC58B §§8.4, 9. VIN, VOUT, LX pins verified for RNM adjustable TPS630702."""
+    ps = pins[ref]
+    needed = {"1","3","4","5","7","9","10","11","12","14","15"}
+    if not needed <= ps.keys() or not all(is_ground(ps[k]) for k in ("4","10","15")):
+        return {}, f"{ref} 可调 TPS630702 稳态模型需要电源和反馈脚齐全、GND/PGND 接地、VSEL 为低"
+    sw = {ps["9"], ps["11"]}
+    inductors = [r for r,p in pins.items() if r.startswith("L") and len(p)==2 and set(p.values())==sw]
+    if len(sw)!=2 or len(inductors)!=1:
+        return {}, f"{ref} 的 L1 和 L2 开关脚之间应有一颗电感"
+    def divider(end):
+        return [r for r,p in pins.items() if r.startswith("R") and len(p)==2 and set(p.values())=={ps["5"], end}]
+    upper, lower = divider(ps["7"]), divider(ps["4"])
+    if len(upper)!=1 or len(lower)!=1:
+        return {}, f"{ref} 的 VOUT、FB、GND 之间未找到唯一反馈分压"
+    rt = values(params(upper[0]).get("Value"))
+    rb = values(params(lower[0]).get("Value"))
+    if len(rt)!=1 or len(rb)!=1 or min(rt[0],rb[0])<=0:
+        return {}, f"{ref} 的反馈电阻阻值缺失或不适用于该分压模型"
+    return {"vout":.8*(1+rt[0]/rb[0]),"top":upper[0],"bottom":lower[0],"enable":ps["14"]}, ""

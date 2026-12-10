@@ -100,8 +100,8 @@ def power_needs(spec: DesignSpec, props: dict, pads: dict) -> dict:
     for ref, reg in sorted(power_tree(spec)["regulators"].items()):
         if ref not in pads:
             continue
-        if reg.get("kind") == "buck":
-            notes.append(f"{ref} 为降压开关稳压器，散热需按开关损耗和导通损耗计算")
+        if reg.get("kind") in {"buck", "buckBoost"}:
+            notes.append(f"{ref} 为开关稳压器，散热需按开关损耗和导通损耗计算")
             continue
         vin_net, vout_net = reg["in"], reg["out"]
         volts = {n: voltage_of(n, spec_props) for n in (vin_net, vout_net)}
@@ -293,8 +293,14 @@ def power_tree(spec: DesignSpec) -> dict:
     block_of = {r: n for n, rs in spec.blocks for r in rs}
     switches, switch_findings = load_switches(spec, pins)
     regs = {}
+    # Datasheet TPS630702RNMR, device C2071354: VOUT and VIN are separate from both inductor switches.
+    buck_boost = {p.ref for p in spec.parts if p.lcsc == "C2071354"}
+    for ref in buck_boost:
+        ps = pins[ref]
+        if ps.get("12") in rails and ps.get("7") in rails and ps["12"] != ps["7"]:
+            regs[ref] = {"kind":"buckBoost","in":ps["12"],"out":ps["7"],"pinsIn":["12"],"pinsOut":["7"]}
     for ref, ps in pins.items():
-        if ref in switches:
+        if ref in switches or ref in buck_boost:
             continue
         pn = sorted({v for v in ps.values() if v in rails})
         if len(pn) >= 2 and any(is_ground(v) for v in ps.values()) and not conn(ref):
@@ -312,7 +318,7 @@ def power_tree(spec: DesignSpec) -> dict:
                              "pinsOut": [k for k, v in ps.items() if v == min(pn, key=volts.get)]}
     # 降压芯片：输出经电感接到另一路电源（芯片引脚上只有输入电源）——芯片的某个引脚网络经两脚电感 L* 接到另一路电源即视为降压
     for ref, ps in pins.items():
-        if ref in switches or ref in regs or conn(ref) or len(ps) < 4 or not any(is_ground(v) for v in ps.values()):
+        if ref in switches or ref in buck_boost or ref in regs or conn(ref) or len(ps) < 4 or not any(is_ground(v) for v in ps.values()):
             continue
         rin = [v for v in ps.values() if v in rails]
         for lref, lps in pins.items():

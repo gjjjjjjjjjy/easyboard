@@ -34,6 +34,13 @@ class PinEvidence(unittest.TestCase):
         self.assertFalse(datasheet_covers("FAULT","FAULT#","Active-high fault output"))
         self.assertTrue(datasheet_covers("FAULT","FAULT#","Active-low open-drain output"))
 
+    def test_active_low_prefix_preserves_channel_and_polarity(self):
+        self.assertTrue(datasheet_covers("FAULT1", "#FAULT1", "Active-low open-drain output"))
+        self.assertTrue(datasheet_covers("#FAULT2", "FAULT2#"))
+        self.assertFalse(datasheet_covers("FAULT1", "#FAULT2", "Active-low open-drain output"))
+        self.assertFalse(datasheet_covers("FAULT1", "#FAULT1", "Active-high output"))
+        self.assertFalse(datasheet_covers("FAULT1", "#FAULT1"))
+
     def test_native_and_request_deadlines_cover_each_job(self):
         from easyboard.pipeline import route_job_budgets
         for count in (1,2):

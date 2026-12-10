@@ -23,6 +23,8 @@ def _names(value: str) -> set[str]:
         gpio=re.fullmatch(r"(P[A-Z][0-9]+)-([A-Z][A-Z0-9_#]+)",term)
         for name in (gpio.groups() if gpio else (term,)):
             if name and name != "-":
+                if re.fullmatch(r"#[A-Z][A-Z0-9_]*", name):
+                    name = name[1:] + "#"
                 names.add(ALIASES.get(name,name).replace("_","").replace(" ",""))
     return names
 

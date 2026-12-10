@@ -88,7 +88,9 @@ def _details(run: Path, step: dict) -> list[str]:
             out.extend(_route_job_notes(record["error"]))
         drc = o.get("drc") or {}
         for v in (drc.get("violations") or [])[:5] if isinstance(drc, dict) else []:
-            out.append(f"  DRC {v.get('type')} {v.get('o1')}/{v.get('o2')} @({v.get('x')}, {v.get('y')})")
+            objects = [str(v[k]) for k in ("object1","object2") if v.get(k)]
+            identity = " / ".join(objects) if objects else "焊盘编号待核"
+            out.append(f"  DRC {v.get('type')} {identity} @({v.get('x')}, {v.get('y')}) mil")
         if isinstance(o.get("drc"), list):  # pcb_route 的分组树
             def walk(n, acc):
                 if isinstance(n, dict):

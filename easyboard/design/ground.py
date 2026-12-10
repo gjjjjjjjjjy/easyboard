@@ -81,8 +81,13 @@ def validate_input_straps(spec) -> list[str]:
 
 
 def _spoke_box_distance(a, b, rect) -> float:
-    """A ground spoke is horizontal or vertical. Measure its full centreline to the pad or slot."""
+    """Exact segment distance to the pad or mechanical-slot bounding rectangle."""
     x0, y0, x1, y1 = rect
+    if a[0] != b[0] and a[1] != b[1]:
+        if any(x0 <= x <= x1 and y0 <= y <= y1 for x,y in (a,b)):
+            return 0.0
+        corners = ((x0,y0),(x1,y0),(x1,y1),(x0,y1))
+        return min(_seg_dist(a,b,c,corners[(i+1)%4]) for i,c in enumerate(corners))
     dx = max(x0 - max(a[0], b[0]), min(a[0], b[0]) - x1, 0)
     dy = max(y0 - max(a[1], b[1]), min(a[1], b[1]) - y1, 0)
     return math.hypot(dx, dy)
@@ -140,6 +145,10 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
             else:
                 first = (1 if ox > 0 else -1, 0) if abs(ox) >= abs(oy) else (0, 1 if oy > 0 else -1)
             dirs = [first] + [d for d in ((1, 0), (-1, 0), (0, 1), (0, -1)) if d != first]
+            # The circular via may fit between two diagonal neighbours when every
+            # orthogonal exit intersects a foreign pad. Use the same clearance rules.
+            diagonal = 1 / math.sqrt(2)
+            dirs.extend((sx*diagonal,sy*diagonal) for sx,sy in ((1,1),(1,-1),(-1,1),(-1,-1)))
             done = False
             for dx, dy in dirs:
                 ax = (box[2] - box[0]) / 2 * abs(dx) + (box[3] - box[1]) / 2 * abs(dy)

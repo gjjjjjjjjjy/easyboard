@@ -55,7 +55,7 @@ class Copper:
         self.vias = [((v["x"], v["y"]), (v.get("d") or VIA_DIA) / 2, v["net"]) for v in vias]
         self.hulls = hulls
 
-    def ok(self, p, net: str, other_clear: float = OTHER_CLEAR, spacing: float = VIA_SPACING, use_hulls: bool = True) -> bool:
+    def ok(self, p, net: str, other_clear: float = OTHER_CLEAR, spacing: float = VIA_SPACING, use_hulls: bool = True, thermal: bool = False) -> bool:
         if use_hulls and any(h[0] <= p[0] <= h[2] and h[1] <= p[1] <= h[3] for h in self.hulls):
             return False
         from .ground import _slot_dist
@@ -63,15 +63,19 @@ class Copper:
         if any(_slot_dist(p, sh) < R + SLOT_CLEAR for sh in self.slots):   # 槽孔 / 定位孔（不论网络）
             return False
         for b, n in self.pads:
+            if thermal and n == net:
+                continue
             need = R + (other_clear if n != net else PAD_CLEAR)
             if _box_dist(p, b) < need:
                 return False
         for a, b, hw, n in self.lines:
+            if thermal and n == net:
+                continue
             need = R + hw + (other_clear if n != net else PAD_CLEAR)
             if _pt_seg(p, a, b) < need:
                 return False
         for c, r, n in self.vias:
-            need = (spacing if n == net else R + r + other_clear)
+            need = ((R + r + PAD_CLEAR if thermal else spacing) if n == net else R + r + other_clear)
             if math.dist(p, c) < need:
                 return False
         return True
@@ -138,8 +142,7 @@ def plan_stitching(pads: dict, board_mil: tuple[float, float], ground: str | Non
         for i in range(nx):
             for j in range(ny):
                 q = (round(cx + (i - (nx - 1) / 2) * THERMAL_PITCH, 2), round(cy + (j - (ny - 1) / 2) * THERMAL_PITCH, 2))
-                if any(math.dist(q, v) < R + radius + (PAD_CLEAR if net == ground else OTHER_CLEAR)
-                       for v, radius, net in cu.vias):
+                if not cu.ok(q, ground, use_hulls=False, thermal=True):
                     continue
                 out["thermal"].append({"x": q[0], "y": q[1], "pad": f"{ref}.{p['num']}"})
                 cu.add_via(q, ground)

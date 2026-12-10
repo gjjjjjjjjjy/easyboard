@@ -44,6 +44,15 @@ class StitchTest(unittest.TestCase):
         self.assertEqual(rerun["thermal"], [])
         self.assertIn(f"保留 {len(vias)} 个、新建 0 个", rerun["notes"][0])
 
+    def test_thermal_ground_holes_clear_inner_layer_power_tracks(self):
+        pins = [pad(str(i), 70 + 20*i, 50, "SIG") for i in range(8)]
+        ep = pad("EP", 180, 170, "GND", 120, 120)
+        tracks = [{"net":"CORE", "layer":16, "x0":180, "y0":70, "x1":180, "y1":260, "width":8}]
+        holes = plan_stitching({"U1":{"pads":pins+[ep]}}, BOARD, "GND", tracks, [], POURS)["thermal"]
+        self.assertTrue(holes)
+        for h in holes:
+            self.assertGreaterEqual(abs(h["x"]-180), .3*MM+4+.5*MM)
+
     def test_parse_rings_and_islands(self):
         ring = [0, 0, "L", 10, 0, 10, 10, "ARC", 90, 0, 10, "L", 0, 0]
         rings = parse_rings([ring])
