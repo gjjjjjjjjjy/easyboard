@@ -114,6 +114,10 @@ def _details(run: Path, step: dict) -> list[str]:
         for r in (o.get("rules") or []):
             if not r.get("ok"):
                 out.append(f"  规则 {r['id']} {r['rule']}：{_cut(r.get('detail'), 60)}")
+        footprint_step=_step_file(run,"pcb_prepare")
+        if footprint_step:
+            out.append("  未换料时可用本次真实封装离线复核候选排布，无需重新画原理图："
+                       f'easyboard plan "<候选规格路径>" --footprints "{footprint_step}" --stage placement')
     elif step["name"] == "lint":
         for i in (o or [])[:5]:
             if i.get("level") == "error":

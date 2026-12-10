@@ -4,6 +4,19 @@ from easyboard.digest import _route_job_notes
 
 
 class RouteJobSummaryTest(unittest.TestCase):
+    def test_placement_failure_points_to_the_current_run_footprints(self):
+        from easyboard.digest import _details
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            run=Path(tmp);(run/"steps").mkdir()
+            (run/"steps/24_check_pcb.json").write_text('{"output":{"rules":[]}}')
+            prep=run/"steps/21_pcb_prepare.json"
+            prep.write_text('{"output":{"footprints":{}}}')
+            out=_details(run,{"name":"check_pcb","error":"P6b"})
+            self.assertIn(str(prep),out[-1])
+            self.assertIn("--stage placement",out[-1])
+
     def test_worker_failure_preserves_its_actual_cluster_and_exception(self):
         data={"status":{"jobId":"board","state":"failed"},
               "log":{"logs":[{"at":1000,"message":"board model ready"},
