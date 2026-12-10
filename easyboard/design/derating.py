@@ -93,6 +93,39 @@ class _Result:
             self.passed += 1
 
 
+def _oscillator_limits(spec, pins, params, res):
+    # FE1.1s Rev. B12.13 SSOP-28 pp.7,9, note 1. The oscillator includes load capacitors.
+    for host in spec.parts:
+        if host.lcsc != "C9359":
+            continue
+        port = pins[host.ref]
+        if "2" not in port or "3" not in port or port["2"] == port["3"]:
+            continue
+        signals = {port["2"], port["3"]}
+        loads = []
+        for p in spec.parts:
+            nets = set(pins[p.ref].values())
+            asset = params(p.ref)
+            if (signals & nets and any(is_ground(n) for n in nets)
+                    and classify(p.ref, {"params":asset}) == "cap-ceramic"):
+                loads.append(p.ref)
+            if not signals <= nets or "Load Capacitance" not in asset:
+                continue
+            esr = _vals(asset.get("Equivalent Series Resistance(ESR)"))
+            if len(esr) != 1:
+                res.skip(p.ref, f"{host.ref} 的晶振回路须核对该频点的最大 ESR（要求 ≤50 Ω）")
+            elif esr[0] > 50:
+                res.items.append({"level":"warn", "code":"D12", "ref":p.ref,
+                    "message":f"{host.ref} FE1.1s 要求晶振最大 ESR ≤50 Ω，{p.ref} 器件参数为 {esr[0]:g} Ω。"
+                              "请核对该频率档的原厂上限并选用满足条件的料号，实板另测起振。"})
+            else:
+                res.passed += 1
+        if loads:
+            res.items.append({"level":"warn","code":"D13","ref":host.ref,
+                "message":f"{host.ref} FE1.1s 已集成晶振负载电容。时钟脚另接了 {'、'.join(sorted(loads))}；"
+                           "按晶振 CL、内部与寄生电容核对外接电容是否应装，并验证起振裕量。"})
+
+
 def check(spec: DesignSpec, parts: dict) -> dict:
     """返回 {items, checked, skipped}。items 与 lint 同格式（level / code / message，另带 ref）。"""
     tree = power_tree(spec)
@@ -234,6 +267,7 @@ def check(spec: DesignSpec, parts: dict) -> dict:
             res.judge("D09", ref, "饱和电流", "inductor-isat", _first(p, "Saturation Current (Isat)"), b["i_peak_a"], "A", "CMP-05", note)
             if _first(p, "Rated Current"):
                 res.judge("D10", ref, "温升电流", "inductor-irms", _first(p, "Rated Current"), b["il_rms_a"], "A", "CMP-05")
+    _oscillator_limits(spec, pins, params, res)
     checked = res.passed + sum(1 for i in res.items if i["code"] != "D00")
     return {"items": res.items, "checked": checked, "passed": res.passed, "skipped": res.skipped}
 

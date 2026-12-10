@@ -47,6 +47,24 @@ def ref_of(spec_dict, prefix, lcsc):
     return next(p["ref"] for p in spec_dict["parts"] if p["ref"].startswith(prefix) and p["lcsc"] == lcsc)
 
 
+class IntegratedOscillator(unittest.TestCase):
+    def test_actual_crystal_esr_and_load_caps_are_checked_on_both_oscillator_nets(self):
+        from easyboard.design.spec import Part
+        spec=DesignSpec("osc","",(30,30),[Part("HUB","C9359"),Part("CLK","C9002"),Part("C7","C1648")],
+                        {"a":["HUB.2","CLK.1","C7.1"],"b":["HUB.3","CLK.3"],"GND":["HUB.1","C7.2"]})
+        crystal={"Load Capacitance":"20pF","Equivalent Series Resistance(ESR)":"80Ω"}
+        parts={"C9002":{"params":crystal},"C1648":{"params":{"Voltage Rating":"50V","Value":"20pF"}}}
+        codes=lambda:[i["code"] for i in check(spec,parts)["items"]]
+        self.assertIn("D12",codes())
+        self.assertIn("D13",codes())
+        crystal["Equivalent Series Resistance(ESR)"]="50Ω"
+        self.assertNotIn("D12",codes())
+        spec.nets["a"].remove("C7.1")
+        self.assertNotIn("D13",codes())
+        del crystal["Equivalent Series Resistance(ESR)"]
+        self.assertTrue(any(ref=="CLK" and "ESR" in text for ref,text in check(spec,parts)["skipped"]))
+
+
 class ClassifyTest(unittest.TestCase):
     def test_kinds_from_real_lcsc_fields(self):
         kind = lambda ref, c: classify(ref, PARTS[c])
