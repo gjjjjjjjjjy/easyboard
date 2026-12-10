@@ -393,6 +393,14 @@ class ProvenanceTest(unittest.TestCase):
         _, items = release.provenance(self.rel, self.report, "P1", "Board1", "b" * 16)
         self.assertEqual(codes({"items": items}), ["R93"])
 
+    def test_attempt_stopped_while_claiming_the_editor_is_not_the_source_of_a_release(self):
+        self.runs(self.root,"20261203-125900-demo-modify",{"project":"demo","targetMode":"modify","board":"Board1",
+            "ok":False,"specSha256":"d"*16,"steps":[{"name":"lint","ok":True},
+            {"name":"environment","ok":True},{"name":"claim_session","ok":False}]})
+        info,items=release.provenance(self.rel,self.report,"P1","Board1","d"*16)
+        self.assertEqual(Path(info["buildRun"]).name,"20261202-100000-demo-modify")
+        self.assertEqual(codes({"items":items},"error"),["R92"])
+
     def test_old_modify_without_ids_matches_by_project_and_board(self):
         self.runs(self.root, "20261203-130000-demo-modify", {"project": "demo", "ok": True, "targetMode": "modify", "board": "Board1"})
         info, items = release.provenance(self.rel, self.report, "P1", "Board1", "b" * 16)

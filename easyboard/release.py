@@ -579,6 +579,11 @@ def provenance(run_dir: Path, report: dict, pcb_uuid: str, board: str, spec_sha:
                 r = json.loads((d / "report.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            # A modify run that stopped before entering the editor cannot be the source of manufacturing copper.
+            history = r.get("steps", [])
+            if (r.get("targetMode")=="modify" and history and
+                    all(step["name"] in {"lint","environment","claim_session","find_board"} for step in history)):
+                continue
             ids = r.get("ids") or {}
             if ids.get("pcbUuid") == pcb_uuid or (not ids and r.get("targetMode") == "modify" and r.get("board") == board
                                                    and r.get("project") == report.get("project")):
