@@ -41,6 +41,7 @@ description: >
 | 备齐评审证据 | `easyboard review --spec spec.json --read-symbols`；`easyboard review <运行目录> --spec spec.json [--release 目录] [--pins 位号 …]` | 草案检查；或读回的悬空脚、实际引脚网络、同版发版来源和原始文件路径 |
 | 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B` | 板子列表；走线 / 过孔 / 铺铜 / DRC |
 | 删除板子 | `easyboard boards --project P --delete 板名 …` | 删除板子及只属于它的原理图与 PCB，删后回读核对；不可撤销，**先征得用户同意**（常用于清理失败重跑留下的板子） |
+| 试排原理图 | `easyboard plan-pages spec.json --symbols 上次运行/steps/NN_symbol_geometry.json` | 按料号读取真实符号，一次列出所有超出 A4 的块。将接口、保护、端接或状态指示按电气用途分组后可就地再算，不写编辑器。 |
 | 比较排布 | `easyboard plan spec.json --footprints <运行目录>/steps/NN_pcb_prepare.json --out plan.json`（NN 以运行目录里的文件名为准，跑过一次 `build` 才有） | 不连编辑器、几秒出结果：打印板框尺寸、排布规则通过情况、连接器板边（含自动选板边的结论）、直连条数。改规格后先用它看排布，再跑 `build` |
 
 用同版工程读回的封装快速试放，无需为每个候选重新画原理图。运行 `easyboard plan spec.json --footprints 上次运行/steps/实际的_pcb_prepare.json --stage placement --out placement.json`，对比板框、板边、去耦与间距。位号或料号发生变化时先重新读取封装。确定候选后才进入原生写入与布线。

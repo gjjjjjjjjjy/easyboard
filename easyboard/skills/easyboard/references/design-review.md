@@ -26,6 +26,7 @@ easyboard review "runs/本次构建运行" --spec spec.json --release "runs/本�
 ```
 
 - `review` 列出实际板名和 PCB ID、编辑器回读的悬空脚、完全未接的器件、指定器件的脚号和网络，以及原始文件路径。指定规格版本不一致或来源待核时，仅从该次运行的原始证据得出结论。命令输出供派遣和定位，子 Agent 按角色直接读相关原件。
+- 手册核对报错时，保留原规格里的脚号和功能声明，核对该订货型号、封装列与跨页表头。解析把 I、P 或 OD 读成脚名时保留原 PDF 的页码和引脚行，修复解析后重跑。删去 `pinNames` 仍有已接脚差异时，电气问题继续列为未核实。
 - 电气优先读 `netlist.enet` 和器件手册。用 `symbol_geometry` 查引脚，用 `datasheet_pins` 判断哪些器件机器核对不到，再看原理图对应页。手册由主 Agent 用 `easyboard datasheet <C编号>` 获取，传入本地 PDF 路径。
 - PCB 优先读 `pcb_route`、`pcb_reroute` 或 `pcb_repour` 的实际线路、DRC 和后续 `pcb_stitch` 的结果。视觉模型可看 `pcb_routed.png`，文本模型读 `routing.md` 及步骤 JSON。规划文件描述计划。多层项目按 [多层板证据核对](hardware/multilayer.md#ml-07-从计划到发版按证据核对) 读实际铜层和回流，核对 `pcb_stackup` 与已声明差分对的 `differential_check`。
 - 验证优先读需要查证的回读、仿真模型和制造文件。制造包按 `release.json` 的来源关联 PCB ID、构建和规格。来源不符或缺失时，将制造核对标为待核。旧版板子可以评审原始网表，结论按文件版本单独记录。

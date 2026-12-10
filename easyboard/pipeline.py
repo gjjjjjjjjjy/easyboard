@@ -648,7 +648,7 @@ def run_floating_pins(log: RunLog, report: dict, spec: DesignSpec, geom: dict) -
             f"符号上的引脚都已接线或写进 noConnect（有意不接 {len(spec.no_connect)} 个）"
 
 
-def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict) -> None:
+def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict, symbols: dict | None = None) -> None:
     """电源网络仿真（ngspice）。没有 ngspice 时跳过；核对不通过只在摘要中标出，不阻塞 PCB 步骤。"""
     from .sim import brief, find_ngspice, simulate
     with log.step("simulate") as s:
@@ -656,7 +656,7 @@ def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict) -> None:
             s["advisory"] = True
             s["summary"] = "未找到 ngspice，跳过（安装后自动启用）"
             return
-        res = simulate(spec, parts, log.dir / "sim")
+        res = simulate(spec, parts, log.dir / "sim", symbols=symbols)
         lines = brief(res)
         bad = [x for x in lines if x.startswith("✗")]
         s["advisory"] = bool(res.get("error")) or bool(bad)
@@ -857,7 +857,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
             report["netlist"] = v
             run_datasheet(log, report, spec, parts, geom)
             run_derating(log, report, spec, parts)
-            run_sim(log, report, spec, parts)
+            run_sim(log, report, spec, parts, sym)
 
             run_pcb(sess, log, report, spec, ids, pcb_mode, route, route_style, signal_width)
 
@@ -1082,7 +1082,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                 + (f"，重复位号 {v['duplicateParts']}" if v["duplicateParts"] else ""))
             run_datasheet(log, report, spec, parts, geom)
             run_derating(log, report, spec, parts)
-            run_sim(log, report, spec, parts)
+            run_sim(log, report, spec, parts, sym)
             with log.step("pcb_import", {"retiredRefs": retired}) as s:
                 r = sess.invoke("pcb_import", {"pcbUuid": ids["pcbUuid"], "schematicUuid": ids["schematicUuid"]}, 180000)
                 actual = {}

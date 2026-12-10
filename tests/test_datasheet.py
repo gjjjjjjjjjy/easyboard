@@ -51,6 +51,25 @@ class DatasheetTest(unittest.TestCase):
         with self.assertRaises(PackageColumnError):
             _from_table(rows, "QFN8", 8, None)
 
+    def test_two_row_package_header_continues_when_description_precedes_note(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from easyboard.datasheet import extract_pins
+        head = [["Pin Name", "Pin No.", "", "Type", "Function", "Note"],
+                ["", "SSOP", "WQFN", "", "", ""]]
+        pages = [(7, head + [["VSS", "1", "25", "P", "Ground", ""],
+                             ["XOUT", "2", "3", "OSC", "Oscillator output", "1"],
+                             ["VBUSM", "18", "17", "I", "Upstream VBUS monitor", ""]]),
+                 (8, [["", "", "", "", "host is powered down", ""],
+                      ["BUSJ", "19", "18", "I", "Bus power sense", ""],
+                      ["VDD5", "20", "19", "P", "Supply", ""],
+                      ["PWRJ", "25", "24", "OD", "Enable", ""]])]
+        with patch("easyboard.datasheet._tables", return_value=pages):
+            r = extract_pins(Path("test.pdf"), "SSOP", expected_pins={"1","2","18","19","20","25"})
+        self.assertEqual(r["pins"]["19"]["name"], "BUSJ")
+        self.assertEqual(r["pins"]["25"]["type"], "OD")
+        self.assertEqual(r["pins"]["25"]["page"], 8)
+
     def test_numbered_pins_are_not_prefix_aliases(self):
         result = compare({"1":{"name":"PA10"},"2":{"name":"VSSA"}},{"1":"PA1","2":"VSS"})
         self.assertEqual([d["pin"] for d in result["diff"]], ["1","2"])

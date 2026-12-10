@@ -53,6 +53,48 @@ class PageActions(unittest.TestCase):
             with self.subTest(width=width, height=height), self.assertRaisesRegex(ValueError, "MCU.*请拆分功能块"):
                 list(pack_zones([("电源", 400, 160), ("MCU", width, height)]))
 
+    def test_both_page_modes_identify_all_oversized_functional_blocks(self):
+        sizes = [("正常", 520, 390), ("USB-C 上行", 1590, 466), ("FE1.1S 核心", 1770, 458),
+                 ("端口开关", 900, 700)]
+        for separate in (True, False):
+            with self.subTest(separate=separate), self.assertRaises(ValueError) as error:
+                list(pack_zones(iter(sizes), separate_pages=separate))
+            message = str(error.exception)
+            self.assertNotIn("正常", message)
+            for name, w, h in sizes[1:]:
+                self.assertIn(f"「{name}」占用 {w} × {h}", message)
+
+    def test_separate_pages_keep_centered_origins_in_requested_order(self):
+        self.assertEqual(list(pack_zones([("大块", 1100, 580), ("小块", 400, 160)], separate_pages=True)),
+                         [(0, 40, 215), (1, 390, 425)])
+
+    def test_cli_replays_native_symbols_and_reports_unavailable_geometry(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from easyboard.cli import main
+        root = Path(__file__).resolve().parents[1]
+        symbols = json.loads((root / "tests/fixtures/stm32-min.symbols.json").read_text())
+        with TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "spec.json"
+            spec.write_text(json.dumps({"project": {"name": "page-trial"}, "board": {"auto": True},
+                                       "schematic": {"layout": "pages"},
+                                       "blocks": [{"name": "电源去耦", "refs": ["C1", "C2"]}],
+                                       "parts": [{"ref": r, "lcsc": "C1525"} for r in ("C1", "C2")],
+                                       "nets": {"3V3": ["C1.1", "C2.1"], "GND": ["C1.2", "C2.2"]}}))
+            args = ["plan-pages", str(spec), "--symbols"]
+            step = Path(tmp) / "05_symbol_geometry.json"
+            step.write_text(json.dumps({"name": "symbol_geometry", "ok": True, "output": symbols}))
+            text = StringIO()
+            with redirect_stdout(text):
+                self.assertEqual(main(args + [str(step)]), 0)
+            self.assertIn("电源去耦", text.getvalue())
+            del symbols["C1525"]
+            step.write_text(json.dumps({"name": "symbol_geometry", "ok": True, "output": symbols}))
+            text = StringIO()
+            with redirect_stderr(text):
+                self.assertEqual(main(args + [str(step)]), 2)
+            self.assertIn("C1 (C1525)", text.getvalue())
+
     def test_new_block_reuses_generated_page_or_creates(self):
         scan = [scan_page("P1", "p1", "U1"), scan_page("旧块", "p2", "R9"), scan_page("用户页", "p3", "X1")]
         plan = [{"name": "P1", "parts": [part("U1")]}, {"name": "新块", "parts": [part("R9"), part("R10")]},

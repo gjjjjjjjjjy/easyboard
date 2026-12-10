@@ -165,19 +165,22 @@ def layout_block(name: str, refs: list[str], spec: DesignSpec, geom: dict[str, d
     return b
 
 
-def zone_origin(name: str, width: float, height: float) -> tuple[float, float]:
+def pack_zones(zones, *, separate_pages=False):
+    """先测量全部功能块和 A4 主区。返回每块的页码及左下角坐标。"""
+    zones = list(zones)
     x0, y0, x1, y1 = REGIONS[0]
-    if width > x1 - x0 or height > y1 - y0:
-        raise ValueError(f"功能块「{name}」占用 {width:g} × {height:g}，A4 主区域为 {x1 - x0} × {y1 - y0}。请拆分功能块。")
-    return x0 + (x1 - x0 - width) / 2, y0 + (y1 - y0 - height) / 2
-
-
-def pack_zones(zones):
-    """将每个功能区放进当前页的可用区域，产出 (页索引, x, y)。"""
+    w, h = x1 - x0, y1 - y0
+    oversized = [f"「{name}」占用 {width:g} × {height:g}" for name, width, height in zones
+                 if width > w or height > h]
+    if oversized:
+        raise ValueError(f"功能块{'、'.join(oversized)}，A4 主区域为 {w} × {h}。请拆分功能块。")
+    if separate_pages:
+        for page, (_, width, height) in enumerate(zones):
+            yield page, x0 + (w - width) / 2, y0 + (h - height) / 2
+        return
     page, region = 0, 0
-    x, row_top, row_h = REGIONS[0][0], REGIONS[0][3], 0.0
-    for name, width, height in zones:
-        zone_origin(name, width, height)
+    x, row_top, row_h = x0, y1, 0.0
+    for _, width, height in zones:
         while True:
             x0, y0, x1, _ = REGIONS[region]
             if row_h and x + width > x1:
@@ -219,9 +222,8 @@ def plan_schematic(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
                             "titleAt": [round(zx + 8), round(zy + blk.h + 2 * ZONE_PAD + ZONE_TITLE / 2)]})
 
     if mode == "pages":
-        for blk in laid:
-            zw, zh = blk.w + 2 * ZONE_PAD, blk.h + 2 * ZONE_PAD + ZONE_TITLE
-            x, y = zone_origin(blk.name, zw, zh)
+        sized = [(b.name, b.w + 2 * ZONE_PAD, b.h + 2 * ZONE_PAD + ZONE_TITLE) for b in laid]
+        for blk, (_, x, y) in zip(laid, pack_zones(sized, separate_pages=True)):
             put(new_page(blk.name), blk, x, y)
     else:
         new_page("P1")

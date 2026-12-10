@@ -524,7 +524,17 @@ class Session:
     def invoke(self, script: str, args: dict | None = None, timeout_ms: int = 120000) -> object:
         """执行编辑器脚本。script 为 easyboard/eda/js 下的文件名（不含 .js）或脚本路径。"""
         path = Path(script) if script.endswith(".js") else JS_DIR / f"{script}.js"
-        cmd = ["invoke", "--session", self.id, "--timeout", str(timeout_ms), "--code-file", str(path)]
-        if args is not None:
-            cmd += ["--args", json.dumps(args, ensure_ascii=False)]
-        return self.cli.run(cmd, timeout_s=timeout_ms / 1000 + 30)
+        cmd = ["invoke", "--session", self.id, "--timeout", str(timeout_ms), "--code-file"]
+        seconds = timeout_ms / 1000 + 30
+        if args is None:
+            return self.cli.run([*cmd, str(path)], timeout_s=seconds)
+        # 4.1.126 的 --args 会在跨缓冲区时损坏多字节字符。由渲染端从 ASCII JSON 恢复参数。
+        # 通过脚本文件传输也避免将整个 PCB 几何塞进系统命令行。
+        data = json.dumps(args, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+        literal = json.dumps(data, ensure_ascii=True)
+        source = path.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory(prefix="easyboard-invoke-") as directory:
+            script_file = Path(directory) / "invoke.js"
+            script_file.write_text("return await (async (__CLI__) => {\n" + source
+                + "\n})(Object.create(__CLI__, {args: {value: JSON.parse(" + literal + ")}}));\n", encoding="utf-8")
+            return self.cli.run([*cmd, str(script_file)], timeout_s=seconds)

@@ -132,14 +132,31 @@ def cmd_sim(a) -> int:
         print(ngspice_hint())
         return 2
     spec = DesignSpec.load(a.spec)
+    symbols = None
     if a.parts:
         parts = _json.loads(Path(a.parts).read_text(encoding="utf-8"))
+        if a.symbols:
+            from .review import read_json
+            step = read_json(a.symbols)
+            if step.get("name") != "symbol_geometry" or step.get("ok") is not True:
+                print("需要成功的 symbol_geometry 步骤记录", file=sys.stderr)
+                return 2
+            symbols = step["output"]
+            missing = [p.ref for p in spec.parts if p.lcsc not in symbols or "pins" not in symbols[p.lcsc]]
+            if missing:
+                print("符号记录缺少：" + "、".join(missing), file=sys.stderr)
+                return 2
     else:
+        if a.symbols:
+            print("--symbols 与 --parts 一起用于离线复测；直接运行 sim 会读取编辑器符号。", file=sys.stderr)
+            return 2
         cli = EdaCli.find(a.cli)
         with cli.session() as s:
-            parts = s.invoke("resolve_parts", {"lcsc": sorted({p.lcsc for p in spec.parts})})
+            lcsc = sorted({p.lcsc for p in spec.parts})
+            parts = s.invoke("resolve_parts", {"lcsc": lcsc})
+            symbols = s.invoke("symbol_geometry", {"lcsc": lcsc})
     out = Path(a.out) if a.out else Path(a.runs) / f"{datetime.now():%Y%m%d-%H%M%S}-{spec.name}-sim"
-    res = simulate(spec, parts, out)
+    res = simulate(spec, parts, out, symbols=symbols)
     (out / "parts.json").write_text(_json.dumps(parts, ensure_ascii=False, indent=1), encoding="utf-8")
     for line in brief(res):
         print(line)
@@ -619,6 +636,46 @@ def cmd_lint(a) -> int:
     return 1 if any(i["level"] == "error" for i in items) else 0
 
 
+def cmd_plan_pages(a) -> int:
+    """用原生符号读回和构建用的同一绘图程序离线排页。"""
+    from .review import read_json
+    from .design.sch_draw import plan_drawing
+    from .design.lint import floating_pins
+    spec = DesignSpec.load(a.spec)
+    if spec.layout == "manual":
+        print("manual 规格已指定图面坐标。该命令用于 zones 或 pages 自动排页。", file=sys.stderr)
+        return 2
+    try:
+        step = read_json(a.symbols)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if step.get("name") != "symbol_geometry" or step.get("ok") is not True or not isinstance(step.get("output"), dict):
+        print("需要一次成功的 symbol_geometry 步骤记录。", file=sys.stderr)
+        return 2
+    symbols = step["output"]
+    missing = [f"{p.ref} ({p.lcsc})" for p in spec.parts if p.lcsc not in symbols or
+               any(k not in symbols[p.lcsc] for k in ("pins", "fullBBox", "bodyBBox"))]
+    if missing:
+        print("原生符号几何缺失，请取得本版料号的读回：" + "、".join(missing), file=sys.stderr)
+        return 2
+    geo = {p.ref: symbols[p.lcsc] for p in spec.parts}
+    errors = [i for i in floating_pins(spec, geo) if i["level"] == "error"]
+    if errors:
+        for item in errors:
+            print(item["code"], item["message"], file=sys.stderr)
+        return 1
+    try:
+        plan = plan_drawing(spec, geo, spec.layout, spec.blocks)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    for page in plan["pages"]:
+        print(f"{page['name']}  {len(page['parts'])} 个器件  " + "、".join(z["title"] for z in page["zones"]))
+    print(f"共 {len(plan['pages'])} 页。离线排页完成，实际画图与网表尚须在编辑器核对。")
+    return 0
+
+
 def cmd_plan(a) -> int:
     """离线：规格 + 封装焊盘 → 排布与完整布线计划（不连接编辑器）。用于复现、比对不同模型写的规格、回归测试。"""
     import json
@@ -882,6 +939,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("sim", help="电源网络仿真（ngspice）：电压、稳压器余量与功耗、LED 电流、电阻功耗、电容耐压")
     p.add_argument("spec")
+    p.add_argument("--symbols", type=Path, help="与 --parts 合用的原生 NN_symbol_geometry.json，按料号复核二极管和 MOS 的方向")
     p.add_argument("--parts", help="器件参数 JSON（tests/fixtures/*.parts.json 或运行目录里的 parts.json）；不给则从编辑器查询")
     p.add_argument("--out", help="输出目录（默认 runs/<时间>-<工程>-sim）")
     p.add_argument("--runs", default="runs")
@@ -970,6 +1028,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--relayout", action="store_true", help="原位修改（--target modify）时重新排布 PCB：保留器件对象，重做板框、覆铜与布线")
     p.set_defaults(fn=cmd_build)
 
+    p = sub.add_parser("plan-pages", help="用已有原生符号几何离线检查原理图分页及各块尺寸")
+    p.add_argument("spec", type=Path)
+    p.add_argument("--symbols", required=True, type=Path, help="原生构建的 NN_symbol_geometry.json")
+    p.set_defaults(fn=cmd_plan_pages)
     p = sub.add_parser("plan", help="离线算出排布与布线计划（不连接编辑器），同样输入得到同样结果")
     p.add_argument("spec")
     p.add_argument("--footprints", required=True, help="封装焊盘：tests/fixtures/*.footprints.json 或运行目录 steps/*_pcb_prepare.json")

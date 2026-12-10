@@ -10,14 +10,16 @@ PMOS_ON_OHM = {"C2940629": ("TECH PUBLIC DMG2305UX", .052),
                "C5122042": ("TECH PUBLIC SI2333DS", .020)}
 
 
-def supply_paths(spec, pins, parts, rails, node, values):
+def supply_paths(spec, pins, parts, rails, node, values, *, symbol_names=None):
     elements, notes, components = [], [], set()
+    names_by_ref = spec.pin_names if symbol_names is None else symbol_names
+    unresolved = []
     series_devices=[]
     links, directed_outputs = defaultdict(set), set()
     for part in spec.parts:
         ref = part.ref
         nets = pins.get(ref, {})
-        names = {label.upper(): nets[pin] for pin, label in spec.pin_names.get(ref, {}).items() if pin in nets}
+        names = {label.upper(): nets[pin] for pin, label in names_by_ref.get(ref, {}).items() if pin in nets}
         params = parts.get(part.lcsc, {}).get("params", {})
         if part.lcsc in FUSE_COLD_OHM and set(nets) == {"1", "2"}:
             a, b = nets["1"], nets["2"]
@@ -26,11 +28,20 @@ def supply_paths(spec, pins, parts, rails, node, values):
             elements.append(f"Rfuse_{ref} {node(a)} {node(b)} {resistance:g}")
             notes.append(f"{ref} 按 {model} 的 25 °C 最大冷态电阻 {resistance:g} Ω；发热和熔断时间需另核")
             links[b].add(a)
+        elif ("Current - Rectified" in params and len(set(nets.values())) == 2
+              and set(nets.values()) <= set(rails) and not {"A", "K"} <= set(names)):
+            unresolved.append(f"{ref} ({part.lcsc}) 连接两路电源，缺少阳极 A / 阴极 K 的焊盘证据；"
+                              "请读取原生符号或按手册标明极性。诊断排针不能代替供电入口。")
+            directed_outputs.update(nets.values())
+            continue
         elif set(names) >= {"A", "K"} and "Voltage - Forward(Vf@If)" in params:
             a, b = names["A"], names["K"]
             if a not in rails or b not in rails: continue
             vi = values(params["Voltage - Forward(Vf@If)"])
-            if len(vi)!=2 or min(vi)<=0: continue
+            if len(vi)!=2 or min(vi)<=0:
+                unresolved.append(f"{ref} ({part.lcsc}) 的正向压降和测试电流不完整")
+                directed_outputs.add(b)
+                continue
             # 单点参数不能外推整条二极管曲线。以正向上限固定压降估算导通路径，阻断反向电流。
             # 线性受控电流源只在 Va - Vk > Vf 时导通。1 mΩ 为导通区数值斜率。
             elements.append(f"Brect_{ref} {node(a)} {node(b)} I=max(V({node(a)},{node(b)})-{vi[0]:g},0)/0.001")
@@ -53,4 +64,4 @@ def supply_paths(spec, pins, parts, rails, node, values):
             continue
         components.add(ref)
         links[a].add(b)
-    return elements, notes, components, links, directed_outputs, series_devices
+    return elements, notes, components, links, directed_outputs, series_devices, unresolved

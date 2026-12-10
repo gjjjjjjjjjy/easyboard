@@ -64,13 +64,48 @@ class ModelTest(unittest.TestCase):
         s=SimpleNamespace(parts=[Part("F1","C553930"),Part("Q1","C5122042")],
             pin_names={"Q1":{"1":"G","2":"S","3":"D"}})
         pins={"F1":{"1":"IN","2":"FUSED"},"Q1":{"1":"GATE","2":"OUT","3":"FUSED"},"R5":{"1":"GATE","2":"0"}}
-        elements,notes,used,links,outputs,devices=supply_paths(s,pins,{},{"IN","FUSED","OUT"},str,None)
+        elements,notes,used,links,outputs,devices,unresolved=supply_paths(s,pins,{},{"IN","FUSED","OUT"},str,None)
         self.assertEqual(elements,["Rfuse_F1 IN FUSED 0.041","Rpmos_Q1 FUSED OUT 0.02"])
         self.assertEqual(devices[0]["resistanceOhm"],.020)
         self.assertEqual(used,{"F1","Q1"})
         self.assertIn("最大冷态电阻"," ".join(notes))
         s.parts[0].lcsc="C999999"
         self.assertNotIn("F1",supply_paths(s,pins,{},{"IN","FUSED","OUT"},str,None)[2])
+
+    def test_rectifier_output_test_header_is_not_a_source(self):
+        from easyboard.design.spec import Part
+        spec, parts = load("stm32-ldo")
+        spec.parts.extend([Part("D71","C8678"), Part("J71","C990001")])
+        spec.nets["5V"].remove("J1.1")
+        spec.nets["5V"].extend(["D71.1","J71.1"])
+        spec.nets["GND"].append("J71.2")
+        spec.nets["RAW"] = ["J1.1","D71.2"]
+        spec.net_props["5V"].pop("source", None)
+        spec.net_props["RAW"] = {"source":"J1","voltageV":5,"kind":"power","currentMa":500}
+        parts["C8678"] = {"params":{"Current - Rectified":"3A","Voltage - Forward(Vf@If)":"550mV@3A"}}
+        native = {p.lcsc: {"pins":[]} for p in spec.parts}
+        native["C8678"] = {"pins":[{"pinNumber":"1","pinName":"K"},{"pinNumber":"2","pinName":"A"}]}
+        model = build_model(spec, parts, symbols=native)
+        self.assertIn("Brect_D71 raw 5v", model["netlist"])
+        self.assertNotIn("Vsrc_J71", model["netlist"])
+        self.assertNotIn("unmodeledSupplyPaths", model["meta"])
+        unknown = build_model(spec, parts)
+        self.assertNotIn("Vsrc_J71", unknown["netlist"])
+        self.assertIn("D71 (C8678)", " ".join(unknown["meta"]["unmodeledSupplyPaths"]))
+
+    def test_hub_internal_regulator_still_checks_actual_input_pin_operating_range(self):
+        from easyboard.sim import check
+        spec, parts = load("stm32-ldo")
+        from easyboard.design.spec import Part
+        spec.parts.append(Part("U81","C9359"))
+        spec.nets["5V"].append("U81.20")
+        spec.nets["3V3"].append("U81.21")
+        spec.nets["GND"].append("U81.1")
+        model = build_model(spec, parts)
+        matched = [i for i in model["meta"]["ics"] if i["ref"]=="U81" and "domain" in i]
+        self.assertEqual({i["pin"]:i["vrange"] for i in matched},{"20":"4.5V~5.5V","21":"3.0V~3.6V"})
+        tested = check(model, {"v(5v)":4.444, "v(3v3)":3.3}, spec)
+        self.assertFalse(next(c for c in tested if c["item"]=="U81.20 VDD5 供电")["ok"])
 
     def test_zero_ohm_signal_links_use_independent_equipotential_constraints(self):
         spec,parts=load("stm32-ldo")
@@ -159,7 +194,7 @@ class ModelTest(unittest.TestCase):
             self.assertTrue(res["ok"], (name, [c for c in res["checks"] if not c["ok"]]))
             if name == "stm32-ldo":
                 head = next(c for c in res["checks"] if c["item"] == "U2 压差余量")
-                self.assertIn("手册压差 1.1 V", head["message"])
+                self.assertIn("器件参数压差 1.1 V", head["message"])
 
     @unittest.skipUnless(find_ngspice(), "未安装 ngspice")
     def test_floating_nets_are_anchored(self):

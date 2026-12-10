@@ -114,14 +114,19 @@ class PackageColumnError(ValueError):
     """有多个封装的编号列，当前器件未能定位到对应列。"""
 
 
-def _from_table(rows: list[list[str]], package: str | None, expect: int | None, part: str | None = None) -> dict | None:
-    width = max(len(r) for r in rows)
-    rows = [r + [""] * (width - len(r)) for r in rows]
+def _header_rows(rows: list[list[str]]) -> list[list[str]]:
     head_n = 1
     for k in range(min(3, len(rows))):  # 表头可能占 1–3 行：直到出现编号样的数据行
         if sum(1 for v in rows[k] if _is_pin_cell(v)) / max(1, len(rows[k])) >= 0.2 and k > 0:  # 数据行（如「GND | 1,2,11 | P | 接地」）
             break
         head_n = k + 1
+    return rows[:head_n]
+
+
+def _from_table(rows: list[list[str]], package: str | None, expect: int | None, part: str | None = None) -> dict | None:
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
+    head_n = len(_header_rows(rows))
     head = [" ".join(rows[k][i] for k in range(head_n)) for i in range(width)]
     head_rev = [h[::-1] for h in head]
     if ELECTRICAL.search(" ".join(head)):  # 电气参数表（Min / Typ / Max / Unit）不是引脚表
@@ -248,11 +253,15 @@ def extract_pins(pdf_path: Path, package: str | None = None, expect: int | None 
     cands, unresolved = [], []
     previous = None
     for pn, rows in _tables(pdf_path):
-        # 续页第一行只有前页引脚描述的尾句，列宽及后续编号结构与前页相同。
-        if previous is not None and pn == previous[0]+1 and len(rows[0]) == len(previous[1]):
-            if not any(rows[0][:-1]) and rows[0][-1] and any(_is_pin_cell(v) for v in rows[1]):
-                rows = [previous[1], *rows[1:]]
-        previous = (pn, rows[0]) if any(H_NAME.search(cell) for cell in rows[0]) else None
+        # 续页首行只含前一页的说明尾句。按说明列的位置识别，有些原厂表在其右侧另有备注列。
+        if previous is not None and pn == previous[0] + 1 and len(rows[0]) == len(previous[1][0]):
+            headers = previous[1]
+            description_cols = {i for row in headers for i, cell in enumerate(row) if H_FUNC.search(cell)}
+            occupied = {i for i, cell in enumerate(rows[0]) if cell}
+            number_cols = {i for i, cell in enumerate(headers[0]) if H_NUM.search(cell) and not H_NAME.search(cell)}
+            if occupied and occupied <= description_cols and any(_is_pin_cell(rows[1][i]) for i in number_cols):
+                rows = [*headers, *rows[1:]]
+        previous = (pn, _header_rows(rows)) if any(H_NAME.search(cell) for cell in rows[0]) else None
         try:
             t = _from_table(rows, package, expect, part)
         except PackageColumnError as exc:

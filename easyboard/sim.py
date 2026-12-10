@@ -80,10 +80,12 @@ def _node(net: str, ground: str | None) -> str:
 
 
 # NXP TJA1051, static characteristics. 仅 TJA1051T/3 的 5 脚为独立 VIO。
-SUPPLY_DOMAINS = {"C5342108": {"3": ("VCC", "4.5V~5.5V"), "5": ("VIO", "2.8V~5.5V")}}
+# FE1.1s Rev. B12.13 SSOP-28, recommended operating ranges p.15 (VDD5 / VD33).
+SUPPLY_DOMAINS = {"C5342108": {"3": ("VCC", "4.5V~5.5V"), "5": ("VIO", "2.8V~5.5V")},
+                  "C9359": {"20": ("VDD5", "4.5V~5.5V"), "21": ("VD33F", "3.0V~3.6V")}}
 
 
-def build_model(spec: DesignSpec, parts: dict) -> dict:
+def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -> dict:
     """parts：立创 C 编号 → resolve_parts 结果（含 params）。返回 {netlist, prints, meta, assumptions}。"""
     pins = spec.pins_by_ref()
     lcsc = {p.ref: p.lcsc for p in spec.parts}
@@ -96,7 +98,12 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
     lines, meta, assumptions = [f"* EasyBoard 电源网络模型：{spec.name} / {spec.board_name or ''}"], {}, []
     node = lambda net: _node(net, ground)
     from .dc_supply import supply_paths
-    elements, notes, series_parts, links, driven, series_devices = supply_paths(spec,pins,parts,rails,node,parse_values)
+    native_names = None if symbols is None else {
+        p.ref: {str(q["pinNumber"]): q["pinName"] for q in symbols[p.lcsc]["pins"]} for p in spec.parts}
+    elements, notes, series_parts, links, driven, series_devices, unresolved = supply_paths(
+        spec, pins, parts, rails, node, parse_values, symbol_names=native_names)
+    if unresolved:
+        meta["unmodeledSupplyPaths"] = unresolved
     lines.extend(elements)
     assumptions.extend(notes)
     # 已建模的整流及保护级输出由前级供电。监测排针只有明确作为同轨输入时才施加外部电压。
@@ -159,6 +166,7 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
             lines += [f"B{ref} {ref.lower()}_o 0 V = min(V({i_}) - {dropout:g}, {vout:g})",
                       f"Vs{ref} {ref.lower()}_o {o_} 0", f"F{ref} {i_} 0 Vs{ref} 1"]
         meta.setdefault("regulators", []).append({"ref": ref, "in": g["in"], "out": g["out"], "vout": vout, "dropout": dropout,
+                                                 "dropoutSource": "器件参数" if p.get("Voltage Dropout") else "模型假设",
                                                  "imax": imax, "vsense": f"vs{ref}".lower(), "kind": g.get("kind", "ldo")})
     # 二端无源器件与 LED
     leds = []
@@ -266,12 +274,16 @@ def build_model(spec: DesignSpec, parts: dict) -> dict:
             if known or share is not None:
                 lines.append(f"I{x}_{node(n)} {node(n)} 0 DC {i_:g}")
             p = par(x)
-            if lcsc[x] in SUPPLY_DOMAINS:
-                for no, (domain, limits) in SUPPLY_DOMAINS[lcsc[x]].items():
-                    if pins[x].get(no) == n:
-                        meta.setdefault("ics", []).append({"ref": x, "domain": domain, "pin": no, "net": n, "i": i_, "vrange": limits})
-            else:
+            if lcsc[x] not in SUPPLY_DOMAINS:
                 meta.setdefault("ics", []).append({"ref": x, "net": n, "i": i_, "vrange": p.get("Voltage - Supply")})
+    # 内置稳压器的 IC 也有自己的工作电压窗口。按真实接线取样，独立于它是否被归作负载。
+    for part in spec.parts:
+        for no, (domain, limits) in SUPPLY_DOMAINS.get(part.lcsc, {}).items():
+            if no in pins.get(part.ref, {}):
+                meta.setdefault("ics", []).append({"ref": part.ref, "domain": domain, "pin": no,
+                                                   "net": pins[part.ref][no], "vrange": limits})
+        if part.lcsc == "C9359" and part.ref in regs:
+            assumptions.append(f"{part.ref} 内部稳压器模型仅传递外接负载。FE1.1s 手册第 17 页的双高速设备空闲总线典型核心电流 62 mA 未计入；峰值及各运行状态需另算。")
     # 直流工作点里没有源 / 负载的网络会悬空（如 RS-485 的 A、B、TERM），ngspice 解不唯一，
     # 稳压器支路电流可能被解成安培级假值（rs485-3v3 实测 1849 mA，5V 源却只有 -15 mA）。
     # 给每个网络加 1 GΩ 对地锚定，只影响数值稳定性（5 V 上泄漏 5 nA）。
@@ -347,7 +359,7 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
         if vin is None or vout is None:
             continue
         head = vin - vout
-        add(head >= g["dropout"] - 1e-6 and vout >= g["vout"] * 0.98, f"{g['ref']} 压差余量", f"Vin {vin:.2f} V − Vout {vout:.2f} V = {head:.2f} V（手册压差 {g['dropout']:g} V）")
+        add(head >= g["dropout"] - 1e-6 and vout >= g["vout"] * 0.98, f"{g['ref']} 压差余量", f"Vin {vin:.2f} V − Vout {vout:.2f} V = {head:.2f} V（{g['dropoutSource']}压差 {g['dropout']:g} V）")
         if g["imax"]:
             add(i <= g["imax"], f"{g['ref']} 输出电流", f"{i * 1000:.1f} mA（额定 {g['imax'] * 1000:.0f} mA）")
         add(True, f"{g['ref']} 功耗", f"{head * i:.3f} W（是否需要散热铺铜见布线步骤的电源策略）")
@@ -389,10 +401,10 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
     return out
 
 
-def simulate(spec: DesignSpec, parts: dict, out_dir: Path) -> dict:
+def simulate(spec: DesignSpec, parts: dict, out_dir: Path, *, symbols: dict | None = None) -> dict:
     """生成模型、运行 ngspice、核对，并把 sim.cir / sim.log / sim.md 写入 out_dir。"""
     out_dir.mkdir(parents=True, exist_ok=True)
-    model = build_model(spec, parts)
+    model = build_model(spec, parts, symbols=symbols)
     cir = out_dir / "sim.cir"
     cir.write_text(model["netlist"], encoding="utf-8")
     r = run_ngspice(cir)

@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .sch_layout import (ZONE_PAD, ZONE_TITLE, _natural, infer_blocks, is_ground, is_power, label_len, pack_zones,
-                         rotate_geom, zone_origin)
+                         rotate_geom)
 from .spec import DesignSpec
 
 G = 10
@@ -402,8 +402,8 @@ def plan_drawing(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
         return bounds[2] - bounds[0] + 2 * ZONE_PAD + 10, bounds[3] - bounds[1] + 2 * ZONE_PAD + ZONE_TITLE + 10
 
     if mode == "pages":
-        for d, b in draws:
-            x, y = zone_origin(d.name, *zone_dimensions(b))
+        sized = [(d.name, *zone_dimensions(b)) for d, b in draws]
+        for (d, b), (_, x, y) in zip(draws, pack_zones(sized, separate_pages=True)):
             put(new_page(d.name), d, b, x, y)
     else:
         new_page("P1")

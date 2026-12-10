@@ -46,6 +46,24 @@ class SessionTest(unittest.TestCase):
     def register(self, sid, pid):
         (Path(self.tmp.name) / f"{sid}.json").write_text(json.dumps({"pid": pid, "path": PROJ}), encoding="utf-8")
 
+    def test_editor_script_transports_unicode_as_data_and_removes_temporary_source(self):
+        args = {"pages": ["端口1 开关"] * 300, "line": "\n\\\"🌱", "__proto__": "普通 JSON 键"}
+        client = mock.Mock()
+        inspected = []
+        def inspect(cmd, timeout_s):
+            self.assertNotIn("--args", cmd)
+            path = Path(cmd[cmd.index("--code-file") + 1])
+            src = path.read_text(encoding="utf-8")
+            encoded = src.split("value: JSON.parse(", 1)[1].split(")}}));", 1)[0]
+            self.assertTrue(encoded.isascii())
+            self.assertEqual(json.loads(json.loads(encoded)), args)
+            inspected.append(path)
+            return {"wires": 185}
+        client.run.side_effect = inspect
+        s = ecli.Session(client, None, True, False, reuse_id="local-readback")
+        self.assertEqual(s.invoke("draw_items", args), {"wires": 185})
+        self.assertFalse(inspected[0].exists())
+
     def test_reuses_user_window_only(self):
         cli = FakeCli([sess("u1", origin="user", headless=False), sess("x", path="/tmp/other.eprj3")])
         self.assertEqual(cli.claim(PROJ), "u1")
