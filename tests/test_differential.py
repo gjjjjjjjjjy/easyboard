@@ -153,6 +153,22 @@ class DifferentialTest(unittest.TestCase):
                 self.assertEqual(pair["viaCounts"], [1, 1])
                 self.assertEqual(len(pair["transitions"][0]["groundDistanceMm"]), 2)
 
+    def test_reports_the_actual_pour_net_and_location_on_the_signal_layer(self):
+        pairs, geom = self.geometry(4)
+        geom["fills"].append({"net":"5V_PORT","layer":1,"polygon":[rect(150,100,500,700)]})
+        result=check_pairs(pairs,geom,"GND",1.6)["pairs"][0]
+        row,=result["coplanarPours"]
+        self.assertEqual((row["layer"],row["pourNet"]),(1,"5V_PORT"))
+        self.assertGreater(row["samples"],0)
+        x,y=row["sampleXyMm"]
+        self.assertTrue(150*.0254<=x<=500*.0254 and 100*.0254<=y<=700*.0254)
+        self.assertIn("5V_PORT@L1",str(result["problems"]))
+        self.assertNotIn("worstGapAt",result)
+        pairs[0]["gapMil"]=20
+        result=check_pairs(pairs,geom,"GND",1.6)["pairs"][0]
+        self.assertEqual(result["worstGapAt"]["gapMil"],8.0)
+        self.assertIn(result["worstGapAt"]["net"],("P","N"))
+
     def test_plane_cut_missing_return_and_skew_are_visible(self):
         pairs, baseline = self.geometry(4)
         broken = copy.deepcopy(baseline)

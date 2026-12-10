@@ -60,3 +60,8 @@ EasyBoard 当前的受控差分自动布线和回读核对覆盖已收录四层�
 | 板厂与样板 | 板厂生产叠层确认、每条受控截面的 coupon TDR、实际板卡电气测试 | coupon 验证该批受控几何。实际链路的孔、连接器、端接和发射质量由板级信号测试覆盖；USB 2.0 HS 按 USB-IF 的测试条件和夹具验证 |
 
 多层评审记录关键网络、起止器件、实际层序、参考层、换层点、遇到的铜皮缺口和待测条件。四层、六层供电板实跑已验证布线和逐层发版。六层实例的两个内层信号层保留通孔铜环，未走线、未铺铜。内层受控阻抗和实物测试仍需单独取证。【手册】【标准】 [板厂 Gerber 文件指南](https://jlcpcb.com/help/article/gerber-files-preparation) · [JLCPCB coupon TDR](https://jlcpcb.com/blog/pcb-impedance-testing) · [USB-IF 测试流程](https://www.usb.org/usb2)
+
+
+### 已通过 DRC 的差分走廊仍有同层覆铜
+
+查看 `differential_check` 的 `worstGapAt` 和 `coplanarPours`。前者给出线距偏差最大处的信号、层和毫米坐标，后者列出实际覆铜网络、取样位置和受影响点数。在板上区分焊盘扇出与长并行段，先处理电阻或保护器件的成对摆放。若大电流网的远端焊盘把顶层电源铜皮拉过了信号走廊，可以用 `pourAnchors` 指明需要铜皮的本地电流路径，再核对远端支路的铜宽、过孔、满载压降和热余量。保留相邻内层的连续参考地。改变同层地铜也会改变非共面微带截面。

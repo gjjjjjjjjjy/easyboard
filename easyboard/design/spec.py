@@ -198,6 +198,16 @@ class DesignSpec:
                 kind = props.get("kind", "ground" if is_ground(net) else "power" if is_power(net) else "signal")
                 if props["topOnly"] and (kind != "signal" or any(net in (pair.positive, pair.negative) for pair in pairs)):
                     problems.append(f"netProps.{net}.topOnly 用于独立信号网络")
+            if "pourAnchors" in props:
+                from .netclass import net_kind
+                anchors = props["pourAnchors"]
+                if (net not in nets or net_kind(net,net_props) != "power" or props.get("pour") is False
+                        or d.get("pcb",{}).get("power",{}).get("pour") == "off"):
+                    problems.append(f"netProps.{net}.pourAnchors 需要启用铺铜的电源网络")
+                if (not isinstance(anchors,list) or len(anchors)<2
+                        or any(not isinstance(pin,str) or seen.get(pin)!=net for pin in anchors)
+                        or len(set(anchors))!=len(anchors)):
+                    problems.append(f"netProps.{net}.pourAnchors 需要至少两个本网络的不同焊盘")
             if "externalLoadMa" in props:
                 load = props["externalLoadMa"]
                 if type(load) not in (int, float) or not math.isfinite(load) or load < 0:

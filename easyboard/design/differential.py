@@ -532,6 +532,8 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
         apertures = {ref: [hole for terminals in zip(*pair["pads"]) for hole in launch_apertures(terminals, ref)]
                      for ref in refs.values()}
         gaps, reference_misses, missing_peer, nearby = [], [], 0, 0
+        gap_worst = None
+        pour_samples = {}
         for index, (tracks, vias) in enumerate(paths):
             peer = paths[1-index][0]
             pads = pair["pads"][index]
@@ -558,13 +560,29 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
                     if near_via or near_pad:
                         continue
                     if other:
-                        gaps.append(min(_pt_seg(p, *_ends(q))-(t["width"]+q["width"])/2 for q in other))
+                        gap = min(_pt_seg(p, *_ends(q))-(t["width"]+q["width"])/2 for q in other)
+                        gaps.append(gap)
+                        error = abs(gap-pair["gapMil"])
+                        if error > GAP_TOL and (gap_worst is None or error > gap_worst[0]):
+                            gap_worst = (error, {"net":t["net"], "layer":layer, "xyMm":[round(v/MM,3) for v in p], "gapMil":round(gap,3)})
                     else:
                         missing_peer += 1
-                    if any(solid(layer,n,(p[0]+sign*normal[0]*(t["width"]/2+d),
-                                          p[1]+sign*normal[1]*(t["width"]/2+d)))
-                           for n,sign,d in product(side_nets,(-1,1),range(2,17,2))):
-                        nearby += 1
+                    sample_hit = False
+                    for n in side_nets:
+                        for d,sign in product(range(2,int(COPLANAR_CLEAR)+1,2),(-1,1)):
+                            pos = (p[0]+sign*normal[0]*(t["width"]/2+d), p[1]+sign*normal[1]*(t["width"]/2+d))
+                            if solid(layer,n,pos):
+                                row = pour_samples.setdefault((layer,n), {"layer":layer, "pourNet":n,
+                                     "signalNet":t["net"], "trackXyMm":[round(v/MM,3) for v in p],
+                                     "sampleXyMm":[round(v/MM,3) for v in pos], "samples":0})
+                                row["samples"] += 1
+                                sample_hit = True
+                                break
+                    nearby += int(sample_hit)
+        if gap_worst is not None:
+            out["worstGapAt"] = gap_worst[1]
+        if pour_samples:
+            out["coplanarPours"] = list(pour_samples.values())
         out["referenceMisses"] = len(reference_misses)
         if reference_misses:
             out["referenceMissAt"] = reference_misses[:8]
@@ -576,7 +594,8 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
         if not gaps or any(abs(g-pair["gapMil"]) > GAP_TOL for g in gaps):
             problems.append(f'线距读回 {out["gapRangeMil"]} mil 与叠层参数不一致，或有效并行段不足')
         if nearby:
-            problems.append(f"{nearby} 处有邻近的同层覆铜，改变了非共面微带截面")
+            owners = "、".join(f"{row['pourNet']}@L{row['layer']} {row['sampleXyMm']} mm" for row in pour_samples.values())
+            problems.append(f"{nearby} 处有邻近的同层覆铜，改变了非共面微带截面：{owners}")
 
         candidates = []
         for v in geometry["vias"]:
