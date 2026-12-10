@@ -197,6 +197,12 @@ def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
             name = str(q.get("pinName") or "")
             label = f"{pin}（{name}）" if name and name != str(q["pinNumber"]) else pin
             if len(sym) == 2 or MUST_CONNECT.fullmatch(name):
+                if p.lcsc == "C9359" and pin == f"{p.ref}.20" and pin in spec.no_connect:
+                    rail = pin_nets.get(f"{p.ref}.21")
+                    props = spec.net_props.get(rail, {})
+                    label += (f"：外供模式的 {p.ref}.21 实际网络 {rail}，"
+                              f"voltageV={props.get('voltageV')}、source={props.get('source')}。"
+                              "核对生成的规格：这一路应由实际相连的外部 3.3 V 稳压器输出供电")
                 bad.append(label)
             elif pin not in spec.no_connect:
                 rest.append(label)

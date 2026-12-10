@@ -110,7 +110,10 @@ class FloatingPinsTest(unittest.TestCase):
         for source, value, required in [("U1", 3.3, True), ("U2", 5, True), ("J9", 3.3, True), ("U2", 3.3, False)]:
             spec.net_props["rail"] = {"source": source, "voltageV": value}
             pins = next(i["pins"] for i in floating_pins(spec, geometry) if i["code"] == "L15")
-            self.assertEqual("U1.20（VDD5）" in pins, required)
+            diagnostic = [pin for pin in pins if pin.startswith("U1.20（VDD5）")]
+            self.assertEqual(bool(diagnostic), required)
+            if required:
+                self.assertIn(f"source={source}", diagnostic[0])
             self.assertIn("U1.1（VSS）", pins)
         spec.no_connect.clear()
         self.assertIn("U1.20（VDD5）", floating_pins(spec, geometry)[0]["pins"])
