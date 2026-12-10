@@ -43,9 +43,11 @@ let drc = null;
 if (a.drc) {
   try {
     const r = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
-    drc = { groups: (r.groups || []).filter((g) => g.count).map((g) => ({ name: g.name, count: g.count })),
-            noConnection: (r.violations || []).filter((v) => v.errorType === 'No Connection').length,
-            violations: (r.violations || []).slice(0, 20).map((v) => ({ type: v.errorType, rule: v.ruleName, x: v.position && v.position.x, y: v.position && v.position.y, o1: v.obj1Type, o2: v.obj2Type })) };
+    if (!Array.isArray(r.groups)) throw new Error("缝合后缺少原生 DRC 分组");
+    if (!Array.isArray(r.violations)) throw new Error("缝合后缺少原生 DRC 明细");
+    drc = { violationCount: r.violations.length, groups: r.groups.filter((g) => g.count).map((g) => ({ name: g.name, count: g.count })),
+            noConnection: r.violations.filter((v) => v.errorType === 'No Connection').length,
+            violations: r.violations.slice(0, 20).map((v) => ({ type: v.errorType, rule: v.ruleName, x: v.position && v.position.x, y: v.position && v.position.y, o1: v.obj1Type, o2: v.obj2Type })) };
   } catch (e) { drc = { error: String((e && e.message) || e) }; }
 }
 const vias = (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter') }));

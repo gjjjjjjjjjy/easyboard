@@ -284,7 +284,11 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             state = (r.get("status") or {}).get("state")
             empty = [f"{f['net']}/L{f['layer']}" for f in r.get("fills", []) if not f.get("fillCount")]
             report.setdefault("routing", {})["fills"] = r.get("fills", [])
-            s["ok"] = (str(state).lower() == "completed" and not cats and not empty) or (
+            with_stitch = stitch and (pcb_mode != "autolayout" or spec.differential_pairs)
+            ground_pending = bool(with_stitch and ground_opens_before_stitch(r.get("drc"),pour))
+            if ground_pending:
+                s["output"]["groundConnectionsPendingStitch"] = cats["Connection Error"]
+            s["ok"] = (str(state).lower() == "completed" and (not cats or ground_pending) and not empty) or (
                 pcb_mode == "autolayout" and spec.copper_layers == 2)
             st_ = r.get("stats") or {}
             kept = verify_kept(rp["direct"]["tracks"], (r.get("routed") or {}).get("lines", []))
@@ -318,6 +322,33 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
 
 
 ISLAND_ROUNDS = 3          # 去孤岛最多几轮（每轮：补过孔 / 放禁止覆铜区 → 重新铺铜 → 复查）
+
+
+def ground_opens_before_stitch(drc, ground):
+    """Only verified, main-ground open terminals can be completed by thermal and stitching vias."""
+    if ground is None or not isinstance(drc,list) or len(drc) != 1:
+        return False
+    category=drc[0]
+    if category.get("name")!="Connection Error" or not category.get("list"):
+        return False
+    for group in category["list"]:
+        if group.get("name") != ground or not group.get("list"):
+            return False
+        for item in group["list"]:
+            detail=item.get("explanation",{}).get("errData",{})
+            if item.get("net")!=ground or detail.get("errorType")!="No Connection":
+                return False
+    return True
+
+
+def final_stitch_drc(drc):
+    if not isinstance(drc,dict) or not isinstance(drc.get("groups"),list) or drc.get("error"):
+        return {"error":drc.get("error","缝合后未取得有效原生 DRC 分组") if isinstance(drc,dict) else "缝合后未取得有效原生 DRC 分组"}
+    groups={g["name"]:g["count"] for g in drc["groups"]}
+    count=drc.get("violationCount")
+    if type(count) is not int or count<0 or bool(count)!=bool(groups):
+        return {"error":"缝合后原生 DRC 分组与违规数量不完整或不相符"}
+    return {"byCategory":groups}
 
 
 def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: dict, board_mil, rp: dict, routed: dict,
@@ -386,7 +417,10 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
         if returns:
             out["differentialReturnVias"] = returns
         s["output"] = out
-        s["ok"] = not drc.get("groups") and not drc.get("error")
+        report["pcbDrc"] = final_stitch_drc(drc)
+        s["ok"] = report["pcbDrc"].get("byCategory") == {}
+        if "error" in report["pcbDrc"]:
+            s["error"] = report["pcbDrc"]["error"]
         report["stitching"] = {k: (len(v) if isinstance(v, list) and k in ("thermal", "stitch", "islandVias") else v)
                                for k, v in out.items() if k not in ("rules",)}
         s["summary"] = ("；".join(plan["notes"])
@@ -395,7 +429,7 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
                         + (f"、剩余孤岛 {len(still)} 块" if top2 else "")
                         + (f"、只经地走线连上且放不下过孔 {len(track_only)} 块" if track_only else "")
                         + ("（中心 " + "、".join(f"({i['center'][0]}, {i['center'][1]})" for i in out["islandsLeftAt"]) + " mil，板框坐标）" if still else "")
-                        + f"；DRC " + ("0 个错误" if not drc.get("groups") else str(drc.get("groups"))))
+                        + f"；DRC " + ("0 个错误" if s["ok"] else str(report["pcbDrc"])))
         fills = [(f["layer"], to_board(parse_rings(f["polygon"]))) for f in r2["fills"]]
         routed2 = {"lines": routed.get("lines", []), "vias": r2["vias"]}
         png = render_routed_png(pads if origin == (0, 0) else {r_: {**c, "pads": [{**q, "x": q["x"] + ox, "y": q["y"] + oy} for q in c["pads"]]} for r_, c in pads.items()},
@@ -411,7 +445,7 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
                           + (f"；孤岛放不下过孔、用禁止覆铜区去掉 {len(isl['dropped'])} 块" if isl["dropped"] else "")
                           + (f"；剩余孤岛（不碰任何地铜）{len(still)} 块" if top2 else "")
                           + (f"；只经地走线连上、放不下过孔 {len(track_only)} 块" if track_only else "")
-                          + f"\n- DRC：" + ("0 个错误" if not drc.get("groups") else str(drc.get("groups"))) + "\n", encoding="utf-8")
+                          + f"\n- DRC：" + ("0 个错误" if s["ok"] else str(report["pcbDrc"])) + "\n", encoding="utf-8")
     run_silk(sess, log, report, pads, final_vias, board_mil, origin)
     run_via_in_pad(log, report, pads, final_vias)
 
@@ -514,6 +548,9 @@ def run_release(sess, log: RunLog, report: dict, spec: DesignSpec | None, ids: d
             from .fab import profile
             si = report["signalIntegrity"]
             res["items"].extend(release.err("warn", "SI01", message) for message in si["warnings"])
+            if "thicknessComparison" in si:
+                res["stats"]["physicalStackup"] = {"reference":si["stackup"],"nominalMm":si["thicknessMm"],
+                                                   "matches":si["editorThicknessMatches"],"rows":si["thicknessComparison"]}
             si_file = log.save("release/impedance.json", {**si, "jlcStackup": profile(len(si["layers"]))["stackups"][si["stackup"]],
                                                           "geometryModel": "outer-coated-noncoplanar-90ohm"})
             written.append(si_file.name)
@@ -1123,7 +1160,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                     report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
                     cats = report["pcbDrc"].get("byCategory") or {}
                     st_ = r.get("stats") or {}
-                    s["output"], s["ok"] = {**r, "drcSummary": report["pcbDrc"]}, not cats and str((r.get("status") or {}).get("state")).lower() == "completed"
+                    s["output"], s["ok"] = {**r, "drcSummary": report["pcbDrc"]}, (not cats or ground_opens_before_stitch(r.get("drc"),rp["groundNet"])) and str((r.get("status") or {}).get("state")).lower() == "completed"
                     kept = verify_kept(rp["direct"]["tracks"], (r.get("routed") or {}).get("lines", []))
                     png = render_routed_png(pp["pads"], board_mil, r.get("routed") or {}, pplan["pours"], log.dir / "pcb_routed.png",
                                             f"{spec.board_name} rerouted [{route_style}]  direct {kept['kept']}/{kept['segments']} kept",

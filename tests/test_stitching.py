@@ -156,7 +156,7 @@ class IslandRoundsTest(unittest.TestCase):
                 calls.append(args)
                 n = len(calls)
                 fills = [main, strip_a] if n == 1 else ([main, strip_b] if n == 2 else [main])
-                return {"fills": fills, "vias": [], "drc": {"groups": []}, "regions": len(args.get("noPour") or []),
+                return {"fills": fills, "vias": [], "drc": {"groups": [],"violationCount":0}, "regions": len(args.get("noPour") or []),
                         "regionIds": [f"r{n}"] if args.get("noPour") else [], "regionsCleared": 0}
         pads = {"U1": {"pads": [pad("1", 100, 70, "GND")]}}
         rp = {"groundNet": "GND", "pours": {"pours": []}, "groundVias": {"vias": []}, "slots": [], "direct": {"tracks": []}}

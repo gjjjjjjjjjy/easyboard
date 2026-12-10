@@ -671,6 +671,15 @@ def render_md(name: str, res: dict, written: list[str]) -> str:
         lines += ["", f"来源：板子 {pv['board']}（PCB {pv['pcbUuid']}）由运行 `{Path(pv['buildRun']).name}` 生成，"
                       f"规格指纹 {pv.get('buildSpecSha256') or '未记录'}"
                       + ("，与给定规格一致" if pv.get("specMatchesBuild") else "，与给定规格不同" if pv.get("specMatchesBuild") is False else "")]
+    if "physicalStackup" in res.get("stats",{}):
+        f=res["stats"]["physicalStackup"]
+        labels={True:"所列层厚相符",False:"编辑器与订板目标有差异",None:"缺少可比较的编辑器数据"}
+        lines.extend(["","## 板厂叠层与工程回读","",f"订板选择 **{f['reference']}**，标称 {f['nominalMm']:g} mm。{labels[f['matches']]}。",
+                      "","| 物理层（从顶到底） | 订板目标 mm | 编辑器回读 mm |","| --- | ---: | ---: |"])
+        for row in f["rows"]:
+            value="未核实" if row["editorMm"] is None else f"{row['editorMm']:g}"
+            lines.append(f"| {row['layer']} | {row['targetMm']:g} | {value} |")
+        lines.extend(["","随 Gerber 向板厂注明这份叠层和目标阻抗，并核对订单设置。表格记录工程几何；实物阻抗需用测试条或样板测量。"])
     if written:
         lines += ["", "下单文件（同目录）：", ""] + [f"- {w}" for w in written]
     lines += ["", "说明：Gerber 与钻孔来自编辑器一键导出的默认设置；BOM 与坐标文件的原始文件是 UTF-16，`.utf8.csv` 为同内容的 UTF-8 副本。"

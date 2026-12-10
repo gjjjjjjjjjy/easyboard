@@ -194,6 +194,10 @@ EasyBoard 提供的四种风格与嘉立创EDA专业版拐角模式的对应关�
   - 差分对尽量不弯折，必须弯折时夹角大于 135° [27]。
   - **【分歧】** TI 对内偏斜要求 ≤50 mil [27]；Altium 指出高速 USB 的总偏斜预算是 100 ps，约 0.6 in，并且包含线缆和对端电路板；文中举的 Arduino Uno 例子有约 180 mil 偏差，仍能工作 [46]。
 
+#### 板厂叠层与当前编辑器的层厚
+
+从 `getStackup()` 逐层核对铜箔和介质，特别是高速信号到第一个地面的介质厚度。指定的板厂叠层和编辑器层数相同，两份层厚仍可能不同。在最终 `release.md` 查订板目标和工程实值。嘉立创的[读取接口](https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_layer.getstackup.html)从 4.1.93 开始支持；[覆写当前物理叠层接口](https://prodocs.lceda.cn/cn/api/reference/pro-api.pcb_layer.overwritecurrentphysicalstackingconfiguration.html)标注从 4.2 开始支持。遇到差异时明确列出，制造包随附叠层及板厂阻抗要求，工程没有成功回读前保留此差异。
+
 #### 处理密脚芯片旁反复布不出的短网
 
 按原厂应用图核对 PLL 滤波电容、偏置电阻等外围对应的芯片引脚。需要在器件面走短线时，将该段明确写为 `netProps.<网>.topOnly: true`。让无源件的信号端朝它服务的焊盘，地端有自己的回流空间。用上一轮真实封装在离线计划中比较改动，查看 `direct.tracks` 和 `direct.left`。一段短网受邻脚遮挡时，程序按完整线宽和间距在顶层找横、竖及 45° 路径；过长的局部绕行保留为待布。最后回读焊盘到外围的实际长度、层号、过孔和地端连接。芯片手册有更短上限时按手册核对。

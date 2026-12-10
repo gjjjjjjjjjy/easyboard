@@ -396,6 +396,26 @@ def plan_return_vias(pairs, geometry: dict, ground: str, pads: dict, board: tupl
     return result
 
 
+def measure_stack(physical, copper_ids, target_layers):
+    """Keep actual and requested dimensions separate, including the two outside dielectrics."""
+    units = {"mil":0.0254, "mm":1.0}
+    unit = physical.get("unit")
+    layers = [p for p in physical["layers"] if p["kind"] in ("copper","dielectric")]
+    copper = [p["layerId"] for p in layers if p["kind"]=="copper"]
+    pattern = ["copper" if "铜" in name else "dielectric" for name,_ in target_layers]
+    ordered = copper == copper_ids and [p["kind"] for p in layers] == pattern
+    rows=[]
+    for i,(name,target) in enumerate(target_layers):
+        value = layers[i].get("thickness") if ordered else None
+        actual = round(value*units[unit],5) if unit in units and type(value) in (int,float) and math.isfinite(value) and value>0 else None
+        rows.append({"layer":name,"targetMm":target,"editorMm":actual,
+                     "matches":abs(actual-target)<=.003 if actual is not None else None})
+    complete = all(row["editorMm"] is not None for row in rows)
+    return {"editorPhysicalCopper":copper,"editorPhysicalStackupComplete":complete,
+            "editorThicknessMatches":all(row["matches"] for row in rows) if complete else None,
+            "thicknessComparison":rows}
+
+
 def check_board(spec, pcb: dict) -> dict:
     stack = routing_stack(spec.copper_layers, spec.stackup_name)
     ground = reference_ground(spec)
@@ -405,20 +425,14 @@ def check_board(spec, pcb: dict) -> dict:
     problems, warnings = [], []
     if set(pcb["copper"]) != set(stack["copper"]):
         problems.append("PCB 启用的铜层与板厂叠层不一致")
-    physical = pcb["physicalStackup"]
-    copper = [ly["layerId"] for ly in physical["layers"] if ly["kind"] == "copper"]
-    dielectrics = [ly for ly in physical["layers"] if ly["kind"] == "dielectric"]
-    complete = copper == stack["copper"] and len(dielectrics) == len(copper) - 1
-    if complete:
-        mm = 1/MM if physical["unit"] == "mil" else 1.0
-        expected = [t for name,t in fab_stack["layers"] if "铜" not in name]
-        if any(abs(ly["thickness"]*mm - t) > 0.003 for ly,t in zip(dielectrics, expected)):
-            warnings.append(f"编辑器物理介质厚度与 {spec.stackup_name} 不同，下单时按指定板厂叠层确认")
-    else:
-        warnings.append(f"编辑器物理层表未完整读回，下单时按 {spec.stackup_name} 确认叠层")
-    result.update(ok=result["ok"] and not problems, problems=problems, warnings=warnings, stackup=spec.stackup_name,
-                  layers=stack["copper"], thicknessMm=fab_stack["thicknessMm"],
-                  editorPhysicalCopper=copper, editorPhysicalStackupComplete=complete)
+    measured = measure_stack(pcb["physicalStackup"],stack["copper"],fab_stack["layers"])
+    if measured["editorThicknessMatches"] is False:
+        diff = [f"{row['layer']} {row['editorMm']:g}/{row['targetMm']:g}" for row in measured["thicknessComparison"] if not row["matches"]]
+        warnings.append(f"编辑器/订板目标厚度不同（mm）：{', '.join(diff)}。下单需指定 {spec.stackup_name}，阻抗尚未实测")
+    elif measured["editorThicknessMatches"] is None:
+        warnings.append(f"编辑器物理层厚、顺序或单位未完整读回，下单时按 {spec.stackup_name} 确认叠层")
+    result.update(ok=result["ok"] and not problems,problems=problems,warnings=warnings,stackup=spec.stackup_name,
+                  layers=stack["copper"],thicknessMm=fab_stack["thicknessMm"],**measured)
     return result
 
 
