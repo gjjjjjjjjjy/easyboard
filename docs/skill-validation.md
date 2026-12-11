@@ -15,6 +15,8 @@
 
 同一模型也复算了 Demo 6 的两种 76 × 66 mm 方案。两者的板边、器件间距和电源出线检查均通过，但从直流座 J4.1 到保险丝 F1.1 的焊盘中心直线距离，D24 为 32.52 mm，D27 为 7.24 mm。完整离线规划仍发现 D27 的 USB 上行差分通道在 USB 集线器 U1 的引脚旁受阻。因此板框大小和局部规则计数不能代替对功能路径与可布线性的复核。
 
+Demo 6 D29 的离线封装转换曾把 U5 单个焊盘的长宽与 270° 旋转重复处理。在 0.5 mm 节距上，相邻焊盘模型重叠了 0.4 mm。设计者对照库封装修正了几何，并重算离线排布。此处验证的是转换后的焊盘，原生 PCB 和制造文件另行核对。
+
 ## 展示按同一版本的仿真与 PCB 验证结果发布
 
 [Demo 1 满载复算](showcase/demo1-2layer/full-load/sim.md)显示，承诺外供 120 mA 时，总负载达到 128.3 mA，超过设计预算。Demo 2 在 [Qwiic 外供 50 mA](showcase/demo2-aht20-node/full-load/sim.md) 时总计 95.0 mA，低于 120 mA。DeepSeek Demo 4 在 USB 输入 5.0 V、入口阻抗 0.10 Ω、保险丝最大 0.75 Ω 的情况下，将 3V3 加载到额定预算 300 mA 附近，保险丝后的 5V 为 4.745 V，低于 4.750 V 下限。[模型](showcase/demo4-rp2040-control-4l/full-load/sim.cir)与[原始结果](showcase/demo4-rp2040-control-4l/full-load/sim.log)可复算。历史运行的 DRC、名义仿真和导出记录见下文。当前合格版本以[展示首页](index.html#showcase)为准。
