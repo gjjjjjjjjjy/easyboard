@@ -1,0 +1,71 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: * easyboard 电源网络模型：luna-demo6-rearch / board1
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+v(3v3) = 3.300000e+00
+v(5v_boost) = 5.095385e+00
+v(5v_in) = 4.870794e+00
+v(bb_en) = 4.870745e+00
+v(cc1) = 0.000000e+00
+v(cc2) = 0.000000e+00
+v(cfg_sel1) = 0.000000e+00
+v(crfilt) = 0.000000e+00
+v(fb_boost) = 7.999123e-01
+v(host_detect) = 0.000000e+00
+v(ilim1) = 0.000000e+00
+v(ilim2) = 0.000000e+00
+v(led_pwr) = 1.961333e+00
+v(lx_a) = 0.000000e+00
+v(lx_b) = 0.000000e+00
+v(pllfilt) = 0.000000e+00
+v(port1_en) = 0.000000e+00
+v(port1_oc) = 0.000000e+00
+v(port2_en) = 0.000000e+00
+v(port2_oc) = 0.000000e+00
+v(rbias) = 0.000000e+00
+v(reset_n) = 3.299670e+00
+v(usb_config) = 0.000000e+00
+v(usb_dn1_dn) = 0.000000e+00
+v(usb_dn1_dp) = 0.000000e+00
+v(usb_dn2_dn) = 0.000000e+00
+v(usb_dn2_dp) = 0.000000e+00
+v(usb_host_vbus) = 0.000000e+00
+v(usb_nonrem0) = 0.000000e+00
+v(usb_nonrem1) = 0.000000e+00
+v(usb_up_dn) = 0.000000e+00
+v(usb_up_dp) = 0.000000e+00
+v(vaux) = 0.000000e+00
+v(vbus_a1) = 5.027885e+00
+v(vbus_a2) = 5.027885e+00
+v(xtal_in) = 0.000000e+00
+v(xtal_out) = 0.000000e+00
+i(vsrc_j1_5v_in) = -1.29206e+00
+i(vsu3) = 6.133867e-02
+i(vbb_u4) = 1.000006e+00
+@rr1[i] = 0.000000e+00
+@rr10[i] = 0.000000e+00
+@rr11[i] = 1.338667e-03
+@rr12[i] = 0.000000e+00
+@rr13[i] = 6.153972e-06
+@rr14[i] = 6.153172e-06
+@rr15[i] = 4.870745e-09
+@rr16[i] = 0.000000e+00
+@rr2[i] = 0.000000e+00
+@rr3[i] = 0.000000e+00
+@rr4[i] = 0.000000e+00
+@rr5[i] = 0.000000e+00
+@rr6[i] = 0.000000e+00
+@rr7[i] = 3.299670e-09
+@rr8[i] = 0.000000e+00
+@rr9[i] = 0.000000e+00
+@dled1[id] = 1.338841e-03
+i(vswitch_u2_1) = 5.000000e-01
+i(vswitch_u5_1) = 5.000000e-01
+Note: Simulation executed from .control section 

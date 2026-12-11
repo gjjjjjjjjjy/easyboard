@@ -1,0 +1,160 @@
+* EasyBoard 电源网络模型：luna-demo6-rearch / Board1
+Vsrc_J1_5v_in src_5v_in 0 DC 5
+Rsrc_J1_5v_in src_5v_in 5v_in 0.1
+Rswitch_u2_1 5v_boost switch_u2_1 0.135
+Vswitch_u2_1 switch_u2_1 vbus_a1 0
+Rswitch_u5_1 5v_boost switch_u5_1 0.135
+Vswitch_u5_1 switch_u5_1 vbus_a2 0
+BU3 u3_o 0 V = min(V(5v_in) - 0.25, 3.3)
+VsU3 u3_o 3v3 0
+FU3 5v_in 0 VsU3 1
+Bbb_u4 bb_u4_out 0 V=5.09538462
+Vbb_u4 bb_u4_out 5v_boost 0
+Bbb_u4_in 5v_in 0 I=V(5v_boost)*I(Vbb_u4)/(max(V(5v_in),0.5)*0.85)
+CC1 5v_in 0 1e-06
+CC10 xtal_in 0 1.8e-11
+CC11 host_detect 0 1e-07
+CC12 reset_n 0 1e-07
+CC16 5v_in 0 2.2e-05
+CC17 5v_in 0 1e-07
+CC18 vbus_a1 0 0.00015
+CC19 vbus_a2 0 0.00015
+CC2 3v3 0 1e-06
+CC20 3v3 0 1e-07
+CC21 3v3 0 1e-07
+CC22 3v3 0 1e-07
+CC23 5v_in 0 1e-05
+CC24 5v_boost 0 4.7e-05
+CC25 5v_boost 0 4.7e-05
+CC26 vaux 0 1e-07
+CC27 5v_boost 0 4.7e-05
+CC28 5v_boost 0 1e-07
+CC29 5v_boost 0 1e-07
+CC3 3v3 0 1e-07
+CC4 3v3 0 1e-07
+CC5 3v3 0 1e-06
+CC6 3v3 0 1e-07
+CC7 crfilt 0 1e-07
+CC8 pllfilt 0 1e-07
+CC9 xtal_out 0 1.8e-11
+DLED1 led_pwr 0 Dled1
+.model Dled1 D(IS=4.576e-20 N=2)
+RR1 cc1 0 5100
+RR10 usb_nonrem0 0 100000
+RR11 3v3 led_pwr 1000
+RR12 cfg_sel1 0 100000
+RR13 5v_boost fb_boost 698000
+RR14 fb_boost 0 130000
+RR15 5v_in bb_en 10000
+RR16 ilim2 0 45300
+RR2 cc2 0 5100
+RR3 rbias 0 12000
+RR4 ilim1 0 45300
+RR5 usb_host_vbus host_detect 100000
+RR6 host_detect 0 100000
+RR7 3v3 reset_n 100000
+RR8 usb_nonrem1 0 100000
+RR9 usb_config 0 100000
+IU1_3v3 3v3 0 DC 0.06
+Iexternal_vbus_a1 vbus_a1 0 DC 0.5
+Iexternal_vbus_a2 vbus_a2 0 DC 0.5
+RLEAK_3v3 3v3 0 1e9
+RLEAK_5v_boost 5v_boost 0 1e9
+RLEAK_5v_in 5v_in 0 1e9
+RLEAK_bb_en bb_en 0 1e9
+RLEAK_cc1 cc1 0 1e9
+RLEAK_cc2 cc2 0 1e9
+RLEAK_cfg_sel1 cfg_sel1 0 1e9
+RLEAK_crfilt crfilt 0 1e9
+RLEAK_fb_boost fb_boost 0 1e9
+RLEAK_host_detect host_detect 0 1e9
+RLEAK_ilim1 ilim1 0 1e9
+RLEAK_ilim2 ilim2 0 1e9
+RLEAK_led_pwr led_pwr 0 1e9
+RLEAK_lx_a lx_a 0 1e9
+RLEAK_lx_b lx_b 0 1e9
+RLEAK_pllfilt pllfilt 0 1e9
+RLEAK_port1_en port1_en 0 1e9
+RLEAK_port1_oc port1_oc 0 1e9
+RLEAK_port2_en port2_en 0 1e9
+RLEAK_port2_oc port2_oc 0 1e9
+RLEAK_rbias rbias 0 1e9
+RLEAK_reset_n reset_n 0 1e9
+RLEAK_usb_config usb_config 0 1e9
+RLEAK_usb_dn1_dn usb_dn1_dn 0 1e9
+RLEAK_usb_dn1_dp usb_dn1_dp 0 1e9
+RLEAK_usb_dn2_dn usb_dn2_dn 0 1e9
+RLEAK_usb_dn2_dp usb_dn2_dp 0 1e9
+RLEAK_usb_host_vbus usb_host_vbus 0 1e9
+RLEAK_usb_nonrem0 usb_nonrem0 0 1e9
+RLEAK_usb_nonrem1 usb_nonrem1 0 1e9
+RLEAK_usb_up_dn usb_up_dn 0 1e9
+RLEAK_usb_up_dp usb_up_dp 0 1e9
+RLEAK_vaux vaux 0 1e9
+RLEAK_vbus_a1 vbus_a1 0 1e9
+RLEAK_vbus_a2 vbus_a2 0 1e9
+RLEAK_xtal_in xtal_in 0 1e9
+RLEAK_xtal_out xtal_out 0 1e9
+.control
+op
+print v(3v3)
+print v(5v_boost)
+print v(5v_in)
+print v(bb_en)
+print v(cc1)
+print v(cc2)
+print v(cfg_sel1)
+print v(crfilt)
+print v(fb_boost)
+print v(host_detect)
+print v(ilim1)
+print v(ilim2)
+print v(led_pwr)
+print v(lx_a)
+print v(lx_b)
+print v(pllfilt)
+print v(port1_en)
+print v(port1_oc)
+print v(port2_en)
+print v(port2_oc)
+print v(rbias)
+print v(reset_n)
+print v(usb_config)
+print v(usb_dn1_dn)
+print v(usb_dn1_dp)
+print v(usb_dn2_dn)
+print v(usb_dn2_dp)
+print v(usb_host_vbus)
+print v(usb_nonrem0)
+print v(usb_nonrem1)
+print v(usb_up_dn)
+print v(usb_up_dp)
+print v(vaux)
+print v(vbus_a1)
+print v(vbus_a2)
+print v(xtal_in)
+print v(xtal_out)
+print i(vsrc_j1_5v_in)
+print i(vsu3)
+print i(vbb_u4)
+print @rr1[i]
+print @rr10[i]
+print @rr11[i]
+print @rr12[i]
+print @rr13[i]
+print @rr14[i]
+print @rr15[i]
+print @rr16[i]
+print @rr2[i]
+print @rr3[i]
+print @rr4[i]
+print @rr5[i]
+print @rr6[i]
+print @rr7[i]
+print @rr8[i]
+print @rr9[i]
+print @dled1[id]
+print i(vswitch_u2_1)
+print i(vswitch_u5_1)
+.endc
+.end

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo 6 · 双口 USB 2.0 高速扩展板 · EasyBoard</title>
+<meta name="description" content="60 × 60 mm 四层 USB 2.0 扩展板，USB-C 上行、双 USB-A 下行，附原生 DRC、双口同时负载仿真和制造文件。">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<header class="hero"><div class="wrap"><div class="nav"><a class="brand" href="../../index.html"><i></i>EasyBoard</a><nav><a href="../../index.html#showcase">展示</a><a href="../../index.html#flow">怎么工作</a><a href="https://github.com/gjjjjjjjjjy/easyboard">GitHub</a></nav></div><div class="hero-grid"><div><div class="crumb"><a href="../../index.html#showcase">全部展示</a> / Demo 6 · 双口 USB 2.0 高速扩展板</div><h1 class="entry">Demo 6 · 双口 USB 2.0 高速扩展板</h1><div class="chips"><span class="chip cu">GPT-6 Luna</span><span class="chip">四层板</span><span class="chip">60 × 60 mm</span><span class="chip">2026-12-11</span></div><div class="chat"><div class="msg user"><small>用户需求</small>USB-C 接电脑，两个 USB-A 同时接设备且每口供 500 mA，另接 5 V 供电。</div><div class="msg bot"><small>EasyBoard 运行摘要</small>31/31 步通过，原生 PCB DRC 0 错误；双口同时各 500 mA 的 33 项直流仿真通过。高速 USB 几何检查通过，尚未做阻抗、眼图或实板通信测试。</div></div></div><div class="viewer"><div class="board-window"><img src="pcb_routed.png" alt="60 × 60 mm 四层板布线视图"></div><p class="vnote">布线渲染示意：USB-C 上行、两路 USB-A 下行；内层含地参考层。制造以同目录 Gerber 为准。</p></div></div></div></header>
+<main>
+<div class="wrap band"><div class="grid">
+<div class="kpi good"><div class="k">闭环步骤</div><div class="v num">31/31 通过</div><div class="d">最终原生运行</div></div>
+<div class="kpi"><div class="k">板框</div><div class="v num">60 × 60 mm</div><div class="d">四层 JLC04161H-3313 目标</div></div>
+<div class="kpi good"><div class="k">PCB DRC</div><div class="v num">0 个错误</div><div class="d">pcb_stitch 后原生复查</div></div>
+<div class="kpi good"><div class="k">网表</div><div class="v num">180/180</div><div class="d">逐脚一致</div></div>
+<div class="kpi good"><div class="k">直流仿真</div><div class="v num">33 项通过</div><div class="d">两路同时各加载 500 mA</div></div>
+<div class="kpi"><div class="k">端口输出</div><div class="v num">5.028 V</div><div class="d">每个 USB-A，双口同时 500 mA 模型工况</div></div>
+<div class="kpi"><div class="k">实际器件</div><div class="v num">54 件</div><div class="d">距约 150 件目标少 96 件</div></div>
+<div class="kpi good"><div class="k">制造包</div><div class="v num">同版核对通过</div><div class="d">Gerber / BOM / CPL / IPC</div></div>
+</div></div>
+<section class="wrap"><h2>双口同时负载仿真</h2><p>直流模型同时在 VBUS_A1 和 VBUS_A2 各接 500 mA 外部负载。结果：5V_IN 为 4.871 V，5V_BOOST 为 5.0954 V，3V3 为 3.300 V，两个 USB-A 输出均为 5.028 V。入口电流模型为 1292.1 mA / 1500 mA 设计预算；升压器支路为 1230.7 mA。升压器损耗 0.899 W 是按 85% 效率估算，不代表实测温升或结温。</p><p>每个下游口有独立 TPS2553 负载开关，输出额定设计预算各 640 mA；模型按使能、稳态导通电阻 0.135 Ω 运行。仿真未覆盖启动和限流瞬态、热插拔跌落、反向电流、USB 枚举或通信。</p><p><a href="power-simulation.md">完整逐项仿真结果和假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器原始输出</a></p></section>
+<section class="wrap"><h2>USB 走线核对</h2><p>原生检查的三组差分区段均满足设定的线宽、线距、等长、参考地与换层回流规则，线宽 6.7 mil、信号过孔为 0。上行 USB-C 到 Hub 在插向 A 下 DP/DN 为 20.367/20.618 mm（偏差 0.251 mm），插向 B 各 19.093 mm；下行到 USB-A 1 为 25.671 mm，下行到 USB-A 2 为 26.707 mm。以上是 PCB 几何检查，不是差分阻抗、眼图或 480 Mbps 实际链路认证。样板需按 JLC04161H-3313 指定叠层制作，再测阻抗并进行 USB 2.0 高速通信验证。</p></section>
+<section class="wrap"><h2>原理图</h2><p class="sub">五张原理图页按功能块展示，来自最终原生运行。</p><div class="two">
+<figure><img src="schematic/SCH_Schematic1_1-P1_2026-12-11.png" alt="原理图第 1 页" loading="lazy"><figcaption>原理图 1 / 5</figcaption></figure>
+<figure><img src="schematic/SCH_Schematic1_2-P2_2026-12-11.png" alt="原理图第 2 页" loading="lazy"><figcaption>原理图 2 / 5</figcaption></figure>
+<figure><img src="schematic/SCH_Schematic1_3-P3_2026-12-11.png" alt="原理图第 3 页" loading="lazy"><figcaption>原理图 3 / 5</figcaption></figure>
+<figure><img src="schematic/SCH_Schematic1_4-P4_2026-12-11.png" alt="原理图第 4 页" loading="lazy"><figcaption>原理图 4 / 5</figcaption></figure>
+<figure><img src="schematic/SCH_Schematic1_5-P5_2026-12-11.png" alt="原理图第 5 页" loading="lazy"><figcaption>原理图 5 / 5</figcaption></figure>
+</div></section>
+<section class="wrap"><h2>制造与装配说明</h2><ul class="notes"><li>目标板厂叠层为 JLC04161H-3313、1.6 mm。发布核对发现编辑器读回叠层与订板目标数据不一致；下单需明确指定该叠层并核对订单设置。阻抗尚未实测。</li><li>U1 裸露散热焊盘内有 9 个过孔。原生 DRC 和过孔检查通过，但为了焊接平面质量，需要为这 9 孔选择塞孔或电镀铜盖帽（POFV），并核对钢网开窗。该工艺要求须在下单时确认。</li><li>J1、J3、J4 为通孔件，不包含在贴片坐标装配中，需手工焊接或另选插件服务。</li><li>BOM 有 26 种料号、54 件实装器件。与约 150 件的规模目标相差 96 件。现有拓扑已覆盖 Hub、双路独立限流、5 V 升压、USB-C、两 USB-A、时钟和必要去耦；没有为凑数量加入无功能器件。</li><li>电压、电流和热损耗数据来自模型；尚未制作样板，因此没有实测供电余量、温升、上电时序、掉电总线状态或设备枚举结果。</li></ul></section>
+<section class="wrap" id="files"><h2>同版制造文件</h2><p class="sub">来自独立发版运行；Gerber/钻孔、54 件 BOM、54 个坐标及 IPC 网表核对通过。UTF-8 BOM 与 CPL 便于直接查看。</p><div class="files">
+<a class="file" href="Board1_gerber.zip" download><i>ZIP</i><div>Gerber + 钻孔<small>Board1_gerber.zip</small></div></a>
+<a class="file" href="Board1_BOM.csv" download><i>BOM</i><div>物料清单<small>54 件 · UTF-8 CSV</small></div></a>
+<a class="file" href="Board1_CPL.csv" download><i>CPL</i><div>贴片坐标<small>54 位号 · UTF-8 CSV</small></div></a>
+<a class="file" href="Board1.356a" download><i>IPC</i><div>IPC-D-356A 网表<small>Board1.356a</small></div></a>
+<a class="file" href="impedance.json" download><i>SI</i><div>叠层与阻抗核对记录<small>impedance.json</small></div></a>
+</div></section>
+</main>
+<footer><div class="wrap"><p>页面展示的是原生 EDA 回读与模型结果。几何规则通过不等于已验证 USB 高速通信。制造前请核对叠层、阻抗要求及散热焊盘塞孔/盖铜工艺。</p><p>EasyBoard 是第三方社区项目，只使用嘉立创 EDA 专业版内置的官方 CLI，非嘉立创官方产品。<a href="https://github.com/gjjjjjjjjjy/easyboard">项目源码</a></p></div></footer>
+<script src="../../assets/site.js"></script>
+</body>
+</html>

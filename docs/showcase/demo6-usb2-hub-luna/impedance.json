@@ -1,0 +1,441 @@
+{
+ "ok": true,
+ "pairs": [
+  {
+   "name": "USB_UP",
+   "endpoints": [
+    [
+     "J2.A6",
+     "J2.B6",
+     "U1.31"
+    ],
+    [
+     "J2.A7",
+     "J2.B7",
+     "U1.30"
+    ]
+   ],
+   "targetOhm": 90,
+   "widthMil": 6.7,
+   "gapMil": 12.0,
+   "maxSkewMm": 0.5,
+   "problems": [],
+   "usbReceptacle": {
+    "connector": "J2",
+    "spans": {
+     "DP": {
+      "bridge": {
+       "net": "USB_UP_DP",
+       "from": "J2.A6",
+       "to": "J2.B6",
+       "padBranchMm": {
+        "U1.31": 18.9674
+       },
+       "landEdgeToEdgeMm": 1.5253,
+       "byEditorLayerMm": {
+        "1": 1.5253
+       },
+       "throughViasOnPath": 0,
+       "otherCenterlinesMm": 18.9674,
+       "padsOnNetwork": [
+        "J2.A6",
+        "J2.B6",
+        "U1.31"
+       ],
+       "unreachedPads": [],
+       "widthsMil": [
+        6.7
+       ],
+       "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "A": {
+       "net": "USB_UP_DP",
+       "from": "J2.A6",
+       "to": "U1.31",
+       "padBranchMm": {
+        "J2.B6": 0.1257
+       },
+       "landEdgeToEdgeMm": 20.367,
+       "byEditorLayerMm": {
+        "1": 20.367
+       },
+       "throughViasOnPath": 0,
+       "otherCenterlinesMm": 0.1257,
+       "padsOnNetwork": [
+        "J2.A6",
+        "J2.B6",
+        "U1.31"
+       ],
+       "unreachedPads": [],
+       "widthsMil": [
+        6.7
+       ],
+       "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "B": {
+       "net": "USB_UP_DP",
+       "from": "J2.B6",
+       "to": "U1.31",
+       "padBranchMm": {
+        "J2.A6": 1.3996
+       },
+       "landEdgeToEdgeMm": 19.0931,
+       "byEditorLayerMm": {
+        "1": 19.0931
+       },
+       "throughViasOnPath": 0,
+       "otherCenterlinesMm": 1.3996,
+       "padsOnNetwork": [
+        "J2.A6",
+        "J2.B6",
+        "U1.31"
+       ],
+       "unreachedPads": [],
+       "widthsMil": [
+        6.7
+       ],
+       "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      }
+     },
+     "DM": {
+      "bridge": {
+       "net": "USB_UP_DN",
+       "from": "J2.A7",
+       "to": "J2.B7",
+       "padBranchMm": {
+        "U1.30": 19.0931
+       },
+       "landEdgeToEdgeMm": 1.5253,
+       "byEditorLayerMm": {
+        "1": 1.5253
+       },
+       "throughViasOnPath": 0,
+       "otherCenterlinesMm": 19.0931,
+       "padsOnNetwork": [
+        "J2.A7",
+        "J2.B7",
+        "U1.30"
+       ],
+       "unreachedPads": [],
+       "widthsMil": [
+        6.7
+       ],
+       "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "A": {
+       "net": "USB_UP_DN",
+       "from": "J2.A7",
+       "to": "U1.30",
+       "padBranchMm": {
+        "J2.B7": 0.0
+       },
+       "landEdgeToEdgeMm": 20.6184,
+       "byEditorLayerMm": {
+        "1": 20.6184
+       },
+       "throughViasOnPath": 0,
+       "otherCenterlinesMm": 0.0,
+       "padsOnNetwork": [
+        "J2.A7",
+        "J2.B7",
+        "U1.30"
+       ],
+       "unreachedPads": [],
+       "widthsMil": [
+        6.7
+       ],
+       "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "B": {
+       "net": "USB_UP_DN",
+       "from": "J2.B7",
+       "to": "U1.30",
+       "padBranchMm": {
+        "J2.A7": 1.5253
+       },
+       "landEdgeToEdgeMm": 19.0931,
+       "byEditorLayerMm": {
+        "1": 19.0931
+       },
+       "throughViasOnPath": 0,
+       "otherCenterlinesMm": 1.5253,
+       "padsOnNetwork": [
+        "J2.A7",
+        "J2.B7",
+        "U1.30"
+       ],
+       "unreachedPads": [],
+       "widthsMil": [
+        6.7
+       ],
+       "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      }
+     }
+    },
+    "orientations": {
+     "A": {
+      "planarSkewMm": 0.2514,
+      "viaCounts": [
+       0,
+       0
+      ]
+     },
+     "B": {
+      "planarSkewMm": 0.0,
+      "viaCounts": [
+       0,
+       0
+      ]
+     }
+    },
+    "measurementErrors": [],
+    "howToReadBranches": "bridge 只量同极短接。此时到下游保护器或串阻的 padBranchMm 往往是正常主线。核对保护支线时把终点选在保护器之后的最后一对同网焊盘，分别看 A 和 B 的 padBranchMm。必经保护焊盘位于这两条实际路径上时，对应支线长度为 0。",
+    "scope": "PCB 直线中心线，扣除焊盘内部，不计孔桶。每个插向分别量到指定的终点焊盘。跨器件后续走线、有效线距、参考地、两面阻抗及实物通信仍需单独验证。"
+   },
+   "orientations": {
+    "A": {
+     "name": "USB_UP",
+     "endpoints": [
+      [
+       "J2.A6",
+       "U1.31"
+      ],
+      [
+       "J2.A7",
+       "U1.30"
+      ]
+     ],
+     "targetOhm": 90,
+     "widthMil": 6.7,
+     "gapMil": 12.0,
+     "maxSkewMm": 0.5,
+     "problems": [],
+     "lengthsMm": [
+      20.367,
+      20.6184
+     ],
+     "skewMm": 0.2515,
+     "viaCounts": [
+      0,
+      0
+     ],
+     "widthsMil": [
+      6.7
+     ],
+     "referenceMisses": 0,
+     "gapRangeMil": [
+      12.0,
+      12.0
+     ],
+     "transitions": []
+    },
+    "B": {
+     "name": "USB_UP",
+     "endpoints": [
+      [
+       "J2.B6",
+       "U1.31"
+      ],
+      [
+       "J2.B7",
+       "U1.30"
+      ]
+     ],
+     "targetOhm": 90,
+     "widthMil": 6.7,
+     "gapMil": 12.0,
+     "maxSkewMm": 0.5,
+     "problems": [],
+     "lengthsMm": [
+      19.0931,
+      19.0931
+     ],
+     "skewMm": 0.0,
+     "viaCounts": [
+      0,
+      0
+     ],
+     "widthsMil": [
+      6.7
+     ],
+     "referenceMisses": 0,
+     "gapRangeMil": [
+      12.0,
+      12.0
+     ],
+     "transitions": []
+    }
+   }
+  },
+  {
+   "name": "USB_DN1",
+   "endpoints": [
+    [
+     "U1.2",
+     "J3.3"
+    ],
+    [
+     "U1.1",
+     "J3.2"
+    ]
+   ],
+   "targetOhm": 90,
+   "widthMil": 6.7,
+   "gapMil": 12.0,
+   "maxSkewMm": 0.5,
+   "problems": [],
+   "lengthsMm": [
+    26.9284,
+    26.9284
+   ],
+   "skewMm": 0.0,
+   "viaCounts": [
+    0,
+    0
+   ],
+   "widthsMil": [
+    6.7
+   ],
+   "referenceMisses": 0,
+   "gapRangeMil": [
+    11.664,
+    12.0
+   ],
+   "transitions": []
+  },
+  {
+   "name": "USB_DN2",
+   "endpoints": [
+    [
+     "U1.4",
+     "J4.3"
+    ],
+    [
+     "U1.3",
+     "J4.2"
+    ]
+   ],
+   "targetOhm": 90,
+   "widthMil": 6.7,
+   "gapMil": 12.0,
+   "maxSkewMm": 0.5,
+   "problems": [],
+   "lengthsMm": [
+    27.9647,
+    27.9647
+   ],
+   "skewMm": 0.0,
+   "viaCounts": [
+    0,
+    0
+   ],
+   "widthsMil": [
+    6.7
+   ],
+   "referenceMisses": 0,
+   "gapRangeMil": [
+    11.664,
+    12.0
+   ],
+   "transitions": []
+  }
+ ],
+ "problems": [],
+ "warnings": [
+  "编辑器/订板目标厚度不同（mm）：PP 3313 1.51/0.0994, L2 铜 0.035/0.0152, 芯板 0.01182/1.265, L3 铜 0.035/0.0152, PP 3313 0.01182/0.0994。下单需指定 JLC04161H-3313，阻抗尚未实测"
+ ],
+ "stackup": "JLC04161H-3313",
+ "layers": [
+  1,
+  15,
+  16,
+  2
+ ],
+ "thicknessMm": 1.6,
+ "editorPhysicalCopper": [
+  1,
+  15,
+  16,
+  2
+ ],
+ "editorPhysicalStackupComplete": true,
+ "editorThicknessMatches": false,
+ "thicknessComparison": [
+  {
+   "layer": "L1 铜",
+   "targetMm": 0.035,
+   "editorMm": 0.03503,
+   "matches": true
+  },
+  {
+   "layer": "PP 3313",
+   "targetMm": 0.0994,
+   "editorMm": 1.51,
+   "matches": false
+  },
+  {
+   "layer": "L2 铜",
+   "targetMm": 0.0152,
+   "editorMm": 0.035,
+   "matches": false
+  },
+  {
+   "layer": "芯板",
+   "targetMm": 1.265,
+   "editorMm": 0.01182,
+   "matches": false
+  },
+  {
+   "layer": "L3 铜",
+   "targetMm": 0.0152,
+   "editorMm": 0.035,
+   "matches": false
+  },
+  {
+   "layer": "PP 3313",
+   "targetMm": 0.0994,
+   "editorMm": 0.01182,
+   "matches": false
+  },
+  {
+   "layer": "L4 铜",
+   "targetMm": 0.035,
+   "editorMm": 0.035,
+   "matches": true
+  }
+ ],
+ "jlcStackup": {
+  "thicknessMm": 1.6,
+  "layers": [
+   [
+    "L1 铜",
+    0.035
+   ],
+   [
+    "PP 3313",
+    0.0994
+   ],
+   [
+    "L2 铜",
+    0.0152
+   ],
+   [
+    "芯板",
+    1.265
+   ],
+   [
+    "L3 铜",
+    0.0152
+   ],
+   [
+    "PP 3313",
+    0.0994
+   ],
+   [
+    "L4 铜",
+    0.035
+   ]
+  ]
+ },
+ "geometryModel": "outer-coated-noncoplanar-90ohm"
+}
