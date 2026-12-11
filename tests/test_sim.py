@@ -149,6 +149,22 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(verdict["ok"], ok)
 
 
+    def test_one_contact_header_and_umw_clamp_on_usb_supply(self):
+        from easyboard.design.spec import Part
+        spec, parts = load("stm32-ldo")
+        spec.parts.extend([Part("TP1", "C492400"), Part("D8", "C2687116")])
+        spec.nets["5V"].extend(["TP1.1", "D8.5"])
+        spec.nets["GND"].append("D8.2")
+        spec.nets["SWCLK"].extend(["D8.1", "D8.6"])
+        spec.nets["SWDIO"].extend(["D8.3", "D8.4"])
+        parts["C492400"] = {"params": {"Pin Structure": "1x1P", "Number of Pins": "1P"}}
+        parts["C2687116"] = {"manufacturer": "UMW(友台半导体)", "manufacturerPart": "USBLC6-2SC6"}
+        spec.net_props["5V"]["externalLoadMa"] = 30
+        model = build_model(spec, parts)
+        self.assertNotIn("ITP1", model["netlist"])
+        self.assertIn("ID8_5v 5v 0 DC 1e-07", model["netlist"])
+        self.assertIn("Iexternal_5v 5v 0 DC 0.03", model["netlist"])
+
     def test_msksemi_esd_leakage_mapping_requires_exact_manufacturer(self):
         from easyboard.design.spec import Part
         spec, parts = load("stm32-ldo")

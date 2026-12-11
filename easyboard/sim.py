@@ -102,8 +102,13 @@ SUPPLY_CURRENT_DOMAINS = {
 # Catalog C2830148 specifies 1 µA. MSKSEMI specifies at most 100 nA at 5 V.
 # Keep the exact device and bias linked to the normal-operation load in the report.
 ESD_VBUS_LEAKAGE = {
+    ("C2687116", "UMW(友台半导体)", "USBLC6-2SC6"): {
+        "pin": "5", "maxV": 5.0, "currentA": 1e-7,
+        "condition": "UMW 手册：反向电压 5 V，漏电上限 100 nA",
+        "source": "https://www.umw-ic.com/static/pdf/749d36401e6f80ff7287923f7e8764f4.pdf"},
     ("C2830148", "MSKSEMI(美森科)", "MSUSBLC6-2SC6"): {
         "pin": "5", "maxV": 5.0, "currentA": 1e-6,
+        "condition": "目录漏电 1 µA，手册 5 V 下上限 100 nA；按较大值复算正常工作电流",
         "source": "https://atta.szlcsc.com/upload/public/pdf/source/20250825/6B4D79A5CE9C42429256D744EB2B30A6.pdf"}
 }
 
@@ -118,7 +123,7 @@ def _exact_pin_current_loads(spec, pins, parts, rails):
         net = pins.get(part.ref, {}).get(rule["pin"])
         if net in rails:
             pin = {"pin": rule["pin"], "domain": "VBUS ESD clamp", "currentA": rule["currentA"],
-                   "condition": "目录漏电 1 µA，手册 5 V 下上限 100 nA；按较大值复算正常工作电流",
+                   "condition": rule["condition"],
                    "source": rule["source"]}
             profiles[part.ref] = {net: {"currentA": rule["currentA"], "pins": [pin]}}
             clamps.append({"ref": part.ref, "pin": rule["pin"], "net": net, "maxV": rule["maxV"]})
@@ -368,8 +373,12 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
         values = parse_values(par(ref).get("Current - Supply"))
         return values[0] if values else None
 
+    # A one-contact header has no internal DC return. External loads belong to the rail.
+    single_contacts = {ref for ref, nets in pins.items() if len(nets) == 1
+                       and par(ref).get("Pin Structure") == "1x1P" and par(ref).get("Number of Pins") == "1P"}
     for n, r in sorted(rails.items()):
-        ics = [x for x in r["loads"] if x not in two_pin and not conn(x) and x not in regs and x not in series_parts]
+        ics = [x for x in r["loads"] if x not in two_pin and x not in single_contacts
+               and not conn(x) and x not in regs and x not in series_parts]
         currents = {x: chip_current(x, n) for x in ics}
         unknown = [x for x in ics if currents[x] is None]
         budget = r["typicalMa"] or r["currentMa"]
