@@ -1,0 +1,49 @@
+* EasyBoard 电源网络模型：ch340-3v3-ttl / Board1_4
+Vsrc_J1_5v src_5v 0 DC 5
+Rsrc_J1_5v src_5v 5v 0.1
+BU2 u2_o 0 V = min(V(5v) - 1, 3.3)
+VsU2 u2_o 3v3 0
+FU2 5v 0 VsU2 1
+CC1 5v 0 1e-06
+CC2 3v3 0 1e-06
+CC3 3v3 0 1e-07
+DLED1 3v3 led_k Dled1
+.model Dled1 D(IS=4.576e-20 N=2)
+RR1 cc1 0 5100
+RR2 cc2 0 5100
+RR3 led_k 0 1000
+Iexternal_3v3 3v3 0 DC 0.12
+IU1_3v3 3v3 0 DC 0.007
+Irest_5v 5v 0 DC 0.03
+RLEAK_3v3 3v3 0 1e9
+RLEAK_5v 5v 0 1e9
+RLEAK_cc1 cc1 0 1e9
+RLEAK_cc2 cc2 0 1e9
+RLEAK_dtr dtr 0 1e9
+RLEAK_led_k led_k 0 1e9
+RLEAK_rts rts 0 1e9
+RLEAK_rxd rxd 0 1e9
+RLEAK_txd txd 0 1e9
+RLEAK_usb_dn usb_dn 0 1e9
+RLEAK_usb_dp usb_dp 0 1e9
+.control
+op
+print v(3v3)
+print v(5v)
+print v(cc1)
+print v(cc2)
+print v(dtr)
+print v(led_k)
+print v(rts)
+print v(rxd)
+print v(txd)
+print v(usb_dn)
+print v(usb_dp)
+print i(vsrc_j1_5v)
+print i(vsu2)
+print @rr1[i]
+print @rr2[i]
+print @rr3[i]
+print @dled1[id]
+.endc
+.end
