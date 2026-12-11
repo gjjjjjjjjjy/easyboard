@@ -57,7 +57,7 @@
   ]
  ],
  "steps": 30,
- "thumb": "pcb_routed.png",
+ "thumb": "board_top.svg",
  "order": 7.9,
  "family": "demo4"
 }

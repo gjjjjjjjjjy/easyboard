@@ -52,7 +52,7 @@
     ]
   ],
   "steps": 31,
-  "thumb": "pcb_routed.png",
+  "thumb": "board_top.svg",
   "order": 9.1,
   "family": "demo6"
 }
