@@ -30,6 +30,18 @@ class DatasheetTest(unittest.TestCase):
         self.assertEqual(t["37"]["name"], "GND")
         self.assertEqual(t["12"]["name"], "IO0")
 
+    def test_numeric_channel_names_in_ti_pin_table(self):
+        rows = [["P", "IN", "I/O", "DESCRIPTION"], ["NAME", "NO.", "", ""],
+                ["1A", "1", "I/O", "Switch terminal"], ["1B", "2", "I/O", "Switch terminal"],
+                ["2C", "3", "I", "Switch control"], ["2A", "5", "I/O", "Switch terminal"],
+                ["2B", "6", "I/O", "Switch terminal"], ["1C", "7", "I", "Switch control"],
+                ["GND", "4", "—", "Ground"], ["VCC", "8", "—", "Supply"]]
+        pins = _from_table(rows, "DCU", 8)
+        self.assertEqual([pins[str(n)]["name"] for n in range(1, 9)],
+                         ["1A", "1B", "2C", "GND", "2A", "2B", "1C", "VCC"])
+        self.assertEqual(pins["1"]["type"], "I/O")
+        self.assertIsNone(_from_table([["Pin", "I/O"], ["1", "I/O"], ["2", "I"]], None, 2))
+
     def test_package_column_and_dashes(self):
         rows = [["Pins", "", "Pin name", "Type"], ["001PFQL", "84PFQL", "", ""],
                 ["1", "-", "PE2", "I/O"], ["7", "1", "VBAT", "S"], ["8", "2", "PC13", "I/O"], ["9", "-", "PC14", "I/O"]]

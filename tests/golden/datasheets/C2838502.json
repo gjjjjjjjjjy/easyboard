@@ -60,11 +60,12 @@
   "53": "GND"
  },
  "method": "table",
- "coverage": 0.981,
+ "coverage": 1.0,
  "reliable": true,
  "pins": {
   "1": "GND",
   "2": "GND",
+  "3": "3V3",
   "4": "NC",
   "5": "IO2",
   "6": "IO3",
@@ -118,10 +119,8 @@
  },
  "symbol": {
   "checked": 53,
-  "same": 52,
+  "same": 53,
   "diff": [],
-  "missing": [
-   "3"
-  ]
+  "missing": []
  }
 }

@@ -68,7 +68,7 @@ def _clean(s) -> str:
 
 
 PIN_NO = re.compile(r"^(?:\d{1,3}|[A-T]\d{1,2}|[AB]\d{1,2}[AB]\d{1,2}|EP|PAD|TAB)$", re.I)
-NAME = re.compile(r"^[A-Z][A-Z0-9_#+\-/\.]{0,24}$", re.I)
+NAME = re.compile(r"^(?=[A-Z0-9_#+/.-]{1,25}$)\d*[A-Z][A-Z0-9_#+/.-]*$", re.I)
 H_NUM = re.compile(r"(pin\s*(no|number|#)?|引脚号|管脚号|脚号|序号|编号|^no\.?$|number|位置|^pin$)", re.I)
 H_NAME = re.compile(r"(name|名称|symbol|符号|引脚名|管脚名)", re.I)
 H_TYPE = re.compile(r"(\btype\b|类型|^i/?o$|方向)", re.I)
@@ -127,7 +127,7 @@ def _from_table(rows: list[list[str]], package: str | None, expect: int | None, 
     width = max(len(r) for r in rows)
     rows = [r + [""] * (width - len(r)) for r in rows]
     head_n = len(_header_rows(rows))
-    head = [" ".join(rows[k][i] for k in range(head_n)) for i in range(width)]
+    head = [" ".join(rows[k][i] for k in range(head_n)).strip() for i in range(width)]
     head_rev = [h[::-1] for h in head]
     if ELECTRICAL.search(" ".join(head)):  # 电气参数表（Min / Typ / Max / Unit）不是引脚表
         return None
@@ -162,7 +162,9 @@ def _from_table(rows: list[list[str]], package: str | None, expect: int | None, 
     name_col = next((i for i in range(width) if i != num_col and (H_NAME.search(head[i]) or H_NAME.search(head_rev[i]))
                      and _col_score(list(cols[i]), NAME) >= 0.5), None)
     if name_col is None:
-        cands = [i for i in range(width) if i != num_col and i not in num_cols and _col_score(list(cols[i]), NAME) >= 0.6]
+        cands = [i for i in range(width) if i not in num_cols
+                 and not (H_TYPE.search(head[i]) or H_TYPE.search(head_rev[i]))
+                 and _col_score(list(cols[i]), NAME) >= 0.6]
         name_col = cands[0] if cands else None
     if name_col is None:
         return None
