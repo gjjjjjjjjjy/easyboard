@@ -254,6 +254,8 @@ def width_capacity_ma(width_mil: float, rise_c: float = 10, copper_oz: float = 1
 
 # TI SLVSB28, p. 3. 两路同时使能的直流工况。70 mΩ 是额定结温范围最大值。
 LOAD_SWITCH_MODELS = {
+    # TPS22918 DBV, TI SLVSD76C §6.5: worst tabulated Ron over 1–5.5 V and −40 to 105 °C.
+    "C131941": {"part": "TPS22918DBVR", "inputPins": ("1",), "channels": (("3", "6"),), "ronOhm": 0.116},
     # TPS2553-Q1, 表 6.5，DBV 封装 -40 至 125 °C 的最大值。
     "C130055": {"part": "TPS2553QDBVRQ1", "inputPins": ("1",), "channels": (("3", "6"),), "ronOhm": 0.135},
     "C473357": {"part": "TPS2561ADRCR", "inputPins": ("2", "3"), "channels": (("4", "9"), ("5", "8")), "ronOhm": 0.070},

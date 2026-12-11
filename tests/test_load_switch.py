@@ -33,6 +33,20 @@ class DualSwitch(unittest.TestCase):
         ch, = power_tree(spec)["loadSwitches"]["U1"]["channels"]
         self.assertEqual((ch["in"],ch["out"],ch["enable"],ch["ronOhm"]), ("5V","VBUS","5V",0.135))
 
+    def test_slew_controlled_input_uses_one_series_dc_path(self):
+        spec = DesignSpec.from_dict({
+            "project": {"name": "usb-input"},
+            "parts": [{"ref": "J1", "lcsc": "C165948"}, {"ref": "U7", "lcsc": "C131941"}],
+            "nets": {"VBUS": ["J1.A4B9", "U7.1", "U7.3"], "USB_5V": ["U7.6"], "GND": ["U7.2"]},
+            "netProps": {"VBUS": {"kind": "power", "voltageV": 5, "source": "J1"},
+                         "USB_5V": {"kind": "power", "voltageV": 5, "source": "U7"}},
+        })
+        model = build_model(spec, {})
+        channel, = model["meta"]["switches"]
+        self.assertEqual((channel["in"], channel["out"], channel["enable"]), ("VBUS", "USB_5V", "VBUS"))
+        self.assertEqual(channel["ronOhm"], 0.116)
+        self.assertEqual([source["ref"] for source in model["meta"]["sources"]], ["J1"])
+
     def test_two_ports_share_one_upstream_budget(self):
         spec = dual()
         spec.net_props["5V"]["currentMa"] = 800
