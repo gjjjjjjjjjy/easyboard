@@ -7,7 +7,8 @@
              引脚 1 为阳极、2 为阴极（与立创 LED 符号一致）；核对点亮电流在 1 mA ~ 额定电流之间
   线性稳压器：Output Voltage、Voltage Dropout、Output Current → Vout = min(Vin − 压差, 额定输出)，输入电流 = 输出电流；
              核对压差余量、输出电流 ≤ 额定、功耗与散热（见 design/power.py）
-  芯片：Current - Supply（如 CH340C 7 mA）→ 电源脚上的电流负载；没有该参数时按该路电源的 typicalMa / currentMa 分摊（偏保守）；
+  芯片：Current - Supply（如 CH340C 7 mA）→ 电源脚上的电流负载；精确型号的多电源脚按厂家条件分轨；
+        没有器件电流参数的有源芯片才按该路电源的 typicalMa / currentMa 分摊；ESD 钳位端按对应型号的正常漏电建模；
         这路电源上还有对外供电的接口（电池座、排针）时，网络电流里含经接口流出的部分，改为整路合计一个负载，不记到芯片头上；
         Voltage - Supply 范围 → 核对所接电源电压
   来源连接器：按电源网络电压的电压源，串 0.1 Ω（线缆与接触电阻）
@@ -98,6 +99,31 @@ SUPPLY_CURRENT_DOMAINS = {
     }
 }
 
+# Catalog C2830148 specifies 1 µA. MSKSEMI specifies at most 100 nA at 5 V.
+# Keep the exact device and bias linked to the normal-operation load in the report.
+ESD_VBUS_LEAKAGE = {
+    ("C2830148", "MSKSEMI(美森科)", "MSUSBLC6-2SC6"): {
+        "pin": "5", "maxV": 5.0, "currentA": 1e-6,
+        "source": "https://atta.szlcsc.com/upload/public/pdf/source/20250825/6B4D79A5CE9C42429256D744EB2B30A6.pdf"}
+}
+
+
+def _exact_pin_current_loads(spec, pins, parts, rails):
+    profiles, clamps = {}, []
+    for part in spec.parts:
+        record = parts.get(part.lcsc, {})
+        rule = ESD_VBUS_LEAKAGE.get((part.lcsc, record.get("manufacturer"), record.get("manufacturerPart")))
+        if rule is None:
+            continue
+        net = pins.get(part.ref, {}).get(rule["pin"])
+        if net in rails:
+            pin = {"pin": rule["pin"], "domain": "VBUS ESD clamp", "currentA": rule["currentA"],
+                   "condition": "目录漏电 1 µA，手册 5 V 下上限 100 nA；按较大值复算正常工作电流",
+                   "source": rule["source"]}
+            profiles[part.ref] = {net: {"currentA": rule["currentA"], "pins": [pin]}}
+            clamps.append({"ref": part.ref, "pin": rule["pin"], "net": net, "maxV": rule["maxV"]})
+    return profiles, clamps
+
 
 def _multi_rail_supply_currents(spec, pins, parts, rails):
     """Return verified per-rail currents only for an exact supplier/manufacturer model."""
@@ -162,10 +188,13 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
     native_names = None if symbols is None else {
         p.ref: {str(q["pinNumber"]): q["pinName"] for q in symbols[p.lcsc]["pins"]} for p in spec.parts}
     current_profiles, multi_rail_current_refs, current_profile_messages = _multi_rail_supply_currents(spec, pins, parts, rails)
+    pin_current_profiles, clamp_limits = _exact_pin_current_loads(spec, pins, parts, rails)
+    current_profiles.update(pin_current_profiles)
+    meta["clampLimits"] = clamp_limits
     meta["currentLoads"] = []
     if current_profile_messages:
         meta["unmappedSupplyCurrents"] = current_profile_messages
-        assumptions.extend(f"多电源脚电流未获完整料号/厂家分脚数据：{message}" for message in current_profile_messages)
+        assumptions.extend(f"完整料号的引脚电流映射需核对：{message}" for message in current_profile_messages)
     for ref, per_net in current_profiles.items():
         for net, entry in per_net.items():
             meta["currentLoads"].append({"ref": ref, "net": net, "currentA": entry["currentA"],
@@ -327,11 +356,13 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
         lines += [f"Vdrv_{r}_{k} drv_{r.lower()}_{k} 0 DC {level:g}", f"Rdrv_{r}_{k} drv_{r.lower()}_{k} {node(d['net'])} {rdrv:g}"]
         assumptions.append(f"{r}.{k} 驱动 {'、'.join(d['leds'])}：按点亮建模（输出{'低' if d['sink'] else '高'}，"
                            f"内阻 {rdrv:g} Ω{'，取 RDS(on)' if rds else ''}）")
-    # 芯片负载。单电源芯片使用 LCSC Current - Supply；经完整型号和厂家核实的多电源器件按引脚电流分配。
+    # 芯片负载。单电源芯片使用 LCSC Current - Supply；经完整型号和厂家核实的引脚电流按各自网络分配。
     def chip_current(ref, net):
-        if ref in multi_rail_current_refs:
+        if ref in current_profiles:
             entry = current_profiles.get(ref, {}).get(net)
             return None if entry is None else entry["currentA"]
+        if ref in multi_rail_current_refs:
+            return None
         values = parse_values(par(ref).get("Current - Supply"))
         return values[0] if values else None
 
@@ -450,6 +481,11 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
     for message in m.get("disabledOutputs", []):
         add(False, "负载开关使能", message)
     v = lambda net: vals.get(f"v({_node(net, None)})")
+    for clamp in m.get("clampLimits", []):
+        voltage = v(clamp["net"])
+        add(voltage is not None and 0 <= voltage <= clamp["maxV"],
+            f"{clamp['ref']}.{clamp['pin']} 钳位端工作电压",
+            f"{clamp['net']} {voltage} V，正常漏电模型适用于 0 至 {clamp['maxV']:g} V")
     for device in m.get("seriesDevices", []):
         got_s,got_g=v(device["source"]),v(device["gate"])
         if is_ground(device["gate"]): got_g=0.0

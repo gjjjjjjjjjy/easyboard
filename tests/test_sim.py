@@ -90,6 +90,54 @@ class ModelTest(unittest.TestCase):
         self.assertIn("no exact-model per-pin current data was verified", " ".join(model["assumptions"]))
         self.assertTrue(model["meta"].get("unmappedSupplyCurrents"))
 
+    def test_msksemi_usb_esd_vbus_leakage_is_not_a_budget_share(self):
+        from easyboard.design.spec import Part
+        spec, parts = load("stm32-ldo")
+        spec.parts.append(Part("U6", "C2830148"))
+        spec.nets["5V"].append("U6.5")
+        spec.nets["GND"].append("U6.2")
+        spec.nets["SWDIO"].extend(("U6.1", "U6.6"))
+        spec.nets["SWCLK"].extend(("U6.3", "U6.4"))
+        parts["C2830148"] = {
+            "manufacturer": "MSKSEMI(美森科)",
+            "manufacturerPart": "MSUSBLC6-2SC6",
+            "params": {"Manufacturer": "MSKSEMI(美森科)", "Manufacturer Part": "MSUSBLC6-2SC6",
+                       "Reverse Leakage Current (Ir)": "1uA"},
+        }
+
+        model = build_model(spec, parts)
+        self.assertIn("IU6_5v 5v 0 DC 1e-06", model["netlist"])
+        self.assertNotIn("IU6_5v 5v 0 DC 0.1", model["netlist"])
+        leak_load = next(item for item in model["meta"]["currentLoads"] if item["ref"] == "U6")
+        self.assertEqual(leak_load["currentA"], 1e-6)
+        self.assertEqual(leak_load["pins"][0]["domain"], "VBUS ESD clamp")
+        from easyboard.sim import check
+        for voltage, ok in ((4.98, True), (5.25, False)):
+            checks = check(model, {"v(5v)": voltage}, spec)
+            verdict = next(c for c in checks if c["item"] == "U6.5 钳位端工作电压")
+            self.assertEqual(verdict["ok"], ok)
+
+
+    def test_msksemi_esd_leakage_mapping_requires_exact_manufacturer(self):
+        from easyboard.design.spec import Part
+        spec, parts = load("stm32-ldo")
+        spec.parts.append(Part("U6", "C2830148"))
+        spec.nets["5V"].append("U6.5")
+        spec.nets["GND"].append("U6.2")
+        spec.nets["SWDIO"].extend(("U6.1", "U6.6"))
+        spec.nets["SWCLK"].extend(("U6.3", "U6.4"))
+        spec.net_props["5V"]["typicalMa"] = 100
+        parts["C2830148"] = {
+            "manufacturer": "Different manufacturer",
+            "manufacturerPart": "MSUSBLC6-2SC6",
+            "params": {"Manufacturer": "Different manufacturer", "Manufacturer Part": "MSUSBLC6-2SC6",
+                       "Reverse Leakage Current (Ir)": "1uA"},
+        }
+
+        model = build_model(spec, parts)
+        self.assertNotIn("IU6_5v 5v 0 DC 1e-06", model["netlist"])
+        self.assertIn("IU6_5v 5v 0 DC 0.1", model["netlist"])
+
     def test_same_supply_path_measures_the_connector_fuse_and_both_loads(self):
         from easyboard.design.spec import Part
         from easyboard.sim import run_ngspice
