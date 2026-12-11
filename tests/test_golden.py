@@ -217,6 +217,16 @@ class LintTest(unittest.TestCase):
         self.assertTrue(msgs)
         self.assertIn("1 5V、2 3V3、3 GND", msgs[0])
 
+    def test_voltage_sense_signal_does_not_request_a_rail_current(self):
+        data = json.loads((ROOT / "examples/stm32-ldo/spec.json").read_text(encoding="utf-8"))
+        data["nets"]["VBUS_SENSE"] = data["nets"].pop("SWCLK")
+        data["netProps"]["VBUS_SENSE"] = {"kind": "signal"}
+        def current_warnings():
+            return [i["message"] for i in lint(DesignSpec.from_dict(data)) if i["code"] == "L02"]
+        self.assertFalse(any("VBUS_SENSE" in message for message in current_warnings()))
+        del data["netProps"]["VBUS_SENSE"]
+        self.assertTrue(any("VBUS_SENSE" in message for message in current_warnings()))
+
     def test_missing_current_and_dangling_net(self):
         d = json.loads((ROOT / "examples/stm32-ldo/spec.json").read_text(encoding="utf-8"))
         d.pop("netProps", None)

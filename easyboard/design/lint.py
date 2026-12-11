@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from .netclass import reference_ground
+from .netclass import net_kind, reference_ground
 from .sch_layout import is_ground, is_power
 from .spec import DesignSpec
 
@@ -32,8 +32,8 @@ def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
             add("error", "L18", f"差分对使用了电源或地网络 {net}")
     if spec.copper_layers > 2 and reference_ground(spec) is None:
         add("error", "L17", "四层及以上的板子需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
-    power = [n for n in spec.nets if is_power(n) or spec.net_props.get(n, {}).get("kind") == "power"]
-    for n in power:
+    power = {n for n in spec.nets if net_kind(n, spec.net_props) == "power"}
+    for n in sorted(power):
         if not spec.net_props.get(n, {}).get("currentMa"):
             add("warn", "L02", f"电源网络 {n} 未写 netProps.{n}.currentMa，线宽按电源下限 15 mil，不会分区铺铜；请按负载估算电流")
     if not any(is_ground(n) for n in spec.nets):
@@ -52,8 +52,8 @@ def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
                 add("info", "L06", f"{r} 未归入任何功能块，将放入「其他」")
         for c, ps in pins.items():
             nets = set(ps.values())
-            if len(ps) == 2 and any(is_ground(n) for n in nets) and any(is_power(n) for n in nets):
-                pnet = next(n for n in nets if is_power(n))
+            if len(ps) == 2 and any(is_ground(n) for n in nets) and any(n in power for n in nets):
+                pnet = next(n for n in nets if n in power)
                 owners = [r for r in ics if pnet in pins[r].values() and not r.upper().startswith(("J", "H", "P"))]
                 same_block = [r for r, ps2 in pins.items() if r != c and block_of.get(r) == block_of.get(c) and pnet in ps2.values()]
                 if owners and not same_block:
