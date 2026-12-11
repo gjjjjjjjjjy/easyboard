@@ -17,6 +17,8 @@
 
 Demo 6 D29 的离线封装转换曾把 U5 单个焊盘的长宽与 270° 旋转重复处理。在 0.5 mm 节距上，相邻焊盘模型重叠了 0.4 mm。设计者对照库封装修正了几何，并重算离线排布。此处验证的是转换后的焊盘，原生 PCB 和制造文件另行核对。
 
+另一组试排使用两个互相独立的 GPT-6 Luna 会话，分别只读 2453201 和 d8adb8f 的指引。两者收到同一条需求、同一份 `examples/stm32-ldo/spec.json` 与 `tests/fixtures/stm32-ldo.footprints.json`，各自选择 SWD 和供电接口的板边。原版指引下，模型试了左右分置（27.5 × 35.5 mm，15/20 直连）；新版指引下，模型试了同靠底边（20 × 37 mm，14/20 直连）。两个会话最后都选了原始的上下分置（19 × 33.5 mm，15/20 直连）。同一份 CLI 重算三个方案，摆放检查均为 9/9。此例说明新版仍允许比较并舍弃自己提出的布局；它没有测量排线实物配合、布后铜线或其他模型的表现。
+
 ## 展示按同一版本的仿真与 PCB 验证结果发布
 
 [Demo 1 满载复算](showcase/demo1-2layer/full-load/sim.md)显示，承诺外供 120 mA 时，总负载达到 128.3 mA，超过设计预算。Demo 2 在 [Qwiic 外供 50 mA](showcase/demo2-aht20-node/full-load/sim.md) 时总计 95.0 mA，低于 120 mA。DeepSeek Demo 4 在 USB 输入 5.0 V、入口阻抗 0.10 Ω、保险丝最大 0.75 Ω 的情况下，将 3V3 加载到额定预算 300 mA 附近，保险丝后的 5V 为 4.745 V，低于 4.750 V 下限。[模型](showcase/demo4-rp2040-control-4l/full-load/sim.cir)与[原始结果](showcase/demo4-rp2040-control-4l/full-load/sim.log)可复算。历史运行的 DRC、名义仿真和导出记录见下文。当前合格版本以[展示首页](index.html#showcase)为准。
