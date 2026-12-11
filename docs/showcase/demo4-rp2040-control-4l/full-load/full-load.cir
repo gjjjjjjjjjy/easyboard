@@ -1,4 +1,4 @@
-* EasyBoard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r6b
+* EasyBoard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r11
 Rfuse_F1 vbus 5v 0.75
 Vsrc_J1_vbus src_vbus 0 DC 5
 Rsrc_J1_vbus src_vbus vbus 0.1
@@ -45,11 +45,23 @@ RR6 3v3 scl 2200
 RR7 3v3 led_pwr_a 1000
 RR8 led_user led_user_a 1000
 RR9 3v3 run 10000
-Vdrv_U1_37 drv_u1_37 0 DC 3.3
+* Supply the high GPIO from the measured 3.3 V rail so LED2 load is counted exactly once.
+Vdrv_U1_37 3v3 drv_u1_37 DC 0
 Rdrv_U1_37 drv_u1_37 led_user 25
-Iexternal_1v1 1v1 0 DC 0.1
+Iexternal_1v1 1v1 0 DC 0.0166
 Iexternal_3v3 3v3 0 DC 0.15
-IU3_3v3 3v3 0 DC 0.025
+* Full-load DC operating point from build 082519: external 150 mA and core 16.6 mA are already present.
+* W25Q page program, MCU IO/USB/ADC/VREG idle and external regulator quiescent currents.
+Iflash_program 3v3 0 25m
+Iio 3v3 0 4.3m
+Iusb 3v3 0 2m
+Iadc 3v3 0 0.2m
+Ivreg_iq 3v3 0 1m
+Ildo_iq 5v 0 0.5m
+* Both I2C open-drain outputs held low; the existing pull-ups supply the current.
+Vsda sda 0 0
+Vscl scl 0 0
+Iexternal_vbus vbus 0 DC 0.0008
 IU4_vbus vbus 0 DC 1.5e-07
 RLEAK_1v1 1v1 0 1e9
 RLEAK_3v3 3v3 0 1e9
@@ -86,8 +98,6 @@ RLEAK_vbus vbus 0 1e9
 RLEAK_xin xin 0 1e9
 RLEAK_xout_r xout_r 0 1e9
 RLEAK_xout_x xout_x 0 1e9
-* Residual on-board 3V3 load at declared 300 mA rail design point; external 150 mA unchanged.
-Irail_margin 3v3 0 DC .0236
 .control
 op
 print v(1v1)

@@ -1,0 +1,20 @@
+{
+ "slug": "demo4-rp2040-control-4l",
+ "family": "demo4",
+ "model": "DeepSeek",
+ "effort": "High",
+ "host": "Gitee",
+ "date": "2026-12-11",
+ "order": 8,
+ "title": "Demo 4 · 四层 RP2040 USB 控制板",
+ "wish": "给我做一块四层的 USB-C 可编程控制板，插到电脑能拖拽烧录，能接 Qwiic 传感器，还能用探针调试。",
+ "run": "../four-layer-demos/demo4-usb-control-r2/runs/20261211-082519-demo4-usb-control-r2-modify",
+ "releaseRun": "../four-layer-demos/demo4-usb-control-r2/runs/20261211-085146-usb-control-compact-r11-release",
+ "notes": [
+  "同版闭环为 30/30 步通过；原生 PCB DRC 0 错误，原理图网表 165/165 一致。成板 46×62 mm、四层、47 件；BOM 25 行，J1/J3 为通孔件，17 个位号因空间不足未印在板上，装配请以 CPL 和丝印外的坐标信息为准。",
+  "USB 为 RP2040 Full Speed 12 Mbps。按原生回读铜与实际连接逐段量测：插向 A 的 D+/D− 铜线总长 14.8354/14.9611 mm，偏斜 0.1257 mm；插向 B 为 13.3641/13.8395 mm，计入镜像端多路径时最坏偏斜 0.4759 mm。测量从 USB-C 到 ESD、ESD 到 27 Ω 串阻、串阻到 RP2040，均为顶层铜、0 个过孔。原生规格未声明差分对；这些数值是同版铜几何测量，不代表原生差分规则检查、阻抗实测或 USB 通信/UF2 烧录实测。",
+  "VBUS 与 GND 已从正式 Gerber 四层铜重新复核：C2、D1 与 USB-C 两侧 VBUS 焊盘分别连成同一铜域；地焊盘连接另一个连续 GND 铜域，与 VBUS 保持电气隔离。制造包 47 个 BOM 位号与 CPL 位号一致；IPC-356 含 192 个焊盘、36 个命名网络，无差异；Gerber 压缩包 CRC 通过。U1 裸露焊盘内有 3 个热孔，下单工艺需选择塞孔或盖油并核对钢网。",
+  "C15 是 1 µF C0201 去耦，C15.1 至 U1.43 的同版 3V3 顶层铜线中心距 1.3421 mm、0 过孔；C15.2 以 11.81 mil 顶层铜接入 GND 覆铜，最近同网孔中心距 0.6843 mm。",
+  "原生 ngspice 的 28 项检查通过，但它对 U3 Flash 缺少工作电流参数，模型按 3V3 持续电流预算分摊 37 mA。独立满载复算从这次同版 sim.cir 派生，改用 W25Q128JVSIQ 页编程最大 ICC5=25 mA，并加入 RP2040 VCORE 16.6 mA、IOVDD 4.3 mA、USB 2 mA、ADC 0.2 mA、VREG 静态 1 mA、两条 2.2 kΩ I²C 上拉低电流、两颗 LED 和 LDL1117 静态 0.5 mA；3V3 外部负载 150 mA。结果：3V3 输出总电流 204.7459 mA、USB 入口 206.046 mA、3V3=3.3000 V、1V1=1.1000 V、5V=4.825461 V、VBUS=4.979395 V。复算输入与日志随页提供。"
+ ]
+}

@@ -2,7 +2,7 @@
 Note: No compatibility mode selected!
 
 
-Circuit: * easyboard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r6b
+Circuit: * easyboard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r11
 
 Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
 
@@ -11,7 +11,7 @@ Using SPARSE 1.3 as Direct Linear Solver
 No. of Data Rows : 1
 v(1v1) = 1.100000e+00
 v(3v3) = 3.300000e+00
-v(5v) = 4.856362e+00
+v(5v) = 4.825884e+00
 v(bootsel) = 3.299931e+00
 v(cc1) = 0.000000e+00
 v(cc2) = 0.000000e+00
@@ -40,13 +40,13 @@ v(usb_dm_esd) = 0.000000e+00
 v(usb_dp) = 0.000000e+00
 v(usb_dp_con) = 0.000000e+00
 v(usb_dp_esd) = 0.000000e+00
-v(vbus) = 4.969866e+00
+v(vbus) = 4.979445e+00
 v(xin) = 0.000000e+00
 v(xout_r) = 0.000000e+00
 v(xout_x) = 0.000000e+00
-i(vsrc_j1_vbus) = -3.01339e-01
-i(vsu1) = 1.100000e-09
-i(vsu2) = 1.513387e-01
+i(vsrc_j1_vbus) = -2.05549e-01
+i(vsu1) = 1.660000e-02
+i(vsu2) = 2.047487e-01
 @rr1[i] = 0.000000e+00
 @rr10[i] = 6.599865e-09
 @rr11[i] = 3.299931e-09
@@ -59,6 +59,6 @@ i(vsu2) = 1.513387e-01
 @rr7[i] = 1.338668e-03
 @rr8[i] = 1.307217e-03
 @rr9[i] = 3.299967e-09
-@dled1[id] = 1.338826e-03
+@dled1[id] = 1.338825e-03
 @dled2[id] = 1.307368e-03
 Note: Simulation executed from .control section 

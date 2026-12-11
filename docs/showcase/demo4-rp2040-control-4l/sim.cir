@@ -1,4 +1,4 @@
-* EasyBoard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r6b
+* EasyBoard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r11
 Rfuse_F1 vbus 5v 0.75
 Vsrc_J1_vbus src_vbus 0 DC 5
 Rsrc_J1_vbus src_vbus vbus 0.1
@@ -47,8 +47,11 @@ RR8 led_user led_user_a 1000
 RR9 3v3 run 10000
 Vdrv_U1_37 drv_u1_37 0 DC 3.3
 Rdrv_U1_37 drv_u1_37 led_user 25
+Iexternal_1v1 1v1 0 DC 0.0166
 Iexternal_3v3 3v3 0 DC 0.15
-IU4_vbus vbus 0 DC 0.15
+IU3_3v3 3v3 0 DC 0.03681
+Iexternal_vbus vbus 0 DC 0.0008
+IU4_vbus vbus 0 DC 1.5e-07
 RLEAK_1v1 1v1 0 1e9
 RLEAK_3v3 3v3 0 1e9
 RLEAK_5v 5v 0 1e9
