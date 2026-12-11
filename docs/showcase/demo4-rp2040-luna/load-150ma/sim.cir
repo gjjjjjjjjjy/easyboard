@@ -1,0 +1,113 @@
+* EasyBoard 电源网络模型：luna-demo4-core / Board1
+Vsrc_J1_vbus src_vbus 0 DC 5
+Rsrc_J1_vbus src_vbus vbus 0.1
+BU1 u1_o 0 V = min(V(3v3) - 1, 1.1)
+VsU1 u1_o vcore1v1 0
+FU1 3v3 0 VsU1 1
+BU3 u3_o 0 V = min(V(vbus) - 1.1, 3.3)
+VsU3 u3_o 3v3 0
+FU3 vbus 0 VsU3 1
+CC1 run_n 0 1e-07
+CC10 3v3 0 1e-07
+CC11 3v3 0 1e-07
+CC12 3v3 0 1e-07
+CC13 3v3 0 1e-07
+CC14 xtal_xin 0 1.5e-11
+CC15 xtal_xout 0 1.5e-11
+CC16 avdd 0 1e-07
+CC17 3v3 0 1e-06
+CC2 vbus 0 1e-05
+CC3 3v3 0 1e-05
+CC4 3v3 0 1e-06
+CC5 vcore1v1 0 1e-06
+CC6 3v3 0 1e-07
+CC7 3v3 0 1e-07
+CC8 3v3 0 1e-07
+CC9 3v3 0 1e-07
+RR1 cc1 0 5100
+RR10 3v3 i2c_sda 4700
+RR11 3v3 i2c_scl 4700
+RR2 cc2 0 5100
+RR3 run_n 3v3 10000
+RR4 usb_dp_esd usb_dp 27
+RR5 usb_dm_esd usb_dm 27
+RR6 qspi_ss bootsel_btn 1000
+RR7 qspi_ss 3v3 10000
+RR8 xtal_xout xtal_xout_mcu 1000
+RR9 3v3 avdd 4700
+Iexternal_3v3 3v3 0 DC 0.065
+IU2_3v3 3v3 0 DC 0.025
+IU4_vbus vbus 0 DC 0.06
+Iexternal_vcore1v1 vcore1v1 0 DC 0.06
+RLEAK_3v3 3v3 0 1e9
+RLEAK_avdd avdd 0 1e9
+RLEAK_bootsel_btn bootsel_btn 0 1e9
+RLEAK_cc1 cc1 0 1e9
+RLEAK_cc2 cc2 0 1e9
+RLEAK_i2c_scl i2c_scl 0 1e9
+RLEAK_i2c_sda i2c_sda 0 1e9
+RLEAK_qspi_sclk qspi_sclk 0 1e9
+RLEAK_qspi_sd0 qspi_sd0 0 1e9
+RLEAK_qspi_sd1 qspi_sd1 0 1e9
+RLEAK_qspi_sd2 qspi_sd2 0 1e9
+RLEAK_qspi_sd3 qspi_sd3 0 1e9
+RLEAK_qspi_ss qspi_ss 0 1e9
+RLEAK_run_n run_n 0 1e9
+RLEAK_swclk swclk 0 1e9
+RLEAK_swdio swdio 0 1e9
+RLEAK_usb_dm usb_dm 0 1e9
+RLEAK_usb_dm_esd usb_dm_esd 0 1e9
+RLEAK_usb_dm_raw usb_dm_raw 0 1e9
+RLEAK_usb_dp usb_dp 0 1e9
+RLEAK_usb_dp_esd usb_dp_esd 0 1e9
+RLEAK_usb_dp_raw usb_dp_raw 0 1e9
+RLEAK_vbus vbus 0 1e9
+RLEAK_vcore1v1 vcore1v1 0 1e9
+RLEAK_xtal_xin xtal_xin 0 1e9
+RLEAK_xtal_xout xtal_xout 0 1e9
+RLEAK_xtal_xout_mcu xtal_xout_mcu 0 1e9
+.control
+op
+print v(3v3)
+print v(avdd)
+print v(bootsel_btn)
+print v(cc1)
+print v(cc2)
+print v(i2c_scl)
+print v(i2c_sda)
+print v(qspi_sclk)
+print v(qspi_sd0)
+print v(qspi_sd1)
+print v(qspi_sd2)
+print v(qspi_sd3)
+print v(qspi_ss)
+print v(run_n)
+print v(swclk)
+print v(swdio)
+print v(usb_dm)
+print v(usb_dm_esd)
+print v(usb_dm_raw)
+print v(usb_dp)
+print v(usb_dp_esd)
+print v(usb_dp_raw)
+print v(vbus)
+print v(vcore1v1)
+print v(xtal_xin)
+print v(xtal_xout)
+print v(xtal_xout_mcu)
+print i(vsrc_j1_vbus)
+print i(vsu1)
+print i(vsu3)
+print @rr1[i]
+print @rr10[i]
+print @rr11[i]
+print @rr2[i]
+print @rr3[i]
+print @rr4[i]
+print @rr5[i]
+print @rr6[i]
+print @rr7[i]
+print @rr8[i]
+print @rr9[i]
+.endc
+.end

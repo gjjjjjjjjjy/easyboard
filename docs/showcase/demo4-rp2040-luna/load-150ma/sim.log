@@ -1,0 +1,53 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: * easyboard 电源网络模型：luna-demo4-core / board1
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+v(3v3) = 3.300000e+00
+v(avdd) = 3.299984e+00
+v(bootsel_btn) = 3.299931e+00
+v(cc1) = 0.000000e+00
+v(cc2) = 0.000000e+00
+v(i2c_scl) = 3.299984e+00
+v(i2c_sda) = 3.299984e+00
+v(qspi_sclk) = 0.000000e+00
+v(qspi_sd0) = 0.000000e+00
+v(qspi_sd1) = 0.000000e+00
+v(qspi_sd2) = 0.000000e+00
+v(qspi_sd3) = 0.000000e+00
+v(qspi_ss) = 3.299934e+00
+v(run_n) = 3.299967e+00
+v(swclk) = 0.000000e+00
+v(swdio) = 0.000000e+00
+v(usb_dm) = 0.000000e+00
+v(usb_dm_esd) = 0.000000e+00
+v(usb_dm_raw) = 0.000000e+00
+v(usb_dp) = 0.000000e+00
+v(usb_dp_esd) = 0.000000e+00
+v(usb_dp_raw) = 0.000000e+00
+v(vbus) = 4.979000e+00
+v(vcore1v1) = 1.100000e+00
+v(xtal_xin) = 0.000000e+00
+v(xtal_xout) = 0.000000e+00
+v(xtal_xout_mcu) = 0.000000e+00
+i(vsrc_j1_vbus) = -2.10000e-01
+i(vsu1) = 6.000000e-02
+i(vsu3) = 1.500000e-01
+@rr1[i] = 0.000000e+00
+@rr10[i] = 3.299984e-09
+@rr11[i] = 3.299984e-09
+@rr2[i] = 0.000000e+00
+@rr3[i] = -3.29997e-09
+@rr4[i] = 0.000000e+00
+@rr5[i] = 0.000000e+00
+@rr6[i] = 3.299931e-09
+@rr7[i] = -6.59986e-09
+@rr8[i] = 0.000000e+00
+@rr9[i] = 3.299984e-09
+Note: Simulation executed from .control section 
