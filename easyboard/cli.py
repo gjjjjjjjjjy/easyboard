@@ -123,6 +123,27 @@ def cmd_pins(a) -> int:
     return 0
 
 
+def read_part_records(path, spec):
+    """接受原生 resolve_parts 步骤或以立创料号为键的器件表。"""
+    import json
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("器件参数应为料号映射或成功的 resolve_parts 步骤")
+    if "name" in data:
+        if data["name"] != "resolve_parts" or data.get("ok") is not True:
+            raise ValueError("需要成功的 resolve_parts 步骤，收到 " + str(data["name"]))
+        data = data.get("output")
+    if not isinstance(data, dict):
+        raise ValueError("resolve_parts 缺少器件参数映射 output")
+    for lcsc in sorted({p.lcsc for p in spec.parts}):
+        if lcsc not in data or not isinstance(data[lcsc], dict):
+            raise ValueError(f"器件参数记录缺少 {lcsc}")
+        part = data[lcsc]
+        if "supplierPart" in part and part["supplierPart"] != lcsc:
+            raise ValueError(f"{lcsc} 与记录内的 supplierPart 不一致")
+    return data
+
+
 def cmd_sim(a) -> int:
     """电源网络仿真（ngspice 直流工作点）：模型由规格与立创器件参数生成，结果写入运行目录 sim/。"""
     import json as _json
@@ -134,7 +155,11 @@ def cmd_sim(a) -> int:
     spec = DesignSpec.load(a.spec)
     symbols = None
     if a.parts:
-        parts = _json.loads(Path(a.parts).read_text(encoding="utf-8"))
+        try:
+            parts = read_part_records(a.parts, spec)
+        except (OSError, ValueError) as exc:
+            print(f"--parts: {exc}", file=sys.stderr)
+            return 2
         if a.symbols:
             from .review import read_json
             step = read_json(a.symbols)
@@ -633,8 +658,13 @@ def cmd_build(a) -> int:
 def cmd_lint(a) -> int:
     import json as _json
     from .design.lint import lint, summarize
-    parts = _json.loads(Path(a.parts).read_text(encoding="utf-8")) if a.parts else None
-    items = lint(DesignSpec.load(a.spec), parts)
+    spec = DesignSpec.load(a.spec)
+    try:
+        parts = read_part_records(a.parts, spec) if a.parts else None
+    except (OSError, ValueError) as exc:
+        print(f"--parts: {exc}", file=sys.stderr)
+        return 2
+    items = lint(spec, parts)
     for i in items:
         print(f"[{i['level']:5}] {i['code']} {i['message']}")
     print(summarize(items))
@@ -980,7 +1010,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("sim", help="电源网络仿真（ngspice）：电压、稳压器余量与功耗、LED 电流、电阻功耗、电容耐压")
     p.add_argument("spec")
     p.add_argument("--symbols", type=Path, help="与 --parts 合用的原生 NN_symbol_geometry.json，按料号复核二极管和 MOS 的方向")
-    p.add_argument("--parts", help="器件参数 JSON（tests/fixtures/*.parts.json 或运行目录里的 parts.json）；不给则从编辑器查询")
+    p.add_argument("--parts", help="按料号的 parts.json 或同版成功的 NN_resolve_parts.json；省略时查询编辑器")
     p.add_argument("--out", help="输出目录（默认 runs/<时间>-<工程>-sim）")
     p.add_argument("--runs", default="runs")
     p.set_defaults(fn=cmd_sim)

@@ -270,23 +270,25 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
             assumptions.append(f"{ref} TPS630702 以 VFB=0.8 V 及 {dc['top']}/{dc['bottom']} 实际分压求得 {setpoint:.4f} V，按 85% 效率估算稳态输入功率。启动、限流动态、纹波、开关损耗和峰值电感电流需单独核对。")
             continue
         vout = (parse_values(p.get("Output Voltage")) or [voltage_of(g["out"], spec.net_props)])[0]
-        dropout = (parse_values(p.get("Voltage Dropout")) or [1.0])[0]
         imax = (parse_values(p.get("Output Current")) or [None])[0]
-        if not p.get("Voltage Dropout"):
-            assumptions.append(f"{ref} 没有压差参数，按 1.0 V")
         i_, o_ = node(g["in"]), node(g["out"])
         if g.get("kind") == "buck":  # 降压：输出为额定电压，输入电流按功率守恒（效率按 85 %）
             vout = voltage_of(g["out"], spec.net_props) or vout
+            efficiency = .85
             lines += [f"B{ref} {ref.lower()}_o 0 V = {vout:g}", f"Vs{ref} {ref.lower()}_o {o_} 0",
-                      f"B{ref}in {i_} 0 I = V({o_}) * I(Vs{ref}) / (max(V({i_}), 0.5) * 0.85)"]
+                      f"B{ref}in {i_} 0 I = V({o_}) * I(Vs{ref}) / (max(V({i_}), 0.5) * {efficiency:g})"]
             assumptions.append(f"{ref} 按降压建模：输出 {vout:g} V，效率 85 %")
             dropout = 0.0
         else:
+            dropout = (parse_values(p.get("Voltage Dropout")) or [1.0])[0]
+            if not p.get("Voltage Dropout"):
+                assumptions.append(f"{ref} 没有压差参数，按 1.0 V")
             lines += [f"B{ref} {ref.lower()}_o 0 V = min(V({i_}) - {dropout:g}, {vout:g})",
                       f"Vs{ref} {ref.lower()}_o {o_} 0", f"F{ref} {i_} 0 Vs{ref} 1"]
         meta.setdefault("regulators", []).append({"ref": ref, "in": g["in"], "out": g["out"], "vout": vout, "dropout": dropout,
                                                  "dropoutSource": "器件参数" if p.get("Voltage Dropout") else "模型假设",
-                                                 "imax": imax, "vsense": f"vs{ref}".lower(), "kind": g.get("kind", "ldo")})
+                                                 "imax": imax, "vsense": f"vs{ref}".lower(), "kind": g.get("kind", "ldo"),
+                                                 **({"efficiency":efficiency} if g.get("kind") == "buck" else {})})
     # 二端无源器件与 LED
     leds = []
     # 零欧跳线约束两端等势。并联/成环的理想短接支路无法确定各自电流，只保留独立方程。
@@ -517,6 +519,19 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
                 if budget is not None:
                     add(input_current*1000 <= budget, f"{g['ref']} 输入支路电流", f"{input_current*1000:.1f} mA，入口总预算 {budget:g} mA，其他支路另计")
                 add(True, f"{g['ref']} 估计变换损耗", f"{vout*i*(1/.85-1):.3f} W（85% 效率情景，非结温或限流实测）")
+            continue
+        if g.get("kind") == "buck":
+            add(vin >= vout and vout >= g["vout"]*.98, f"{g['ref']} 降压工作点",
+                f"输入 {vin:.3f} V，输出 {vout:.3f} V；占空比限制与纹波另核")
+            key = f"i({g['vsense']})"
+            if key not in vals:
+                add(False, f"{g['ref']} 输出电流", "求解结果缺少降压输出支路电流")
+                continue
+            if g["imax"]:
+                add(0 <= i <= g["imax"], f"{g['ref']} 输出电流", f"{i*1000:.1f} mA（额定 {g['imax']*1000:g} mA）")
+            eta = g["efficiency"]
+            add(i >= 0, f"{g['ref']} 估计变换损耗",
+                f"{vout*i*(1/eta-1):.3f} W（输出功率按 {eta:.0%} 效率折算；包含变换器损耗，不代表芯片结温）")
             continue
         head = vin - vout
         add(head >= g["dropout"] - 1e-6 and vout >= g["vout"] * 0.98, f"{g['ref']} 压差余量", f"Vin {vin:.2f} V − Vout {vout:.2f} V = {head:.2f} V（{g['dropoutSource']}压差 {g['dropout']:g} V）")

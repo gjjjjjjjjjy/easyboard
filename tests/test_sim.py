@@ -19,6 +19,22 @@ def load(name):
 
 
 class ParseTest(unittest.TestCase):
+    def test_native_parts_step_and_raw_mapping_produce_identical_netlist(self):
+        from easyboard.cli import read_part_records
+        spec, raw = load("stm32-ldo")
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)/"parts.json"
+            for payload in (raw, {"name":"resolve_parts", "ok":True, "output":raw}):
+                p.write_text(json.dumps(payload))
+                self.assertEqual(build_model(spec, read_part_records(p, spec))["netlist"],
+                                 build_model(spec, raw)["netlist"])
+            for payload in ({"name":"symbol_geometry","ok":True,"output":raw},
+                            {"name":"resolve_parts","ok":False,"output":raw},
+                            {"name":"resolve_parts","ok":True}, {}):
+                p.write_text(json.dumps(payload))
+                with self.assertRaises(ValueError):
+                    read_part_records(p, spec)
+
     def test_values(self):
         self.assertEqual(parse_values("5.1kΩ"), [5100.0])
         self.assertEqual(parse_values("1.8V~2.4V"), [1.8, 2.4])
@@ -28,6 +44,21 @@ class ParseTest(unittest.TestCase):
 
 
 class ModelTest(unittest.TestCase):
+    def test_buck_loss_uses_the_efficiency_used_for_input_power(self):
+        from easyboard.sim import check
+        spec, parts = load("stm32-ldo")
+        model = build_model(spec, parts)
+        reg, = model["meta"]["regulators"]
+        reg.update(kind="buck", efficiency=.85)
+        current = "i("+reg["vsense"]+")"
+        readings = {"v(5v)":5., "v(3v3)":3.3, current:.25}
+        checks = {c["item"]:c for c in check(model, readings, spec)}
+        self.assertIn("0.146 W",checks[reg["ref"]+" 估计变换损耗"]["message"])
+        self.assertNotIn(reg["ref"]+" 压差余量",checks)
+        del readings[current]
+        self.assertTrue(any(not c["ok"] and c["item"]==reg["ref"]+" 输出电流"
+                            for c in check(model,readings,spec)))
+
     def test_external_load_cannot_make_an_unmodeled_mcu_disappear(self):
         from easyboard.sim import check
         spec, parts = load("stm32-ldo")
