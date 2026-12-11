@@ -15,6 +15,21 @@ def script(name):
     s=importlib.util.spec_from_file_location(name,ROOT/f"easyboard/skills/easyboard/scripts/{name}.py")
     m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
 
+class ModifyRoutingOptions(unittest.TestCase):
+    def test_modify_forwards_route_choice_during_relayout(self):
+        from easyboard.cli import main
+
+        args = ["build", str(ROOT / "examples/stm32-min/spec.json"), "--target", "modify",
+                "--relayout", "--decide", "agent"]
+        for extra, expected in [([], True), (["--no-route"], False)]:
+            with self.subTest(extra=extra), patch("easyboard.cli.EdaCli.find"), \
+                    patch("easyboard.pipeline.modify", return_value={"runDir": ".", "ok": True}) as modify, \
+                    patch("easyboard.digest.digest", return_value=""):
+                self.assertEqual(main(args + extra), 0)
+                self.assertTrue(modify.call_args.kwargs["relayout"])
+                self.assertIs(modify.call_args.kwargs["route"], expected)
+
+
 class PinEvidence(unittest.TestCase):
     def test_variant_and_continued_table_do_not_mix(self):
         header=["SOP16 Pin No.","Pin name","Type","Description"]

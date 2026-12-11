@@ -949,7 +949,7 @@ def render_markdown(r: dict) -> str:
 
 
 def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, route_style: str | None = None,
-           signal_width: float | None = None, relayout: bool = False) -> dict:
+           signal_width: float | None = None, relayout: bool = False, *, route: bool = True) -> dict:
     """原位修改已有工程中的板子（规格 project.board）：
     原理图保留器件对象、只更新位置并重画导线 / 符号 / 分区；PCB 只重建覆铜（走线、过孔、器件位置不动）。"""
     log = RunLog(run_root, spec.name + "-modify")
@@ -1106,7 +1106,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                     r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"])}, 180000)   # 连同去孤岛的禁止覆铜区
                     remember_no_pour(ids["pcbUuid"], [])
                     s["output"], s["summary"] = r, f"删除 {r['removed']}，保留器件 {r['components']} 个"
-                run_pcb(sess, log, report, spec, ids, "rules", True, route_style or "chamfer45", signal_width, import_schematic=False)
+                run_pcb(sess, log, report, spec, ids, "rules", route, route_style or "chamfer45", signal_width, import_schematic=False)
                 report["ok"] = True
                 return report
             if new_in_pcb:   # 新增 / 换页 / 重放的器件在 PCB 中是新器件，没有排布位置；不加 --relayout 时到此为止，给出明确的处理办法
@@ -1123,6 +1123,9 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
             box = pp["outline"]
             board_mil = (box[2] - box[0], box[3] - box[1])
             report["boardMm"] = [round(v / MM_TO_MIL, 1) for v in board_mil]
+            if not route:
+                report["ok"] = True
+                return report
             pads = {r_: {**c, "x": c["x"] - box[0], "y": c["y"] - box[1],
                          "pads": [{**q, "x": q["x"] - box[0], "y": q["y"] - box[1]} for q in c["pads"]]} for r_, c in pp["pads"].items()}
             pour = reference_ground(spec)

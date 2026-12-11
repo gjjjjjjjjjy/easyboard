@@ -645,7 +645,7 @@ def cmd_build(a) -> int:
     if ch["target"] == "modify":  # 原位修改：原理图重画、PCB 重建覆铜并按新线宽重布信号线
         from .pipeline import modify
         report = modify(spec, EdaCli.find(a.cli), Path(a.runs), show=a.show, route_style=ch["style"], signal_width=ch["width"],
-                        relayout=a.relayout)
+                        relayout=a.relayout, route=not a.no_route)
     else:
         report = build(spec, EdaCli.find(a.cli), Path(a.runs), show=a.show, keep_open=a.keep_open, pcb_mode=a.pcb,
                        route=not a.no_route, target_mode=ch["target"], route_style=ch["style"] or DEFAULTS["route_style"],
