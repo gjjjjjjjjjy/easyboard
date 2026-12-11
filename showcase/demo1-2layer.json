@@ -1,4 +1,5 @@
 {
+  "fullLoadCase": {"spec": "../../spec.json", "externalLoadMa": {"3V3": 120}},
   "slug": "demo1-2layer",
   "title": "Demo 1 · 两层板：USB-C 转 3.3 V 串口（带 ESD 保护）",
   "wish": "设计做一个3.3V电平的CH340，我需要连接电脑usb，板子尽量小",

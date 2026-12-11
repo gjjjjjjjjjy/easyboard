@@ -120,6 +120,23 @@ class ShowcaseTest(unittest.TestCase):
             self.assertNotIn("examples/sensor/eda-project", text)
             self.assertIn('href="schematic-2.png"', text)
 
+    def test_promised_load_failure_preserves_previous_page(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.make_run(root)
+            meta = root / "meta.json"
+            case = {"spec": "../../spec.json", "externalLoadMa": {"3V3": 120}}
+            meta.write_text(json.dumps({"slug":"serial","title":"串口板","wish":"外供 120 mA","fullLoadCase":case}))
+            page = root / "site/showcase/serial/index.html"
+            page.parent.mkdir(parents=True)
+            page.write_text("正在复核")
+            with patch("easyboard.showcase._external_load_replay", side_effect=ValueError("128.3 mA / 120 mA")) as replay:
+                with self.assertRaisesRegex(ValueError, "128.3 mA"):
+                    build_entry(run, meta, root / "site")
+            self.assertEqual(replay.call_args.args[1], case)
+            self.assertEqual(page.read_text(), "正在复核")
+
     def test_bad_slug_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

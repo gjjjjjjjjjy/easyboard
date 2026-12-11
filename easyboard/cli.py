@@ -158,6 +158,10 @@ def cmd_sim(a) -> int:
     out = Path(a.out) if a.out else Path(a.runs) / f"{datetime.now():%Y%m%d-%H%M%S}-{spec.name}-sim"
     res = simulate(spec, parts, out, symbols=symbols)
     (out / "parts.json").write_text(_json.dumps(parts, ensure_ascii=False, indent=1), encoding="utf-8")
+    structured = {**res, "checkCount": len(res.get("checks", [])),
+                  "passedChecks": sum(bool(x.get("ok")) for x in res.get("checks", [])),
+                  "failedChecks": [x for x in res.get("checks", []) if not x.get("ok")]}
+    (out / "sim.json").write_text(_json.dumps(structured, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for line in brief(res):
         print(line)
     for x in res.get("assumptions", []):

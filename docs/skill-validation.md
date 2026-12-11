@@ -4,7 +4,7 @@
 
 ## 展示按同一版本的仿真与 PCB 验证结果发布
 
-[Demo 4](showcase/demo4-rp2040-control-4l/index.html) 可切换 DeepSeek 的 47 件版和 [GPT-6 Luna 的 38 件版](showcase/demo4-rp2040-luna/index.html)。两版分别有 25 项和 21 项直流检查通过、原生 DRC 0、同版制造包。DeepSeek 旧报告缺少入口保险丝直流通路，重放时按实际 C146252 采用复位后最大电阻 0.750 Ω。两份设计的端口、尺寸、负载条件及样机验证范围见各自页面。Demo 5 和 6 之前的展示记录为历史记录。带未通过项目的板和缺少同版仿真的修订暂缓展示；制造几何通过和电气仿真分别记录。
+[Demo 1 满载复算](showcase/demo1-2layer/full-load/sim.md)显示，承诺外供 120 mA 时，总负载达到 128.3 mA，超过设计预算。Demo 2 在 [Qwiic 外供 50 mA](showcase/demo2-aht20-node/full-load/sim.md) 时总计 95.0 mA，低于 120 mA。DeepSeek Demo 4 在 USB 输入 5.0 V、入口阻抗 0.10 Ω、保险丝最大 0.75 Ω 的情况下，将 3V3 加载到额定预算 300 mA 附近，保险丝后的 5V 为 4.745 V，低于 4.750 V 下限。[模型](showcase/demo4-rp2040-control-4l/full-load/sim.cir)与[原始结果](showcase/demo4-rp2040-control-4l/full-load/sim.log)可复算。历史运行的 DRC、名义仿真和导出记录见下文。当前合格版本以[展示首页](index.html#showcase)为准。
 
 ## Luna Demo 5 · 最终制造铜层已复核
 

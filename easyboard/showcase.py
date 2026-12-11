@@ -15,6 +15,7 @@ import html
 import json
 import re
 import shutil
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 REPO = "https://github.com/gjjjjjjjjjy/easyboard"
@@ -548,6 +549,33 @@ def _model_choices(site, entries):
     return list(groups.values())
 
 
+def _external_load_replay(run_dir, case, original_report):
+    """用该次工程的器件、符号与原规格复算展示说明中承诺的外供电流。"""
+    from .design.spec import DesignSpec
+    from .sim import simulate
+    spec = DesignSpec.load(run_dir / case["spec"])
+    if spec.fingerprint != original_report["specSha256"]:
+        raise ValueError("满载复算规格与原生 PCB 运行的规格版本不同")
+    for net, ma in case["externalLoadMa"].items():
+        if not isinstance(ma, (float, int)) or isinstance(ma, bool) or ma <= 0:
+            raise ValueError(f"{net} 外供电流必须为正数")
+        spec.net_props[net]["externalLoadMa"] = ma
+    def output(step):
+        (file,) = (run_dir / "steps").glob(f"*_{step}.json")
+        return json.loads(file.read_text(encoding="utf-8"))["output"]
+    with TemporaryDirectory() as folder:
+        dest = Path(folder)
+        result = simulate(spec, output("resolve_parts"), dest, symbols=output("symbol_geometry"))
+        measured = {c["item"] for c in result["checks"] if c["ok"]}
+        missing = [f"{n} 满载电流预算" for n in case["externalLoadMa"] if f"{n} 满载电流预算" not in measured]
+        if not result["ok"] or missing:
+            errors = [c["message"] for c in result["checks"] if not c["ok"]]
+            if result.get("error"):
+                errors.append(result["error"])
+            raise ValueError("同版外部负载验证未通过：" + "；".join(errors + missing))
+        return {name: (dest / name).read_bytes() for name in ("sim.md", "sim.cir", "sim.log")}
+
+
 def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     from .pcb_svg import write_board_svgs
     run_dir, meta_path, site = Path(run_dir), Path(meta_path), Path(site)
@@ -562,6 +590,9 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     facts = _facts(run)
     if run["report"].get("ok") is not True or not _passing_facts(facts):
         raise ValueError("公开展示需要本次设计成功、原生 PCB DRC 为零、同版电源仿真实际检查全部通过")
+    load_evidence = None
+    if "fullLoadCase" in meta:
+        load_evidence = _external_load_replay(run_dir, meta["fullLoadCase"], run["report"])
     out = site / "showcase" / slug
     if out.exists():
         shutil.rmtree(out)
@@ -643,6 +674,12 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
                      "[SPICE 输入](sim.cir) · [ngspice 原始输出](sim.log)")
         (out / "power-simulation.md").write_text(text, encoding="utf-8")
         body += '<section class="wrap"><h2>电源仿真</h2><p class="sub"><a href="power-simulation.md">查看这块板的 ngspice 逐项结果与建模假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器输出</a>。板级通信、温升与热插拔仍需样机验证。</p></section>'
+    if load_evidence is not None:
+        load_dir = out / "full-load"
+        load_dir.mkdir()
+        for name, data in load_evidence.items():
+            (load_dir / name).write_bytes(data)
+        body += '<section class="wrap"><h2>外部满载工况</h2><p><a href="full-load/sim.md">逐项复算</a> · <a href="full-load/sim.cir">SPICE 输入</a> · <a href="full-load/sim.log">求解器输出</a></p></section>'
     design = meta.get("design")
     if design is not None:
         body += _design_sections(design, r["boardMm"], meta_path.parent, run_dir)

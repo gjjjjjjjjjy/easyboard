@@ -1,4 +1,5 @@
 {
+  "fullLoadCase": {"spec": "../../spec.json", "externalLoadMa": {"3V3": 50}},
   "slug": "demo2-aht20-node",
   "title": "Demo 2 · 两层板：STM32 双 I²C 温湿度采集节点",
   "wishLabel": "设计需求",

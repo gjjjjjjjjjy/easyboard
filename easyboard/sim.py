@@ -79,10 +79,71 @@ def _node(net: str, ground: str | None) -> str:
     return n
 
 
-# NXP TJA1051, static characteristics. 仅 TJA1051T/3 的 5 脚为独立 VIO。
+# Exact LCSC C5342108 part identity: Tokmas TJA1051T/3, not the similarly named NXP device.
+# Tokmas datasheet: https://datasheet.lcsc.com/lcsc/2212301709_Tokmas-TJA1051T-3_C5342108.pdf
+# VCC/VIO pin currents are separate in the exact part datasheet's Table 1 and Table 6; Table 6
+# gives the operating conditions used below (normal, dominant, TXD=0 V; VIO dominant, TXD=0 V).
 # FE1.1s Rev. B12.13 SSOP-28, recommended operating ranges p.15 (VDD5 / VD33).
 SUPPLY_DOMAINS = {"C5342108": {"3": ("VCC", "4.5V~5.5V"), "5": ("VIO", "2.8V~5.5V")},
                   "C9359": {"20": ("VDD5", "4.5V~5.5V"), "21": ("VD33F", "3.0V~3.6V")}}
+
+SUPPLY_CURRENT_DOMAINS = {
+    ("C5342108", "Tokmas(托克马斯)", "TJA1051T/3"): {
+        "3": {"domain": "VCC", "field": "Current - Supply", "expectedA": .070,
+              "condition": "normal mode, CAN bus dominant, VTXD=0 V; maximum 70 mA",
+              "source": "https://datasheet.lcsc.com/lcsc/2212301709_Tokmas-TJA1051T-3_C5342108.pdf"},
+        "5": {"domain": "VIO", "currentA": .0005,
+              "condition": "normal/silent mode, CAN bus dominant, VTXD=0 V; maximum 500 µA",
+              "source": "https://datasheet.lcsc.com/lcsc/2212301709_Tokmas-TJA1051T-3_C5342108.pdf"},
+    }
+}
+
+
+def _multi_rail_supply_currents(spec, pins, parts, rails):
+    """Return verified per-rail currents only for an exact supplier/manufacturer model."""
+    profiles, multi_rail_refs, messages = {}, set(), []
+    for part in spec.parts:
+        domains = SUPPLY_DOMAINS.get(part.lcsc)
+        if not domains:
+            continue
+        connected = {pin: pins.get(part.ref, {}).get(pin) for pin in domains}
+        connected = {pin: net for pin, net in connected.items() if net in rails}
+        if len(connected) < 2:
+            continue
+        multi_rail_refs.add(part.ref)
+        if len(set(connected.values())) < 2:
+            continue
+        record = parts.get(part.lcsc) or {}
+        params = record.get("params") or {}
+        manufacturer = str(record.get("manufacturer") or params.get("Manufacturer") or "").strip()
+        mpn = str(record.get("manufacturerPart") or params.get("Manufacturer Part") or "").strip()
+        model = SUPPLY_CURRENT_DOMAINS.get((part.lcsc, manufacturer, mpn))
+        if not model:
+            messages.append(f"{part.ref} ({manufacturer or 'manufacturer unknown'} {mpn or 'part unknown'}) has multiple supply rails; no exact-model per-pin current data was verified, so the aggregate Current - Supply field is not copied across rails")
+            continue
+        if set(model) != set(connected):
+            messages.append(f"{part.ref} exact-model current map expects supply pins {sorted(model)}, PCB/rail data has {sorted(connected)}; per-rail current is not mapped")
+            continue
+        per_net = {}
+        invalid = None
+        for pin, rule in model.items():
+            current = rule.get("currentA")
+            if "field" in rule:
+                values = parse_values(params.get(rule["field"]))
+                if len(values) != 1 or not math.isclose(values[0], rule["expectedA"], rel_tol=0, abs_tol=1e-12):
+                    invalid = f"{part.ref}.{pin} {rule['domain']} expected {rule['field']}={rule['expectedA'] * 1000:g} mA from the exact catalog item; received {params.get(rule['field'])!r}"
+                    break
+                current = values[0]
+            net = connected[pin]
+            entry = per_net.setdefault(net, {"currentA": 0.0, "pins": []})
+            entry["currentA"] += current
+            entry["pins"].append({"pin": pin, "domain": rule["domain"], "currentA": current,
+                                  "condition": rule["condition"], "source": rule["source"]})
+        if invalid:
+            messages.append(invalid)
+            continue
+        profiles[part.ref] = per_net
+    return profiles, multi_rail_refs, messages
 
 
 def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -> dict:
@@ -100,6 +161,17 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
     from .dc_supply import supply_paths
     native_names = None if symbols is None else {
         p.ref: {str(q["pinNumber"]): q["pinName"] for q in symbols[p.lcsc]["pins"]} for p in spec.parts}
+    current_profiles, multi_rail_current_refs, current_profile_messages = _multi_rail_supply_currents(spec, pins, parts, rails)
+    meta["currentLoads"] = []
+    if current_profile_messages:
+        meta["unmappedSupplyCurrents"] = current_profile_messages
+        assumptions.extend(f"多电源脚电流未获完整料号/厂家分脚数据：{message}" for message in current_profile_messages)
+    for ref, per_net in current_profiles.items():
+        for net, entry in per_net.items():
+            meta["currentLoads"].append({"ref": ref, "net": net, "currentA": entry["currentA"],
+                                          "pins": entry["pins"]})
+            for pin_data in entry["pins"]:
+                assumptions.append(f"{ref}.{pin_data['pin']} {pin_data['domain']} on {net}: {pin_data['currentA'] * 1000:g} mA; {pin_data['condition']}; source {pin_data['source']}")
     elements, notes, series_parts, links, driven, series_devices, unresolved = supply_paths(
         spec, pins, parts, rails, node, parse_values, symbol_names=native_names)
     if unresolved:
@@ -255,10 +327,18 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
         lines += [f"Vdrv_{r}_{k} drv_{r.lower()}_{k} 0 DC {level:g}", f"Rdrv_{r}_{k} drv_{r.lower()}_{k} {node(d['net'])} {rdrv:g}"]
         assumptions.append(f"{r}.{k} 驱动 {'、'.join(d['leds'])}：按点亮建模（输出{'低' if d['sink'] else '高'}，"
                            f"内阻 {rdrv:g} Ω{'，取 RDS(on)' if rds else ''}）")
-    # 芯片负载
+    # 芯片负载。单电源芯片使用 LCSC Current - Supply；经完整型号和厂家核实的多电源器件按引脚电流分配。
+    def chip_current(ref, net):
+        if ref in multi_rail_current_refs:
+            entry = current_profiles.get(ref, {}).get(net)
+            return None if entry is None else entry["currentA"]
+        values = parse_values(par(ref).get("Current - Supply"))
+        return values[0] if values else None
+
     for n, r in sorted(rails.items()):
         ics = [x for x in r["loads"] if x not in two_pin and not conn(x) and x not in regs and x not in series_parts]
-        unknown = [x for x in ics if not parse_values(par(x).get("Current - Supply"))]
+        currents = {x: chip_current(x, n) for x in ics}
+        unknown = [x for x in ics if currents[x] is None]
         budget = r["typicalMa"] or r["currentMa"]
         kind = "持续" if r["typicalMa"] else "设计"
         share = budget / 1000 / len(unknown) if budget and unknown else 0
@@ -268,7 +348,7 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
             lines.append(f"Iexternal_{node(n)} {node(n)} 0 DC {external / 1000:g}")
             assumptions.append(f"{n} 外部负载 {external:g} mA（externalLoadMa），板载负载单独建模")
             if unknown:
-                known_ma = sum(parse_values(par(x).get("Current - Supply"))[0] * 1000 for x in ics if x not in unknown)
+                known_ma = sum(currents[x] * 1000 for x in ics if x not in unknown)
                 remaining = budget - known_ma - external
                 if remaining > 0:
                     share = remaining / 1000 / len(unknown)
@@ -285,12 +365,18 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
         elif outs:
             assumptions.append(f"{n} 有对外接口 {'、'.join(outs)}，本工况未指定 externalLoadMa，未仿真外接负载")
         for x in ics:
-            known = parse_values(par(x).get("Current - Supply"))
-            i_ = known[0] if known else (share or 0)
-            if not known and share is not None:
-                assumptions.append(f"{x} 没有供电电流参数，按 {n} 的{kind}电流分摊 {i_ * 1000:.0f} mA（偏保守）")
-            if known or share is not None:
+            known = currents[x]
+            i_ = known if known is not None else (share or 0)
+            if known is None and share is not None:
+                if x in multi_rail_current_refs:
+                    assumptions.append(f"{x} {n} current has no verified exact-model pin value; estimated as {n} {kind} budget share {i_ * 1000:.1f} mA")
+                else:
+                    assumptions.append(f"{x} 没有供电电流参数，按 {n} 的{kind}电流分摊 {i_ * 1000:.0f} mA（偏保守）")
+            if known is not None or share is not None:
                 lines.append(f"I{x}_{node(n)} {node(n)} 0 DC {i_:g}")
+                if x not in current_profiles:
+                    meta["currentLoads"].append({"ref": x, "net": n, "currentA": i_,
+                                                  "basis": "LCSC Current - Supply" if known is not None else f"{n} {kind} budget share"})
             p = par(x)
             if lcsc[x] not in SUPPLY_DOMAINS:
                 meta.setdefault("ics", []).append({"ref": x, "net": n, "i": i_, "vrange": p.get("Voltage - Supply")})
@@ -457,11 +543,13 @@ def simulate(spec: DesignSpec, parts: dict, out_dir: Path, *, symbols: dict | No
     if not r["ok"]:
         md += [f"**仿真失败，没有核对任何一项**：{r['error']}", "", "模型见 sim.cir，ngspice 输出见 sim.log。"]
         (out_dir / "sim.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-        return {"ok": False, "skipped": not r.get("log"), "error": r["error"], "checks": [], "assumptions": model["assumptions"]}
+        return {"ok": False, "skipped": not r.get("log"), "error": r["error"], "checks": [], "assumptions": model["assumptions"],
+                "currentLoads": model["meta"].get("currentLoads", []), "unmappedSupplyCurrents": model["meta"].get("unmappedSupplyCurrents", [])}
     md += [("- ✓ " if c["ok"] else "- ✗ ") + f"{c['item']}：{c['message']}" for c in checks]
     md += ["", "## 建模假设", ""] + [f"- {a}" for a in model["assumptions"]] + ["", "模型见 sim.cir，ngspice 输出见 sim.log。"]
     (out_dir / "sim.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    return {"ok": all(c["ok"] for c in checks), "checks": checks, "assumptions": model["assumptions"], "exe": r["exe"]}
+    return {"ok": all(c["ok"] for c in checks), "checks": checks, "assumptions": model["assumptions"], "exe": r["exe"],
+            "currentLoads": model["meta"].get("currentLoads", []), "unmappedSupplyCurrents": model["meta"].get("unmappedSupplyCurrents", [])}
 
 
 def brief(res: dict) -> list[str]:

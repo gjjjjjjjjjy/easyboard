@@ -28,6 +28,51 @@ class ParseTest(unittest.TestCase):
 
 
 class ModelTest(unittest.TestCase):
+    def test_tokmas_tja1051t3_current_is_assigned_to_each_verified_supply_pin(self):
+        from easyboard.design.spec import Part
+        spec, parts = load("stm32-ldo")
+        spec.parts.append(Part("U3", "C5342108"))
+        spec.nets["5V"].append("U3.3")
+        spec.nets["3V3"].append("U3.5")
+        spec.nets["SWDIO"].append("U3.1")
+        spec.nets["SWCLK"].append("U3.2")
+        parts["C5342108"] = {
+            "manufacturer": "Tokmas(托克马斯)",
+            "manufacturerPart": "TJA1051T/3",
+            "params": {"Manufacturer": "Tokmas(托克马斯)", "Manufacturer Part": "TJA1051T/3",
+                       "Current - Supply": "70mA"},
+        }
+
+        model = build_model(spec, parts)
+        self.assertIn("IU3_5v 5v 0 DC 0.07", model["netlist"])
+        self.assertIn("IU3_3v3 3v3 0 DC 0.0005", model["netlist"])
+        self.assertNotIn("IU3_3v3 3v3 0 DC 0.07", model["netlist"])
+        loads = {item["net"]: item for item in model["meta"]["currentLoads"] if item["ref"] == "U3"}
+        self.assertEqual(loads["5V"]["pins"][0]["domain"], "VCC")
+        self.assertEqual(loads["5V"]["pins"][0]["currentA"], .07)
+        self.assertEqual(loads["3V3"]["pins"][0]["domain"], "VIO")
+        self.assertEqual(loads["3V3"]["pins"][0]["currentA"], .0005)
+
+    def test_same_name_current_data_is_not_reused_for_a_different_manufacturer(self):
+        from easyboard.design.spec import Part
+        spec, parts = load("stm32-ldo")
+        spec.parts.append(Part("U3", "C5342108"))
+        spec.nets["5V"].append("U3.3")
+        spec.nets["3V3"].append("U3.5")
+        spec.nets["SWDIO"].append("U3.1")
+        spec.nets["SWCLK"].append("U3.2")
+        parts["C5342108"] = {
+            "manufacturer": "NXP",
+            "manufacturerPart": "TJA1051T/3",
+            "params": {"Manufacturer": "NXP", "Manufacturer Part": "TJA1051T/3",
+                       "Current - Supply": "70mA"},
+        }
+
+        model = build_model(spec, parts)
+        self.assertNotIn("IU3_3v3 3v3 0 DC 0.07", model["netlist"])
+        self.assertIn("no exact-model per-pin current data was verified", " ".join(model["assumptions"]))
+        self.assertTrue(model["meta"].get("unmappedSupplyCurrents"))
+
     def test_same_supply_path_measures_the_connector_fuse_and_both_loads(self):
         from easyboard.design.spec import Part
         from easyboard.sim import run_ngspice
