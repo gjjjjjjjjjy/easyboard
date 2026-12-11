@@ -1,0 +1,142 @@
+* EasyBoard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r6b
+Rfuse_F1 vbus 5v 0.75
+Vsrc_J1_vbus src_vbus 0 DC 5
+Rsrc_J1_vbus src_vbus vbus 0.1
+BU1 u1_o 0 V = min(V(3v3) - 1, 1.1)
+VsU1 u1_o 1v1 0
+FU1 3v3 0 VsU1 1
+BU2 u2_o 0 V = min(V(5v) - 0.6, 3.3)
+VsU2 u2_o 3v3 0
+FU2 5v 0 VsU2 1
+CC1 5v 0 1e-05
+CC10 3v3 0 1e-07
+CC11 3v3 0 1e-07
+CC12 1v1 0 1e-07
+CC13 1v1 0 1e-07
+CC14 1v1 0 1e-06
+CC15 3v3 0 1e-06
+CC18 3v3 0 1e-07
+CC19 xin 0 1.5e-11
+CC2 vbus 0 1e-07
+CC20 xout_x 0 1.5e-11
+CC21 3v3 0 1e-07
+CC22 run 0 1e-07
+CC3 5v 0 1e-06
+CC4 3v3 0 1e-06
+CC5 3v3 0 1e-05
+CC6 3v3 0 1e-07
+CC7 3v3 0 1e-07
+CC8 3v3 0 1e-07
+CC9 3v3 0 1e-07
+DLED1 led_pwr_a 0 Dled1
+.model Dled1 D(IS=4.576e-20 N=2)
+DLED2 led_user_a 0 Dled2
+.model Dled2 D(IS=4.576e-20 N=2)
+RR1 usb_dp_esd usb_dp 27
+RR10 3v3 qspi_ss 10000
+RR11 qspi_ss bootsel 1000
+RR12 xout_r xout_x 1000
+Vlink_R13 testen 0 DC 0
+RR2 usb_dm_esd usb_dm 27
+RR3 cc1 0 5100
+RR4 cc2 0 5100
+RR5 3v3 sda 2200
+RR6 3v3 scl 2200
+RR7 3v3 led_pwr_a 1000
+RR8 led_user led_user_a 1000
+RR9 3v3 run 10000
+Vdrv_U1_37 drv_u1_37 0 DC 3.3
+Rdrv_U1_37 drv_u1_37 led_user 25
+Iexternal_3v3 3v3 0 DC 0.15
+IU4_vbus vbus 0 DC 0.15
+RLEAK_1v1 1v1 0 1e9
+RLEAK_3v3 3v3 0 1e9
+RLEAK_5v 5v 0 1e9
+RLEAK_bootsel bootsel 0 1e9
+RLEAK_cc1 cc1 0 1e9
+RLEAK_cc2 cc2 0 1e9
+RLEAK_gpio2 gpio2 0 1e9
+RLEAK_gpio3 gpio3 0 1e9
+RLEAK_gpio6 gpio6 0 1e9
+RLEAK_gpio7 gpio7 0 1e9
+RLEAK_led_pwr_a led_pwr_a 0 1e9
+RLEAK_led_user led_user 0 1e9
+RLEAK_led_user_a led_user_a 0 1e9
+RLEAK_qspi_sclk qspi_sclk 0 1e9
+RLEAK_qspi_sd0 qspi_sd0 0 1e9
+RLEAK_qspi_sd1 qspi_sd1 0 1e9
+RLEAK_qspi_sd2 qspi_sd2 0 1e9
+RLEAK_qspi_sd3 qspi_sd3 0 1e9
+RLEAK_qspi_ss qspi_ss 0 1e9
+RLEAK_run run 0 1e9
+RLEAK_scl scl 0 1e9
+RLEAK_sda sda 0 1e9
+RLEAK_swclk swclk 0 1e9
+RLEAK_swdio swdio 0 1e9
+RLEAK_testen testen 0 1e9
+RLEAK_usb_dm usb_dm 0 1e9
+RLEAK_usb_dm_con usb_dm_con 0 1e9
+RLEAK_usb_dm_esd usb_dm_esd 0 1e9
+RLEAK_usb_dp usb_dp 0 1e9
+RLEAK_usb_dp_con usb_dp_con 0 1e9
+RLEAK_usb_dp_esd usb_dp_esd 0 1e9
+RLEAK_vbus vbus 0 1e9
+RLEAK_xin xin 0 1e9
+RLEAK_xout_r xout_r 0 1e9
+RLEAK_xout_x xout_x 0 1e9
+.control
+op
+print v(1v1)
+print v(3v3)
+print v(5v)
+print v(bootsel)
+print v(cc1)
+print v(cc2)
+print v(gpio2)
+print v(gpio3)
+print v(gpio6)
+print v(gpio7)
+print v(led_pwr_a)
+print v(led_user)
+print v(led_user_a)
+print v(qspi_sclk)
+print v(qspi_sd0)
+print v(qspi_sd1)
+print v(qspi_sd2)
+print v(qspi_sd3)
+print v(qspi_ss)
+print v(run)
+print v(scl)
+print v(sda)
+print v(swclk)
+print v(swdio)
+print v(testen)
+print v(usb_dm)
+print v(usb_dm_con)
+print v(usb_dm_esd)
+print v(usb_dp)
+print v(usb_dp_con)
+print v(usb_dp_esd)
+print v(vbus)
+print v(xin)
+print v(xout_r)
+print v(xout_x)
+print i(vsrc_j1_vbus)
+print i(vsu1)
+print i(vsu2)
+print @rr1[i]
+print @rr10[i]
+print @rr11[i]
+print @rr12[i]
+print @rr2[i]
+print @rr3[i]
+print @rr4[i]
+print @rr5[i]
+print @rr6[i]
+print @rr7[i]
+print @rr8[i]
+print @rr9[i]
+print @dled1[id]
+print @dled2[id]
+.endc
+.end

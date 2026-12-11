@@ -1,0 +1,18 @@
+{
+ "slug": "demo4-rp2040-luna",
+ "family": "demo4",
+ "model": "GPT-6 Luna",
+ "host": "Codex",
+ "date": "2026-12-10",
+ "order": 7.9,
+ "title": "Demo 4 · 四层 RP2040 USB 控制板",
+ "wish": "做一块插电脑就能拖拽下载的 USB-C 小控制板，能接 Qwiic 传感器，也能插标准调试排线。",
+ "run": "../four-layer-demos/luna-demo4-core/runs/20261210-174635-luna-demo4-core-modify",
+ "releaseRun": "../../four-layer-demos/luna-demo4-core/runs/20261210-174913-Board1-release",
+ "notes": [
+  "Luna 的独立方案保留 USB-C、RP2040、Flash、BOOTSEL、Qwiic 和有缺针的标准 Cortex SWD 座，未安装扩展 GPIO 排针与可选状态灯。38 件与 DeepSeek 版的 47 件有功能差异。",
+  "21 项直流仿真全部通过。原生网表 147/147，原生 DRC 0，独立导出 18 行 BOM、38 个坐标和 28 个命名网络。",
+  "RP2040 支持 12 Mbps Full Speed。插座 A/B 至 ESD 的 D+ 分别为 13.00 / 21.74 mm，D− 为 10.57 / 11.64 mm。分别通过三个过孔，D+ 镜像绕线仍较长。USB 枚举与拖拽下载尚未打样。",
+  "U1 散热焊盘内三个热孔需核对塞填工艺。编辑器回读与订板目标叠层有差异，未作阻抗实测。"
+ ]
+}

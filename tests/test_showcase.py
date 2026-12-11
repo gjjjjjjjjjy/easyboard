@@ -13,7 +13,8 @@ class ShowcaseTest(unittest.TestCase):
         run.mkdir(parents=True)
         home = str(Path.home())
         report = {"ok": True, "boardMm": [20.5, 18.0], "pcbDrc": {"byCategory": {}}, "derating": {"checked": 5, "passed": 5},
-                  "steps": [{"name": "environment", "ok": True, "seconds": 0.1, "summary": f"新建板子 {home}/Documents/LCEDA-Pro/projects/demo1/demo1.eprj3"},
+                  "simulation": {"ok": True, "failed": [], "error": None},
+                  "steps": [{"name":"simulate","ok":True,"seconds":1,"summary":"全部通过（4 项）"}, {"name": "environment", "ok": True, "seconds": 0.1, "summary": f"新建板子 {home}/Documents/LCEDA-Pro/projects/demo1/demo1.eprj3"},
                             {"name": "verify_netlist", "ok": True, "seconds": 0.0, "summary": "连接 21/21 一致，多连 0，料号不符 0"},
                             {"name": "schematic_check", "ok": True, "seconds": 1.0, "summary": f"图片 ['runs/{run.name}/schematic.png']"},
                             {"name": "plan_routing", "ok": True, "seconds": 0.5, "summary": "直连 9/12（直线 7）"}]}
@@ -41,6 +42,28 @@ class ShowcaseTest(unittest.TestCase):
         self.assertEqual(value("电源仿真"),"未取得结果")
         step["summary"] = "全部通过（4 项）；详见 sim/sim.md"
         self.assertEqual(value("电源仿真"),"全部通过（4 项）")
+
+    def test_model_versions_and_rejected_candidate(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);run=self.make_run(root);meta=root/"meta.json";site=root/"site"
+            for slug,model in (("control-ds","DeepSeek"),("control-luna","GPT-6 Luna")):
+                meta.write_text(json.dumps({"slug":slug,"family":"control","model":model,"wish":"USB","title":"控制板"}))
+                build_entry(run,meta,site)
+            page=site/"showcase/control-luna/index.html"
+            self.assertIn('aria-current="page" href="../control-luna/index.html"',page.read_text())
+            self.assertIn('href="../control-ds/index.html"',page.read_text())
+            self.assertEqual((site/"index.html").read_text().count('class="card"'),1)
+            old=page.read_bytes()
+            p=run/"report.json";r=json.loads(p.read_text())
+            for sim in (None,{"ok":False,"failed":["电压超限"]}):
+                r["simulation"]=sim;p.write_text(json.dumps(r))
+                with self.assertRaisesRegex(ValueError,"电源仿真"):
+                    build_entry(run,meta,site)
+                self.assertEqual(old,page.read_bytes())
+            r["simulation"]={"ok": True,"failed":[]};r["pcbDrc"]={"byCategory":{"Connection Error":2}};p.write_text(json.dumps(r))
+            with self.assertRaisesRegex(ValueError,"DRC"):
+                build_entry(run,meta,site)
+            self.assertEqual(old,page.read_bytes())
 
     def test_entry_and_index(self):
         with tempfile.TemporaryDirectory() as d:

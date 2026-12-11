@@ -1,0 +1,38 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: * easyboard 电源网络模型：th-node-qwiic / board1_4
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+v(3v3) = 3.300000e+00
+v(5v) = 4.990443e+00
+v(cc1) = 0.000000e+00
+v(cc2) = 0.000000e+00
+v(led) = 3.267319e+00
+v(led_k) = 1.960102e+00
+v(nrst) = 3.299967e+00
+v(rxd) = 0.000000e+00
+v(scl1) = 3.299984e+00
+v(scl2) = 3.299984e+00
+v(sda1) = 3.299984e+00
+v(sda2) = 3.299984e+00
+v(swclk) = 0.000000e+00
+v(swdio) = 0.000000e+00
+v(txd) = 0.000000e+00
+i(vsrc_j1_5v) = -9.55700e-02
+i(vsu2) = 9.557002e-02
+@rr2[i] = 3.299967e-09
+@rr3[i] = 3.299984e-09
+@rr4[i] = 3.299984e-09
+@rr5[i] = 0.000000e+00
+@rr6[i] = 0.000000e+00
+@rr7[i] = 1.307217e-03
+@rr8[i] = 3.299984e-09
+@rr9[i] = 3.299984e-09
+@dled1[id] = 1.307368e-03
+Note: Simulation executed from .control section 

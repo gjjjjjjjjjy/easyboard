@@ -57,6 +57,17 @@ class ModelTest(unittest.TestCase):
             self.assertGreater(vals["v(fused)"]-vals["v(5v)"],0.05)
             self.assertLess(vals["i(vsrc_j1_raw)"],-1.0)
 
+    def test_resettable_fuse_uses_recovered_maximum_resistance(self):
+        from types import SimpleNamespace
+        from easyboard.design.spec import Part
+        from easyboard.dc_supply import supply_paths
+        spec=SimpleNamespace(parts=[Part("F1","C146252")],pin_names={})
+        elements,notes,_,graph,_,_,_=supply_paths(spec,{"F1":{"1":"VBUS","2":"V5"}},{},{"VBUS","V5"},str,None)
+        self.assertEqual(elements,["Rfuse_F1 VBUS V5 0.75"])
+        self.assertIn("R1max",notes[0])
+        self.assertEqual(graph["VBUS"],{"V5"})
+        self.assertEqual(graph["V5"],{"VBUS"})
+
     def test_replacement_series_parts_use_their_own_datasheet_limits(self):
         from easyboard.design.spec import Part
         from easyboard.dc_supply import supply_paths

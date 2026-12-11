@@ -1,0 +1,181 @@
+{
+  "connector": "J1",
+  "spans": {
+    "DP": {
+      "bridge": {
+        "net": "USB_DP_RAW",
+        "from": "J1.A6",
+        "to": "J1.B6",
+        "padBranchMm": {
+          "U4.3": 10.6654
+        },
+        "landEdgeToEdgeMm": 13.4076,
+        "byEditorLayerMm": {
+          "2": 8.9076,
+          "1": 4.5
+        },
+        "throughViasOnPath": 2,
+        "otherCenterlinesMm": 10.6654,
+        "padsOnNetwork": [
+          "J1.A6",
+          "J1.B6",
+          "U4.3"
+        ],
+        "unreachedPads": [],
+        "widthsMil": [
+          8
+        ],
+        "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "A": {
+        "net": "USB_DP_RAW",
+        "from": "J1.A6",
+        "to": "U4.3",
+        "padBranchMm": {
+          "J1.B6": 11.0706
+        },
+        "landEdgeToEdgeMm": 13.0024,
+        "byEditorLayerMm": {
+          "2": 4.737,
+          "1": 8.2654
+        },
+        "throughViasOnPath": 3,
+        "otherCenterlinesMm": 11.0706,
+        "padsOnNetwork": [
+          "J1.A6",
+          "J1.B6",
+          "U4.3"
+        ],
+        "unreachedPads": [],
+        "widthsMil": [
+          8
+        ],
+        "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "B": {
+        "net": "USB_DP_RAW",
+        "from": "J1.B6",
+        "to": "U4.3",
+        "padBranchMm": {
+          "J1.A6": 2.337
+        },
+        "landEdgeToEdgeMm": 21.736,
+        "byEditorLayerMm": {
+          "2": 8.9706,
+          "1": 12.7654
+        },
+        "throughViasOnPath": 3,
+        "otherCenterlinesMm": 2.337,
+        "padsOnNetwork": [
+          "J1.A6",
+          "J1.B6",
+          "U4.3"
+        ],
+        "unreachedPads": [],
+        "widthsMil": [
+          8
+        ],
+        "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      }
+    },
+    "DM": {
+      "bridge": {
+        "net": "USB_DM_RAW",
+        "from": "J1.A7",
+        "to": "J1.B7",
+        "padBranchMm": {
+          "U4.1": 10.5696
+        },
+        "landEdgeToEdgeMm": 1.0736,
+        "byEditorLayerMm": {
+          "2": 1.0736
+        },
+        "throughViasOnPath": 0,
+        "otherCenterlinesMm": 10.5696,
+        "padsOnNetwork": [
+          "J1.A7",
+          "J1.B7",
+          "U4.1"
+        ],
+        "unreachedPads": [],
+        "widthsMil": [
+          5,
+          8
+        ],
+        "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "A": {
+        "net": "USB_DM_RAW",
+        "from": "J1.A7",
+        "to": "U4.1",
+        "padBranchMm": {
+          "J1.B7": 1.0736
+        },
+        "landEdgeToEdgeMm": 10.5696,
+        "byEditorLayerMm": {
+          "2": 3.5542,
+          "1": 7.0154
+        },
+        "throughViasOnPath": 3,
+        "otherCenterlinesMm": 1.0736,
+        "padsOnNetwork": [
+          "J1.A7",
+          "J1.B7",
+          "U4.1"
+        ],
+        "unreachedPads": [],
+        "widthsMil": [
+          5,
+          8
+        ],
+        "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      },
+      "B": {
+        "net": "USB_DM_RAW",
+        "from": "J1.B7",
+        "to": "U4.1",
+        "padBranchMm": {
+          "J1.A7": 0.0
+        },
+        "landEdgeToEdgeMm": 11.6432,
+        "byEditorLayerMm": {
+          "2": 4.6278,
+          "1": 7.0154
+        },
+        "throughViasOnPath": 3,
+        "otherCenterlinesMm": 0.0,
+        "padsOnNetwork": [
+          "J1.A7",
+          "J1.B7",
+          "U4.1"
+        ],
+        "unreachedPads": [],
+        "widthsMil": [
+          5,
+          8
+        ],
+        "scope": "实际直线铜段的二维中心线，扣除焊盘内部。未计过孔桶身与器件内部；线距、阻抗、参考地、支线及断开的几何需分别评审。"
+      }
+    }
+  },
+  "orientations": {
+    "A": {
+      "planarSkewMm": 2.4328,
+      "viaCounts": [
+        3,
+        3
+      ]
+    },
+    "B": {
+      "planarSkewMm": 10.0928,
+      "viaCounts": [
+        3,
+        3
+      ]
+    }
+  },
+  "measurementErrors": [],
+  "howToReadBranches": "bridge 只量同极短接。此时到下游保护器或串阻的 padBranchMm 往往是正常主线。核对保护支线时把终点选在保护器之后的最后一对同网焊盘，分别看 A 和 B 的 padBranchMm。必经保护焊盘位于这两条实际路径上时，对应支线长度为 0。",
+  "scope": "PCB 直线中心线，扣除焊盘内部，不计孔桶。每个插向分别量到指定的终点焊盘。跨器件后续走线、有效线距、参考地、两面阻抗及实物通信仍需单独验证。",
+  "run": "20261210-174635-luna-demo4-core-modify"
+}

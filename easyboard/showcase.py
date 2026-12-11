@@ -194,6 +194,10 @@ _TRACE_BG = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width
              "%3Ccircle cx='70' cy='40' r='4'/%3E%3Ccircle cx='165' cy='165' r='4'/%3E%3C/g%3E%3C/svg%3E")
 
 CSS = """
+.model-picker{display:flex;align-items:center;flex-wrap:wrap;gap:.5em;margin:1rem 0 .25rem;color:#f4fff9}
+.model-picker b{font-size:.85rem;margin-right:.4em}.model-picker a{padding:.36em .9em;border:1px solid #abcebf;border-radius:1.4em;color:inherit;text-decoration:none}
+.model-picker a[aria-current="page"]{color:#0a432f;background:#f5fff9}.model-picker a:focus-visible{outline:3px solid #ffd066}
+
 :root{--paper:#f5f3ec;--card:#fff;--ink:#15201a;--muted:#5d6a63;--line:#e3dfd3;--mask:#0d4a2f;--mask2:#12603d;--copper:#d2a64b;
 --copper-ink:#3a2a06;--ok:#13804e;--ok-soft:#e2f2e9;--bad:#b5560b;--code:#efece2;--shadow:0 1px 2px rgba(20,32,26,.06),0 8px 24px rgba(20,32,26,.06)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#0e1411;--card:#151d19;--ink:#e6ece8;--muted:#9aa9a1;--line:#24302a;
@@ -513,6 +517,37 @@ def _design_sections(design: dict, board_mm: list[float], meta_dir: Path, run_di
             f'<p class="case-detail">{_e(design["layoutNote"])}</p></section>')
 
 
+def _passing_facts(facts):
+    values = {title: value for title, value, _ in facts}
+    return (values.get("PCB DRC") == "0 个错误"
+            and re.fullmatch(r"全部通过（[1-9]\d* 项）", values.get("电源仿真", "")) is not None)
+
+
+def _model_choices(site, entries):
+    """为同题的合格版本生成普通链接。整页跳转，同时切换几何、运行与制造资料。"""
+    groups = {}
+    for entry in entries:
+        family = entry.get("family", entry["slug"])
+        groups.setdefault(family, []).append(entry)
+    for variants in groups.values():
+        for current in variants:
+            if "family" not in current:
+                continue
+            page = site / "showcase" / current["slug"] / "index.html"
+            markup = re.sub(r"<!--model-picker-->.*?<!--/model-picker-->", "", page.read_text(encoding="utf-8"), flags=re.S)
+            links = []
+            for v in variants:
+                active = ' aria-current="page"' if v is current else ''
+                links.append(f'<a{active} href="../{_e(v["slug"])}/index.html">{_e(v["model"])}</a>')
+            nav = ('<!--model-picker--><nav class="model-picker" aria-label="选择设计模型"><b>设计模型</b>'
+                   + "".join(links) + '</nav><!--/model-picker-->')
+            anchor = '<div class="hero-grid">'
+            if anchor not in markup:
+                raise ValueError(f"模型选择器缺少页面位置 {current['slug']}")
+            page.write_text(markup.replace(anchor, nav+anchor, 1),encoding="utf-8")
+    return list(groups.values())
+
+
 def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     from .pcb_svg import write_board_svgs
     run_dir, meta_path, site = Path(run_dir), Path(meta_path), Path(site)
@@ -524,6 +559,9 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     if rel_run and not Path(rel_run).exists():          # 相对路径先按当前目录（仓库根），再按说明文件所在目录
         rel_run = meta_path.parent / rel_run
     run = load_run(run_dir, Path(rel_run) if rel_run else None)
+    facts = _facts(run)
+    if run["report"].get("ok") is not True or not _passing_facts(facts):
+        raise ValueError("公开展示需要本次设计成功、原生 PCB DRC 为零、同版电源仿真实际检查全部通过")
     out = site / "showcase" / slug
     if out.exists():
         shutil.rmtree(out)
@@ -556,7 +594,6 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
             shutil.copy2(p, out / p.name)
             files.append((p.name, p.stat().st_size))
     r = run["report"]
-    facts = _facts(run)
     good = lambda v: bool(re.fullmatch(r"0 个错误|通过|全部通过(?:（\d+ 项）)?|(\d+)/\1(?: 通过)?", v))
 
     # 首屏：标题、对话、板子
@@ -598,6 +635,14 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
                    f'<div class="d">{_e(d)}</div></div>' for k, v, d in facts[:8])
     body = f'<div class="wrap band"><div class="grid">{kpis}</div></div>'
 
+    sim_file = run_dir / "sim" / "sim.md"
+    if sim_file.is_file():
+        for name in ("sim.cir", "sim.log"):
+            shutil.copy2(sim_file.parent / name, out / name)
+        text = sim_file.read_text(encoding="utf-8").replace("模型见 sim.cir，ngspice 输出见 sim.log。",
+                     "[SPICE 输入](sim.cir) · [ngspice 原始输出](sim.log)")
+        (out / "power-simulation.md").write_text(text, encoding="utf-8")
+        body += '<section class="wrap"><h2>电源仿真</h2><p class="sub"><a href="power-simulation.md">查看这块板的 ngspice 逐项结果与建模假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器输出</a>。板级通信、温升与热插拔仍需样机验证。</p></section>'
     design = meta.get("design")
     if design is not None:
         body += _design_sections(design, r["boardMm"], meta_path.parent, run_dir)
@@ -682,6 +727,8 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
              "boardMm": r.get("boardMm"), "layers": layers, "facts": facts, "steps": len(run["steps"]),
              "thumb": views[0][0] if views else ("pcb_routed.png" if (out / "pcb_routed.png").exists() else None),
              "order": meta.get("order", 0)}
+    if "family" in meta:
+        entry["family"] = meta["family"]
     (out / "entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
     build_index(site)
     return out / "index.html"
@@ -694,7 +741,9 @@ def build_index(site: Path) -> Path:
     (site / "assets" / "site.js").write_text(JS.lstrip(), encoding="utf-8")
     (site / ".nojekyll").write_text("", encoding="utf-8")       # 不经 Jekyll，Markdown 原样提供
     entries = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((site / "showcase").glob("*/entry.json"))]
+    entries = [e for e in entries if _passing_facts(e["facts"])]
     entries.sort(key=lambda e: (-(e.get("order") or 0), e.get("date") or "", e["slug"]))
+    families = _model_choices(site, entries)
     feat = entries[0] if entries else None
     stage = ""
     if feat and feat.get("thumb"):
@@ -721,17 +770,18 @@ def build_index(site: Path) -> Path:
              + ('<em class="wipchip">开发中</em>' if d.startswith("开发中") else "") + f'</b><span>{_e(d.removeprefix("开发中："))}</span></div></div>' for t, d in FLOW)
              + "</div></section>")
     cards = ""
-    for e in entries:
+    for variants in families:
+        e = variants[0]
         fact = {k: v for k, v, _ in e.get("facts") or []}
         meta_line = " · ".join(x for x in [f"{e['boardMm'][0]:g} × {e['boardMm'][1]:g} mm" if e.get("boardMm") else None,
                                            f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, fact.get("闭环步骤"), e.get("date")] if x)
         img = f'<div class="pic"><img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])}" loading="lazy"></div>' if e.get("thumb") else ""
-        mchip = f'<span class="chip cu">{_e(e["model"])}</span>' if e.get("model") else ""
+        mchip = "".join(f'<span class="chip cu">{_e(v["model"])}</span>' for v in variants if v.get("model"))
         cards += (f'<a class="card" href="showcase/{e["slug"]}/index.html">{img}<div class="body">'
                   f'<div>{mchip}<span class="chip">{layers_zh(e.get("layers") or 2)}</span></div>'
                   f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
                   f'<div class="w">“{_e(e["wish"])}”</div></div></a>')
-    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">查看每块板的设计需求、模型、运行记录和下单文件。</p>'
+    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">展示同版本电源仿真全部通过、原生 DRC 为零的设计。有多个模型版本的题目，可在详情页切换板图、指标与下单包。</p>'
              + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
     body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
              + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")

@@ -6,8 +6,11 @@ from .circuits import diode_pin_numbers
 
 # SART S1206-S revision D, p.1, Max Cold DCR at 25 °C (test current ≤10% of fuse rating).
 # TECH PUBLIC device data sheets, RDS(on) at VGS = -4.5 V, 25 °C; verify this bias after solving.
-FUSE_COLD_OHM = {"C845156": ("SART S1206-S-2.0A", .103),
-                 "C553930": ("SART S1206-S-3.0A", .041)}
+# C146252: https://jlcpcb.com/partdetail/LCSC-SMD1206P050TF15/C146252
+# Initial 0.15 ohm is a minimum. Use post-trip resistance maximum for a conservative recovered DC case.
+FUSE_OHM = {"C845156": ("SART S1206-S-2.0A", .103, "25 °C 最大冷态电阻"),
+            "C553930": ("SART S1206-S-3.0A", .041, "25 °C 最大冷态电阻"),
+            "C146252": ("Yenji SMD1206P050TF/15", .750, "复位后室温最大电阻 R1max")}
 PMOS_ON_OHM = {"C2940629": ("TECH PUBLIC DMG2305UX", .052),
                "C5122042": ("TECH PUBLIC SI2333DS", .020)}
 
@@ -24,12 +27,12 @@ def supply_paths(spec, pins, parts, rails, node, values, *, symbol_names=None):
         names = {label.upper(): nets[pin] for pin, label in names_by_ref.get(ref, {}).items() if pin in nets}
         params = parts.get(part.lcsc, {}).get("params", {})
         diode = diode_pin_numbers(names_by_ref.get(ref, {}))
-        if part.lcsc in FUSE_COLD_OHM and set(nets) == {"1", "2"}:
+        if part.lcsc in FUSE_OHM and set(nets) == {"1", "2"}:
             a, b = nets["1"], nets["2"]
             if a not in rails or b not in rails: continue
-            model, resistance = FUSE_COLD_OHM[part.lcsc]
+            model, resistance, condition = FUSE_OHM[part.lcsc]
             elements.append(f"Rfuse_{ref} {node(a)} {node(b)} {resistance:g}")
-            notes.append(f"{ref} 按 {model} 的 25 °C 最大冷态电阻 {resistance:g} Ω；发热和熔断时间需另核")
+            notes.append(f"{ref} 按 {model} 的{condition} {resistance:g} Ω；温升与过流保护动作需另核")
             links[b].add(a)
         elif ("Current - Rectified" in params and len(set(nets.values())) == 2
               and set(nets.values()) <= set(rails) and diode is None):

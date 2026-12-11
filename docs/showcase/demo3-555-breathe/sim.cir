@@ -1,0 +1,144 @@
+* EasyBoard 电源网络模型：555-breathe / Board2
+Vsrc_J1_5v src_5v 0 DC 5
+Rsrc_J1_5v src_5v 5v 0.1
+BU1 u1_o 0 V = min(V(5v) - 1, 3.7)
+VsU1 u1_o vbat 0
+FU1 5v 0 VsU1 1
+CC10 gate load_rtn 1e-05
+CC4 5v 0 1e-06
+CC5 vbat 0 1e-05
+CC6 xb_vdd batn 1e-07
+CC7 vbat load_rtn 1e-07
+CC8 cont load_rtn 1e-07
+CC9 thres load_rtn 2.2e-06
+DLED1 led1_a led_k Dled1
+.model Dled1 D(IS=4.576e-20 N=2)
+DLED10 led10_a stdby Dled10
+.model Dled10 D(IS=5.730e-27 N=2)
+DLED2 led2_a led_k Dled2
+.model Dled2 D(IS=4.576e-20 N=2)
+DLED3 led3_a led_k Dled3
+.model Dled3 D(IS=4.576e-20 N=2)
+DLED4 led4_a led_k Dled4
+.model Dled4 D(IS=4.576e-20 N=2)
+DLED5 led5_a led_k Dled5
+.model Dled5 D(IS=4.576e-20 N=2)
+DLED6 led6_a led_k Dled6
+.model Dled6 D(IS=4.576e-20 N=2)
+DLED7 led7_a led_k Dled7
+.model Dled7 D(IS=4.576e-20 N=2)
+DLED8 led8_a led_k Dled8
+.model Dled8 D(IS=4.576e-20 N=2)
+DLED9 led9_a chrg Dled9
+.model Dled9 D(IS=4.576e-20 N=2)
+RR1 vbat disch 100000
+RR10 vbat led3_a 330
+RR11 vbat xb_vdd 0
+RR12 vbat led4_a 330
+RR13 vbat led5_a 330
+RR14 vbat led6_a 330
+RR15 vbat led7_a 330
+RR16 vbat led8_a 330
+RR17 5v led9_a 470
+RR18 5v led10_a 1500
+RR2 disch thres 470000
+RR3 gate out 47000
+RR4 gate load_rtn 220000
+RR5 vbat led1_a 330
+RR6 cc1 0 5100
+RR7 cc2 0 5100
+RR8 prog 0 3900
+RR9 vbat led2_a 330
+Vdrv_Q1_3 drv_q1_3 0 DC 0
+Rdrv_Q1_3 drv_q1_3 led_k 0.059
+Vdrv_U1_6 drv_u1_6 0 DC 0
+Rdrv_U1_6 drv_u1_6 stdby 25
+Vdrv_U1_7 drv_u1_7 0 DC 0
+Rdrv_U1_7 drv_u1_7 chrg 25
+Irest_vbat vbat 0 DC 0.282
+RLEAK_5v 5v 0 1e9
+RLEAK_batn batn 0 1e9
+RLEAK_cc1 cc1 0 1e9
+RLEAK_cc2 cc2 0 1e9
+RLEAK_chrg chrg 0 1e9
+RLEAK_cont cont 0 1e9
+RLEAK_disch disch 0 1e9
+RLEAK_gate gate 0 1e9
+RLEAK_led10_a led10_a 0 1e9
+RLEAK_led1_a led1_a 0 1e9
+RLEAK_led2_a led2_a 0 1e9
+RLEAK_led3_a led3_a 0 1e9
+RLEAK_led4_a led4_a 0 1e9
+RLEAK_led5_a led5_a 0 1e9
+RLEAK_led6_a led6_a 0 1e9
+RLEAK_led7_a led7_a 0 1e9
+RLEAK_led8_a led8_a 0 1e9
+RLEAK_led9_a led9_a 0 1e9
+RLEAK_led_k led_k 0 1e9
+RLEAK_load_rtn load_rtn 0 1e9
+RLEAK_out out 0 1e9
+RLEAK_prog prog 0 1e9
+RLEAK_stdby stdby 0 1e9
+RLEAK_thres thres 0 1e9
+RLEAK_vbat vbat 0 1e9
+RLEAK_xb_vdd xb_vdd 0 1e9
+.control
+op
+print v(5v)
+print v(batn)
+print v(cc1)
+print v(cc2)
+print v(chrg)
+print v(cont)
+print v(disch)
+print v(gate)
+print v(led10_a)
+print v(led1_a)
+print v(led2_a)
+print v(led3_a)
+print v(led4_a)
+print v(led5_a)
+print v(led6_a)
+print v(led7_a)
+print v(led8_a)
+print v(led9_a)
+print v(led_k)
+print v(load_rtn)
+print v(out)
+print v(prog)
+print v(stdby)
+print v(thres)
+print v(vbat)
+print v(xb_vdd)
+print i(vsrc_j1_5v)
+print i(vsu1)
+print @rr1[i]
+print @rr10[i]
+print @rr11[i]
+print @rr12[i]
+print @rr13[i]
+print @rr14[i]
+print @rr15[i]
+print @rr16[i]
+print @rr17[i]
+print @rr18[i]
+print @rr2[i]
+print @rr3[i]
+print @rr4[i]
+print @rr5[i]
+print @rr6[i]
+print @rr7[i]
+print @rr8[i]
+print @rr9[i]
+print @dled1[id]
+print @dled10[id]
+print @dled2[id]
+print @dled3[id]
+print @dled4[id]
+print @dled5[id]
+print @dled6[id]
+print @dled7[id]
+print @dled8[id]
+print @dled9[id]
+.endc
+.end

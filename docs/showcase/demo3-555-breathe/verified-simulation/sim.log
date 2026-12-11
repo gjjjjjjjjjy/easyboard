@@ -1,0 +1,67 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: * easyboard 电源网络模型：555-breathe / board2
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+v(5v) = 4.967023e+00
+v(batn) = 0.000000e+00
+v(cc1) = 0.000000e+00
+v(cc2) = 0.000000e+00
+v(chrg) = 1.479201e-01
+v(cont) = 0.000000e+00
+v(disch) = 3.699260e+00
+v(gate) = 0.000000e+00
+v(led10_a) = 2.822622e+00
+v(led1_a) = 2.032427e+00
+v(led2_a) = 2.032427e+00
+v(led3_a) = 2.032427e+00
+v(led4_a) = 2.032427e+00
+v(led5_a) = 2.032427e+00
+v(led6_a) = 2.032427e+00
+v(led7_a) = 2.032427e+00
+v(led8_a) = 2.032427e+00
+v(led9_a) = 2.186123e+00
+v(led_k) = 2.385134e-03
+v(load_rtn) = 0.000000e+00
+v(out) = 0.000000e+00
+v(prog) = 0.000000e+00
+v(stdby) = 3.573994e-02
+v(thres) = 3.697522e+00
+v(vbat) = 3.700000e+00
+v(xb_vdd) = 0.000000e+00
+i(vsrc_j1_5v) = -3.29772e-01
+i(vsu1) = 3.224260e-01
+@rr1[i] = 7.396783e-09
+@rr10[i] = 5.053252e-03
+@rr12[i] = 5.053252e-03
+@rr13[i] = 5.053252e-03
+@rr14[i] = 5.053252e-03
+@rr15[i] = 5.053252e-03
+@rr16[i] = 5.053252e-03
+@rr17[i] = 5.916808e-03
+@rr18[i] = 1.429600e-03
+@rr2[i] = 3.697522e-09
+@rr3[i] = 0.000000e+00
+@rr4[i] = 0.000000e+00
+@rr5[i] = 5.053252e-03
+@rr6[i] = 0.000000e+00
+@rr7[i] = 0.000000e+00
+@rr8[i] = 0.000000e+00
+@rr9[i] = 5.053252e-03
+@dled1[id] = 5.053250e-03
+@dled10[id] = 1.429696e-03
+@dled2[id] = 5.053250e-03
+@dled3[id] = 5.053250e-03
+@dled4[id] = 5.053250e-03
+@dled5[id] = 5.053250e-03
+@dled6[id] = 5.053250e-03
+@dled7[id] = 5.053250e-03
+@dled8[id] = 5.053250e-03
+@dled9[id] = 5.916806e-03
+Note: Simulation executed from .control section 
