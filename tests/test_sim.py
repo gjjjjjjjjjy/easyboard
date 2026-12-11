@@ -121,6 +121,21 @@ class ModelTest(unittest.TestCase):
         self.assertIn("no exact-model per-pin current data was verified", " ".join(model["assumptions"]))
         self.assertTrue(model["meta"].get("unmappedSupplyCurrents"))
 
+    def test_st_usb_clamp_uses_datasheet_leakage_at_usb_max_voltage(self):
+        from easyboard.design.spec import Part
+        from easyboard.sim import check
+        spec, parts = load("stm32-ldo")
+        spec.parts.append(Part("U6", "C7519"))
+        spec.nets["5V"].append("U6.5")
+        spec.nets["GND"].append("U6.2")
+        parts["C7519"] = {"manufacturer": "ST(意法半导体)", "manufacturerPart": "USBLC6-2SC6"}
+        model = build_model(spec, parts)
+        load_u6 = next(row for row in model["meta"]["currentLoads"] if row["ref"] == "U6")
+        self.assertEqual(load_u6["currentA"], 150e-9)
+        for voltage, ok in [(5.25, True), (5.30, False)]:
+            checks = check(model, {"v(5v)": voltage}, spec)
+            self.assertEqual(next(c["ok"] for c in checks if c["item"] == "U6.5 钳位端工作电压"), ok)
+
     def test_msksemi_usb_esd_vbus_leakage_is_not_a_budget_share(self):
         from easyboard.design.spec import Part
         spec, parts = load("stm32-ldo")

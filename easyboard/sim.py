@@ -102,6 +102,10 @@ SUPPLY_CURRENT_DOMAINS = {
 # Catalog C2830148 specifies 1 µA. MSKSEMI specifies at most 100 nA at 5 V.
 # Keep the exact device and bias linked to the normal-operation load in the report.
 ESD_VBUS_LEAKAGE = {
+    ("C7519", "ST(意法半导体)", "USBLC6-2SC6"): {
+        "pin": "5", "maxV": 5.25, "currentA": 150e-9,
+        "condition": "ST DS4260 Rev 7 表 2：25 °C、反向电压 5.25 V，漏电上限 150 nA",
+        "source": "https://www.st.com/resource/en/datasheet/usblc6-2.pdf"},
     ("C2687116", "UMW(友台半导体)", "USBLC6-2SC6"): {
         "pin": "5", "maxV": 5.0, "currentA": 1e-7,
         "condition": "UMW 手册：反向电压 5 V，漏电上限 100 nA",
