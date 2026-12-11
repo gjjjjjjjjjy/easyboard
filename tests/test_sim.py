@@ -28,6 +28,23 @@ class ParseTest(unittest.TestCase):
 
 
 class ModelTest(unittest.TestCase):
+    def test_external_load_cannot_make_an_unmodeled_mcu_disappear(self):
+        from easyboard.sim import check
+        spec, parts = load("stm32-ldo")
+        mcu = next(part for part in spec.parts if part.ref == "U1")
+        params = parts[mcu.lcsc]["params"]
+        params.pop("Current - Supply", None)
+        spec.net_props["3V3"].update(externalLoadMa=120, typicalMa=100, currentMa=200)
+        model = build_model(spec, parts)
+        fails = [c for c in check(model, {}, spec) if c["item"] == "3V3 板载负载覆盖"]
+        self.assertEqual(len(fails), 1)
+        self.assertFalse(fails[0]["ok"])
+        self.assertIn("U1", fails[0]["message"])
+        params["Current - Supply"] = "25mA"
+        fixed = build_model(spec, parts)
+        self.assertIn("IU1_3v3 3v3 0 DC 0.025", fixed["netlist"])
+        self.assertEqual(fixed["meta"].get("omittedLoads", []), [])
+
     def test_tokmas_tja1051t3_current_is_assigned_to_each_verified_supply_pin(self):
         from easyboard.design.spec import Part
         spec, parts = load("stm32-ldo")

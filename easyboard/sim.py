@@ -354,6 +354,9 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
                     share = remaining / 1000 / len(unknown)
                 else:
                     share = None
+                    meta.setdefault("omittedLoads", []).append({
+                        "net": n, "refs": unknown, "knownMa": known_ma,
+                        "externalMa": external, "budgetMa": budget, "budgetKind": kind})
                     assumptions.append(f"{n} 已知及外部负载用完{kind}电流预算，{'、'.join(unknown)} 的供电电流待核")
         elif unknown and outs and budget:
             # 网络电流里含经接口流出的那部分（如充电器输出网络上的电池充电电流），分不出芯片自己用多少：
@@ -439,6 +442,11 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
     if m.get("unmodeledSupplyPaths"):
         # 诊断用的原始数值仍在 sim.log。缺少供电模型时高阻锚点的电压不代表板上工作点。
         return out
+    for missing in m.get("omittedLoads", []):
+        refs = "、".join(missing["refs"])
+        add(False, f"{missing['net']} 板载负载覆盖",
+            f"{refs} 的电流支路缺失。已知 {missing['knownMa']:g} mA、外部 {missing['externalMa']:g} mA，"
+            f"{missing['budgetKind']}预算 {missing['budgetMa']:g} mA。请按器件型号和工作状态核对供电电流后复算。")
     for message in m.get("disabledOutputs", []):
         add(False, "负载开关使能", message)
     v = lambda net: vals.get(f"v({_node(net, None)})")
