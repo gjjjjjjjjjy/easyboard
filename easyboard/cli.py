@@ -737,7 +737,12 @@ def cmd_plan(a) -> int:
         else:
             print(text)
         return 0 if result["ok"] else 1
-    out = plan_offline(spec, fps, direction, a.route_style, a.signal_width)
+    from .design.differential import PairRoutingError
+    try:
+        out = plan_offline(spec, fps, direction, a.route_style, a.signal_width)
+    except PairRoutingError as error:
+        print(f"当前排布的差分通道未通过\n{error}", file=sys.stderr)
+        return 1
     if not a.with_pads:
         out.pop("pads")
     text = json.dumps(out, ensure_ascii=False, indent=1, sort_keys=True)

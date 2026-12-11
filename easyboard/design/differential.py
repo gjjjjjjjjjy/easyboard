@@ -302,6 +302,10 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
     raise ValueError(f"{pair['name']} 的同层差分走廊受阻：{why}；端点 {pair['endpoints']}")
 
 
+class PairRoutingError(ValueError):
+    """当前摆位的已声明差分通道无法排出。"""
+
+
 def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[list[dict], list[dict]]:
     """按声明次序预留各对走廊。一次列出所有未解通道，失败的局部铜不写入计划。"""
     tracks, vias, issues = [], [], []
@@ -315,7 +319,7 @@ def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[lis
         tracks.extend(fresh)
         vias.extend(holes)
     if issues:
-        raise ValueError("\n".join(issues))
+        raise PairRoutingError("\n".join(issues))
     return tracks, vias
 
 
@@ -423,6 +427,43 @@ def _route_group(group, pads, board, existing, existing_vias, slots):
     raise ValueError(f"{group['name']} 在连接器两侧均找不到满足 3.5 mm 和铜间距的同极短接线：{bridge['endpoints']}")
 
 
+def _perimeter_approach(pair, pads):
+    """失败后从实物焊盘中心求外侧排的支撑线，报告另一站落在排的哪侧。"""
+    findings = []
+    for station in (0, 1):
+        names = [side[station] for side in pair["endpoints"]]
+        ref = names[0].rsplit(".", 1)[0]
+        if names[1].rsplit(".", 1)[0] != ref:
+            continue
+        row = [_point(side[station]) for side in pair["pads"]]
+        peer = [_point(side[1-station]) for side in pair["pads"]]
+        pitch = math.dist(*row)
+        if pitch == 0:
+            continue
+        nx, ny = (row[0][1]-row[1][1])/pitch, (row[1][0]-row[0][0])/pitch
+        def depth(p):
+            return (p[0]-row[0][0])*nx + (p[1]-row[0][1])*ny
+        distances = [depth(_point(p)) for p in pads[ref]["pads"]]
+        tol = .2  # mil，原生坐标量化
+        if sum(abs(d) <= tol for d in distances) < 3:
+            continue
+        if min(distances) >= -tol and max(distances) > tol:
+            inward = 1
+        elif max(distances) <= tol and min(distances) < -tol:
+            inward = -1
+        else:
+            continue
+        offsets = [inward*depth(p) for p in peer]
+        if min(offsets) > tol:
+            others = "、".join(side[1-station] for side in pair["endpoints"])
+            depths = [f"{d/MM:.2f}" for d in sorted(offsets)]
+            projection = "、".join(dict.fromkeys(depths))
+            findings.append(f"{'、'.join(names)} 位于 {ref} 的外围引脚排；{others} 两脚均在该排的封装内侧方向"
+                            f"（垂直投影 {projection} mm）。"
+                            "试将相邻站移到引脚排外侧，或旋转整个功能块并沿封装外侧预留绕行空间。")
+    return " ".join(findings)
+
+
 def _route_group_legs(group, pads, board, existing, existing_vias, slots):
     tracks, vias = [], []
     for pair in _legs(group):
@@ -445,7 +486,14 @@ def _route_group_legs(group, pads, board, existing, existing_vias, slots):
                           for ref, part in pads.items()}
             occupied = [t for t in existing if t.get("layer",1)==layer] + track_segments(tracks, layer)
             obs = Obstacles(layer_pads, board, [], None, existing=occupied, existing_vias=existing_vias+vias, slots=slots)
-            tracks.extend(_parallel_lanes(pair, start_pads, end_pads, layer, obs))
+            try:
+                lanes = _parallel_lanes(pair, start_pads, end_pads, layer, obs)
+            except ValueError as error:
+                finding = _perimeter_approach(pair, layer_pads)
+                if finding:
+                    raise ValueError(f"{error}；{finding}") from error
+                raise
+            tracks.extend(lanes)
             continue
         center = lambda pp: ((pp[0][0]+pp[1][0])/2, (pp[0][1]+pp[1][1])/2)
         a, b = center(start_pads), center(end_pads)

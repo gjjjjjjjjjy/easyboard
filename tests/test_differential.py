@@ -38,6 +38,26 @@ class DifferentialTest(unittest.TestCase):
             for side in col: side.reverse()
         self.assertEqual(_mirror_exit_hint(b),"")
 
+    def test_failed_pair_explains_approach_from_package_side(self):
+        from easyboard.design.differential import _perimeter_approach
+        def p(x,y):
+            return {"x":x, "y":y}
+        a,b = p(10,20),p(25,20)
+        ra,rb = p(70,55),p(80,55)
+        pair={"endpoints":[["R4.2","U1.47"],["R5.2","U1.46"]],"pads":[[ra,a],[rb,b]]}
+        parts={"U1":{"pads":[a,b,p(40,20),p(10,60),p(25,40)]}}
+        hint = _perimeter_approach(pair,parts)
+        self.assertIn("U1.47、U1.46",hint)
+        self.assertIn("垂直投影 0.89 mm",hint)
+        for point in (*parts["U1"]["pads"],ra,rb):
+            point["x"],point["y"] = -point["y"],point["x"]
+        self.assertEqual(_perimeter_approach(pair,parts),hint)
+        ra["x"] = rb["x"] = 0
+        self.assertEqual(_perimeter_approach(pair,parts),"")
+        ra["x"] = rb["x"] = -55
+        parts["U1"]["pads"].append(p(0,40))
+        self.assertEqual(_perimeter_approach(pair,parts),"")
+
     def geometry(self, count):
         raw, pads = fixture(count)
         spec = DesignSpec.from_dict(raw)
@@ -205,7 +225,8 @@ class DifferentialTest(unittest.TestCase):
         first=dict(pairs[0],name="CHAN1")
         second=dict(pairs[0],name="CHAN2")
         pads["block"]={"pads":[dict(pads["H1"]["pads"][0],num="1",net="VCC",x=550,y=400,w=200,h=800)]}
-        with self.assertRaises(ValueError) as raised:
+        from easyboard.design.differential import PairRoutingError
+        with self.assertRaises(PairRoutingError) as raised:
             route_pairs([first,second],pads,(1200,800),[],[],[])
         self.assertIn("CHAN1",str(raised.exception))
         self.assertIn("CHAN2",str(raised.exception))
