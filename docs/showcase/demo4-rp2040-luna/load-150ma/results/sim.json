@@ -1,0 +1,130 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "ok": true,
+      "item": "电源 3V3",
+      "message": "3.300 V（标称 3.3 V，偏差 +0.0 %，允许 ±5 %）"
+    },
+    {
+      "ok": true,
+      "item": "电源 VBUS",
+      "message": "4.985 V（标称 5 V，偏差 -0.3 %，允许 ±5 %）"
+    },
+    {
+      "ok": true,
+      "item": "电源 VCORE1V1",
+      "message": "1.100 V（标称 1.1 V，偏差 +0.0 %，允许 ±5 %）"
+    },
+    {
+      "ok": true,
+      "item": "U1 压差余量",
+      "message": "Vin 3.30 V − Vout 1.10 V = 2.20 V（模型假设压差 1 V）"
+    },
+    {
+      "ok": true,
+      "item": "U1 功耗",
+      "message": "0.132 W（是否需要散热铺铜见布线步骤的电源策略）"
+    },
+    {
+      "ok": true,
+      "item": "U3 压差余量",
+      "message": "Vin 4.99 V − Vout 3.30 V = 1.69 V（器件参数压差 1.1 V）"
+    },
+    {
+      "ok": true,
+      "item": "U3 输出电流",
+      "message": "150.0 mA（额定 1000 mA）"
+    },
+    {
+      "ok": true,
+      "item": "U3 功耗",
+      "message": "0.253 W（是否需要散热铺铜见布线步骤的电源策略）"
+    },
+    {
+      "ok": true,
+      "item": "3V3 满载电流预算",
+      "message": "合计 150.0 mA / 设计 150 mA（含外部 65 mA）"
+    },
+    {
+      "ok": true,
+      "item": "VCORE1V1 满载电流预算",
+      "message": "合计 60.0 mA / 设计 60 mA（含外部 60 mA）"
+    },
+    {
+      "ok": true,
+      "item": "R1 功耗",
+      "message": "0.00 mW（额定 100 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R10 功耗",
+      "message": "0.00 mW（额定 100 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R11 功耗",
+      "message": "0.00 mW（额定 100 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R2 功耗",
+      "message": "0.00 mW（额定 100 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R3 功耗",
+      "message": "0.00 mW（额定 62.5 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R4 功耗",
+      "message": "0.00 mW（额定 100 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R5 功耗",
+      "message": "0.00 mW（额定 100 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R6 功耗",
+      "message": "0.00 mW（额定 62.5 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R7 功耗",
+      "message": "0.00 mW（额定 62.5 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R8 功耗",
+      "message": "0.00 mW（额定 62.5 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "R9 功耗",
+      "message": "0.00 mW（额定 100 mW，按 50 % 降额）"
+    },
+    {
+      "ok": true,
+      "item": "U2 供电",
+      "message": "3.30 V（器件参数 2.7V~3.6V）"
+    }
+  ],
+  "assumptions": [
+    "U1 没有压差参数，按 1.0 V",
+    "3V3 外部负载 65 mA（externalLoadMa），板载负载单独建模",
+    "VCORE1V1 外部负载 60 mA（externalLoadMa），板载负载单独建模"
+  ],
+  "exe": "/opt/homebrew/bin/ngspice",
+  "currentLoads": [
+    {
+      "ref": "U2",
+      "net": "3V3",
+      "currentA": 0.025,
+      "basis": "LCSC Current - Supply"
+    }
+  ],
+  "unmappedSupplyCurrents": []
+}

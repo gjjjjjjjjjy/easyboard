@@ -2,7 +2,7 @@
 Note: No compatibility mode selected!
 
 
-Circuit: * easyboard 电源网络模型：luna-demo4-core / board1
+Circuit: * easyboard 电源网络模型：luna-demo4-v6 / board1
 
 Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
 
@@ -26,19 +26,17 @@ v(run_n) = 3.299967e+00
 v(swclk) = 0.000000e+00
 v(swdio) = 0.000000e+00
 v(usb_dm) = 0.000000e+00
-v(usb_dm_esd) = 0.000000e+00
 v(usb_dm_raw) = 0.000000e+00
 v(usb_dp) = 0.000000e+00
-v(usb_dp_esd) = 0.000000e+00
 v(usb_dp_raw) = 0.000000e+00
-v(vbus) = 4.980500e+00
+v(vbus) = 4.985000e+00
 v(vcore1v1) = 1.100000e+00
 v(xtal_xin) = 0.000000e+00
 v(xtal_xout) = 0.000000e+00
 v(xtal_xout_mcu) = 0.000000e+00
-i(vsrc_j1_vbus) = -1.95000e-01
+i(vsrc_j1_vbus) = -1.50000e-01
 i(vsu1) = 6.000000e-02
-i(vsu3) = 1.350000e-01
+i(vsu3) = 1.500000e-01
 @rr1[i] = 0.000000e+00
 @rr10[i] = 3.299984e-09
 @rr11[i] = 3.299984e-09

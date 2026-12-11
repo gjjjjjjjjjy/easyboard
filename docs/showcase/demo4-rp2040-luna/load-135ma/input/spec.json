@@ -1,0 +1,1171 @@
+{
+  "project": {
+    "name": "luna-demo4-v6",
+    "board": "Board1",
+    "description": "Demo4 V6 iteration 5: rotated RP2040 core and USB-C/Qwiic/SWD along the bottom edge to preserve D+/D− order through ESD, series resistors and MCU."
+  },
+  "board": {
+    "layers": 4,
+    "stackup": "JLC04161H-3313",
+    "auto": false,
+    "widthMm": 30,
+    "heightMm": 58.0,
+    "marginMm": 1.0
+  },
+  "blocks": [
+    {
+      "name": "USB-C input, data and protection",
+      "refs": [
+        "J1",
+        "R1",
+        "R2",
+        "R4",
+        "R5",
+        "U4",
+        "U5",
+        "U6"
+      ]
+    },
+    {
+      "name": "3.3 V power",
+      "refs": [
+        "U3",
+        "C2",
+        "C3"
+      ]
+    },
+    {
+      "name": "RP2040 core",
+      "refs": [
+        "U1"
+      ]
+    },
+    {
+      "name": "RP2040 supply decoupling",
+      "refs": [
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "C9",
+        "C10",
+        "C11",
+        "C12"
+      ]
+    },
+    {
+      "name": "12 MHz crystal oscillator",
+      "refs": [
+        "X1",
+        "R8",
+        "C14",
+        "C15"
+      ]
+    },
+    {
+      "name": "ADC supply filter",
+      "refs": [
+        "R9",
+        "C16"
+      ]
+    },
+    {
+      "name": "QSPI flash and UF2 boot select",
+      "refs": [
+        "U2",
+        "R6",
+        "R7",
+        "SW2",
+        "C13"
+      ]
+    },
+    {
+      "name": "Reset control",
+      "refs": [
+        "SW1",
+        "R3",
+        "C1"
+      ]
+    },
+    {
+      "name": "Qwiic I2C",
+      "refs": [
+        "J2",
+        "R10",
+        "R11",
+        "C17"
+      ]
+    },
+    {
+      "name": "Cortex SWD debug",
+      "refs": [
+        "J3"
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "ref": "J1",
+      "lcsc": "C42400252",
+      "at": [
+        180,
+        700
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "J2",
+      "lcsc": "C160404",
+      "at": [
+        470,
+        270
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "J3",
+      "lcsc": "C5296739",
+      "at": [
+        750,
+        270
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "U1",
+      "lcsc": "C2040",
+      "at": [
+        620,
+        500
+      ],
+      "rotation": 90
+    },
+    {
+      "ref": "U2",
+      "lcsc": "C2843335",
+      "at": [
+        880,
+        430
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "U3",
+      "lcsc": "C6186",
+      "at": [
+        180,
+        430
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "U4",
+      "lcsc": "C7519",
+      "at": [
+        420,
+        700
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "X1",
+      "lcsc": "C20625731",
+      "at": [
+        820,
+        680
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "SW1",
+      "lcsc": "C318884",
+      "at": [
+        180,
+        270
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "SW2",
+      "lcsc": "C318884",
+      "at": [
+        1080,
+        430
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R1",
+      "lcsc": "C23186",
+      "at": [
+        380,
+        740
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R2",
+      "lcsc": "C23186",
+      "at": [
+        300,
+        650
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R3",
+      "lcsc": "C25744",
+      "at": [
+        280,
+        270
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R4",
+      "lcsc": "C25190",
+      "at": [
+        250,
+        590
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R5",
+      "lcsc": "C25190",
+      "at": [
+        250,
+        550
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R6",
+      "lcsc": "C11702",
+      "at": [
+        980,
+        440
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R7",
+      "lcsc": "C25744",
+      "at": [
+        980,
+        390
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R8",
+      "lcsc": "C11702",
+      "at": [
+        920,
+        680
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R9",
+      "lcsc": "C23162",
+      "at": [
+        820,
+        560
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R10",
+      "lcsc": "C23162",
+      "at": [
+        570,
+        270
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "R11",
+      "lcsc": "C23162",
+      "at": [
+        570,
+        220
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C1",
+      "lcsc": "C1525",
+      "at": [
+        280,
+        220
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C2",
+      "lcsc": "C15850",
+      "at": [
+        300,
+        430
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C3",
+      "lcsc": "C15850",
+      "at": [
+        300,
+        380
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C4",
+      "lcsc": "C52923",
+      "at": [
+        530,
+        680
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C5",
+      "lcsc": "C52923",
+      "at": [
+        580,
+        680
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C6",
+      "lcsc": "C1525",
+      "at": [
+        630,
+        680
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C7",
+      "lcsc": "C1525",
+      "at": [
+        680,
+        680
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C8",
+      "lcsc": "C1525",
+      "at": [
+        730,
+        680
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C9",
+      "lcsc": "C1525",
+      "at": [
+        530,
+        620
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C10",
+      "lcsc": "C1525",
+      "at": [
+        580,
+        620
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C11",
+      "lcsc": "C1525",
+      "at": [
+        630,
+        620
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C12",
+      "lcsc": "C1525",
+      "at": [
+        680,
+        620
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C13",
+      "lcsc": "C1525",
+      "at": [
+        880,
+        380
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C14",
+      "lcsc": "C1548",
+      "at": [
+        820,
+        620
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C15",
+      "lcsc": "C1548",
+      "at": [
+        920,
+        620
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C16",
+      "lcsc": "C1525",
+      "at": [
+        920,
+        560
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "C17",
+      "lcsc": "C52923",
+      "at": [
+        470,
+        220
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "U5",
+      "lcsc": "C436349",
+      "at": [
+        500,
+        690
+      ],
+      "rotation": 0
+    },
+    {
+      "ref": "U6",
+      "lcsc": "C436349",
+      "at": [
+        540,
+        690
+      ],
+      "rotation": 0
+    }
+  ],
+  "pinNames": {
+    "U1": {
+      "1": "IOVDD",
+      "2": "GPIO0",
+      "3": "GPIO1",
+      "4": "GPIO2",
+      "5": "GPIO3",
+      "6": "GPIO4",
+      "7": "GPIO5",
+      "8": "GPIO6",
+      "9": "GPIO7",
+      "10": "IOVDD",
+      "11": "GPIO8",
+      "12": "GPIO9",
+      "13": "GPIO10",
+      "14": "GPIO11",
+      "15": "GPIO12",
+      "16": "GPIO13",
+      "17": "GPIO14",
+      "18": "GPIO15",
+      "19": "TESTEN",
+      "20": "XIN",
+      "21": "XOUT",
+      "22": "IOVDD",
+      "23": "DVDD",
+      "24": "SWCLK",
+      "25": "SWD",
+      "26": "RUN",
+      "27": "GPIO16",
+      "28": "GPIO17",
+      "29": "GPIO18",
+      "30": "GPIO19",
+      "31": "GPIO20",
+      "32": "GPIO21",
+      "33": "IOVDD",
+      "34": "GPIO22",
+      "35": "GPIO23",
+      "36": "GPIO24",
+      "37": "GPIO25",
+      "38": "GPIO26_ADC0",
+      "39": "GPIO27_ADC1",
+      "40": "GPIO28_ADC2",
+      "41": "GPIO29_ADC3",
+      "42": "IOVDD",
+      "43": "ADC_AVDD",
+      "44": "VREG_IN",
+      "45": "VREG_VOUT",
+      "46": "USB_DM",
+      "47": "USB_DP",
+      "48": "USB_VDD",
+      "49": "IOVDD",
+      "50": "DVDD",
+      "51": "QSPI_SD3",
+      "52": "QSPI_SCLK",
+      "53": "QSPI_SD0",
+      "54": "QSPI_SD2",
+      "55": "QSPI_SD1",
+      "56": "QSPI_SS",
+      "57": "GND"
+    },
+    "U2": {
+      "1": "CS#",
+      "2": "DO(IO1)",
+      "3": "WP#(IO2)",
+      "4": "GND",
+      "5": "DI(IO0)",
+      "6": "CLK",
+      "7": "HOLD#orRESET#(IO3)",
+      "8": "VCC",
+      "9": "EP"
+    },
+    "U3": {
+      "1": "GND",
+      "2": "VOUT",
+      "3": "VIN",
+      "4": "VOUT"
+    },
+    "SW1": {
+      "1": "A",
+      "2": "B",
+      "3": "C",
+      "4": "D"
+    },
+    "SW2": {
+      "1": "A",
+      "2": "B",
+      "3": "C",
+      "4": "D"
+    },
+    "U5": {
+      "1": "I/O",
+      "2": "GND"
+    },
+    "U6": {
+      "1": "I/O",
+      "2": "GND"
+    }
+  },
+  "nets": {
+    "VBUS": [
+      "U3.3",
+      "C2.1",
+      "J1.A4B9",
+      "J1.B4A9",
+      "U4.5"
+    ],
+    "3V3": [
+      "U3.2",
+      "U3.4",
+      "U1.1",
+      "U1.10",
+      "U1.22",
+      "U1.33",
+      "U1.42",
+      "U1.49",
+      "U1.44",
+      "U1.48",
+      "U2.8",
+      "J2.2",
+      "J3.1",
+      "R3.2",
+      "R7.2",
+      "R9.1",
+      "R10.1",
+      "R11.1",
+      "C3.1",
+      "C4.1",
+      "C6.1",
+      "C7.1",
+      "C8.1",
+      "C9.1",
+      "C10.1",
+      "C11.1",
+      "C12.1",
+      "C13.1",
+      "C17.1"
+    ],
+    "GND": [
+      "J2.1",
+      "J2.5",
+      "J2.6",
+      "J3.3",
+      "J3.5",
+      "J3.9",
+      "U1.19",
+      "U1.57",
+      "U2.4",
+      "U2.9",
+      "U3.1",
+      "X1.2",
+      "X1.4",
+      "SW1.3",
+      "SW1.4",
+      "SW2.3",
+      "SW2.4",
+      "C1.2",
+      "C2.2",
+      "C3.2",
+      "C4.2",
+      "C5.2",
+      "C6.2",
+      "C7.2",
+      "C8.2",
+      "C9.2",
+      "C10.2",
+      "C11.2",
+      "C12.2",
+      "C13.2",
+      "C14.2",
+      "C15.2",
+      "C16.2",
+      "C17.2",
+      "R1.2",
+      "R2.2",
+      "J1.1",
+      "J1.A1B12",
+      "J1.B1A12",
+      "U4.2",
+      "U5.2",
+      "U6.2"
+    ],
+    "CC1": [
+      "J1.A5",
+      "R1.1"
+    ],
+    "CC2": [
+      "J1.B5",
+      "R2.1"
+    ],
+    "USB_DP_RAW": [
+      "J1.A6",
+      "J1.B6",
+      "U5.1",
+      "R4.1"
+    ],
+    "USB_DM_RAW": [
+      "J1.A7",
+      "J1.B7",
+      "U6.1",
+      "R5.1"
+    ],
+    "USB_DP": [
+      "R4.2",
+      "U1.47"
+    ],
+    "USB_DM": [
+      "R5.2",
+      "U1.46"
+    ],
+    "QSPI_SS": [
+      "U1.56",
+      "U2.1",
+      "R7.1",
+      "R6.1"
+    ],
+    "QSPI_SCLK": [
+      "U1.52",
+      "U2.6"
+    ],
+    "QSPI_SD0": [
+      "U1.53",
+      "U2.5"
+    ],
+    "QSPI_SD1": [
+      "U1.55",
+      "U2.2"
+    ],
+    "QSPI_SD2": [
+      "U1.54",
+      "U2.3"
+    ],
+    "QSPI_SD3": [
+      "U1.51",
+      "U2.7"
+    ],
+    "BOOTSEL_BTN": [
+      "R6.2",
+      "SW2.1",
+      "SW2.2"
+    ],
+    "RUN_N": [
+      "U1.26",
+      "SW1.1",
+      "SW1.2",
+      "R3.1",
+      "C1.1",
+      "J3.10"
+    ],
+    "I2C_SDA": [
+      "U1.2",
+      "J2.3",
+      "R10.2"
+    ],
+    "I2C_SCL": [
+      "U1.3",
+      "J2.4",
+      "R11.2"
+    ],
+    "XTAL_XIN": [
+      "U1.20",
+      "X1.1",
+      "C14.1"
+    ],
+    "XTAL_XOUT": [
+      "X1.3",
+      "R8.1",
+      "C15.1"
+    ],
+    "XTAL_XOUT_MCU": [
+      "R8.2",
+      "U1.21"
+    ],
+    "VCORE1V1": [
+      "U1.23",
+      "U1.45",
+      "U1.50",
+      "C5.1"
+    ],
+    "AVDD": [
+      "U1.43",
+      "R9.2",
+      "C16.1"
+    ],
+    "SWDIO": [
+      "U1.25",
+      "J3.2"
+    ],
+    "SWCLK": [
+      "U1.24",
+      "J3.4"
+    ]
+  },
+  "noConnect": [
+    "J1.A8",
+    "J1.B8",
+    "J3.6",
+    "J3.8",
+    "U1.4",
+    "U1.5",
+    "U1.6",
+    "U1.7",
+    "U1.8",
+    "U1.9",
+    "U1.11",
+    "U1.12",
+    "U1.13",
+    "U1.14",
+    "U1.15",
+    "U1.16",
+    "U1.17",
+    "U1.27",
+    "U1.28",
+    "U1.29",
+    "U1.30",
+    "U1.31",
+    "U1.32",
+    "U1.34",
+    "U1.35",
+    "U1.36",
+    "U1.38",
+    "U1.39",
+    "U1.40",
+    "U1.41",
+    "U1.18",
+    "U1.37",
+    "U4.1",
+    "U4.3",
+    "U4.4",
+    "U4.6"
+  ],
+  "netProps": {
+    "VBUS": {
+      "kind": "power",
+      "voltageV": 5.0,
+      "currentMa": 150,
+      "typicalMa": 60,
+      "source": "J1"
+    },
+    "3V3": {
+      "kind": "power",
+      "voltageV": 3.3,
+      "currentMa": 150,
+      "typicalMa": 60,
+      "externalLoadMa": 50,
+      "source": "U3"
+    },
+    "VCORE1V1": {
+      "kind": "power",
+      "voltageV": 1.1,
+      "currentMa": 60,
+      "typicalMa": 30,
+      "source": "U1",
+      "externalLoadMa": 60
+    },
+    "GND": {
+      "kind": "ground"
+    },
+    "RUN_N": {
+      "kind": "signal",
+      "voltageV": 3.3
+    },
+    "XTAL_XIN": {
+      "kind": "signal",
+      "voltageV": 3.3
+    },
+    "XTAL_XOUT": {
+      "kind": "signal",
+      "voltageV": 3.3
+    },
+    "XTAL_XOUT_MCU": {
+      "kind": "signal",
+      "voltageV": 3.3
+    },
+    "AVDD": {
+      "kind": "signal",
+      "voltageV": 3.3
+    },
+    "BOOTSEL_BTN": {
+      "kind": "signal",
+      "voltageV": 3.3
+    }
+  },
+  "pcb": {
+    "placement": {
+      "J1": {
+        "atMm": [
+          15.0,
+          4.0
+        ],
+        "rotation": 0,
+        "edge": "bottom"
+      },
+      "J2": {
+        "atMm": [
+          4.5,
+          4.0
+        ],
+        "rotation": 0,
+        "edge": "bottom"
+      },
+      "J3": {
+        "atMm": [
+          25.5,
+          4.0
+        ],
+        "rotation": 0,
+        "edge": "bottom"
+      },
+      "U2": {
+        "atMm": [
+          17.6,
+          26.043
+        ],
+        "rotation": 180
+      },
+      "U3": {
+        "atMm": [
+          5.0,
+          43.0
+        ],
+        "rotation": 270
+      },
+      "U4": {
+        "atMm": [
+          26.0,
+          50.0
+        ],
+        "rotation": 0
+      },
+      "X1": {
+        "atMm": [
+          15.598,
+          43.703
+        ],
+        "rotation": 0
+      },
+      "SW1": {
+        "atMm": [
+          24.232,
+          15.928
+        ],
+        "rotation": 180
+      },
+      "SW2": {
+        "atMm": [
+          26.0,
+          31.0
+        ],
+        "rotation": 180,
+        "edge": "right"
+      },
+      "R3": {
+        "atMm": [
+          11.674,
+          40.815
+        ],
+        "rotation": 90
+      },
+      "R4": {
+        "atMm": [
+          14.0,
+          23.5
+        ],
+        "rotation": 90
+      },
+      "R5": {
+        "atMm": [
+          12.0,
+          23.5
+        ],
+        "rotation": 90
+      },
+      "R6": {
+        "near": "SW2.1"
+      },
+      "R7": {
+        "near": "U2.1"
+      },
+      "R8": {
+        "atMm": [
+          18.628,
+          41.577
+        ],
+        "rotation": 270
+      },
+      "R9": {
+        "atMm": [
+          9.35,
+          26.828
+        ],
+        "rotation": 90
+      },
+      "R10": {
+        "near": "J2.3"
+      },
+      "R11": {
+        "near": "J2.4"
+      },
+      "C1": {
+        "atMm": [
+          13.198,
+          40.422
+        ],
+        "rotation": 90
+      },
+      "C2": {
+        "atMm": [
+          7.3,
+          35.5
+        ],
+        "rotation": 90
+      },
+      "C3": {
+        "near": "U3.2"
+      },
+      "C4": {
+        "atMm": [
+          9.9,
+          32.8
+        ],
+        "rotation": 90
+      },
+      "C5": {
+        "atMm": [
+          15.2,
+          29.4
+        ],
+        "rotation": 0
+      },
+      "C6": {
+        "atMm": [
+          20.076,
+          32.817
+        ],
+        "rotation": 90
+      },
+      "C8": {
+        "atMm": [
+          15.217,
+          40.076
+        ],
+        "rotation": 0
+      },
+      "C9": {
+        "atMm": [
+          9.921,
+          35.58
+        ],
+        "rotation": 270
+      },
+      "C10": {
+        "atMm": [
+          10.4,
+          29.65
+        ],
+        "rotation": 270
+      },
+      "C11": {
+        "atMm": [
+          17.511,
+          29.97
+        ],
+        "rotation": 0
+      },
+      "C12": {
+        "atMm": [
+          12.5,
+          29.98
+        ],
+        "rotation": 180
+      },
+      "C13": {
+        "atMm": [
+          18.0,
+          23.0
+        ],
+        "rotation": 180
+      },
+      "C14": {
+        "atMm": [
+          14.498,
+          46.756
+        ],
+        "rotation": 90
+      },
+      "C15": {
+        "atMm": [
+          21.27,
+          48.966
+        ],
+        "rotation": 90
+      },
+      "C16": {
+        "atMm": [
+          12.398,
+          28.052
+        ],
+        "rotation": 270
+      },
+      "C17": {
+        "near": "J2.2"
+      },
+      "U5": {
+        "atMm": [
+          14.825,
+          12.0
+        ],
+        "rotation": 0
+      },
+      "U6": {
+        "atMm": [
+          12.175,
+          12.0
+        ],
+        "rotation": 180
+      },
+      "U1": {
+        "atMm": [
+          15.0,
+          35.0
+        ],
+        "rotation": 180
+      },
+      "C7": {
+        "atMm": [
+          20.297,
+          37.498
+        ],
+        "rotation": 90
+      },
+      "R1": {
+        "atMm": [
+          7.5,
+          10.5
+        ],
+        "rotation": 90
+      },
+      "R2": {
+        "atMm": [
+          22.5,
+          10.5
+        ],
+        "rotation": 90
+      }
+    },
+    "routing": {
+      "style": "chamfer45",
+      "signalWidthMil": 8,
+      "differentialPairs": [
+        {
+          "name": "USB_C_to_series",
+          "positive": "USB_DP_RAW",
+          "negative": "USB_DM_RAW",
+          "maxSkewMm": 1.0,
+          "path": [
+            [
+              "J1.A6",
+              "J1.A7"
+            ],
+            [
+              "J1.B6",
+              "J1.B7"
+            ],
+            [
+              "U5.1",
+              "U6.1"
+            ],
+            [
+              "R4.1",
+              "R5.1"
+            ]
+          ]
+        },
+        {
+          "name": "USB_series_to_RP2040",
+          "positive": "USB_DP",
+          "negative": "USB_DM",
+          "maxSkewMm": 1.0,
+          "path": [
+            [
+              "R4.2",
+              "R5.2"
+            ],
+            [
+              "U1.47",
+              "U1.46"
+            ]
+          ]
+        }
+      ],
+      "groundInputStraps": {
+        "U1.19": 5
+      }
+    },
+    "power": {
+      "pour": "auto",
+      "ambientC": 25
+    }
+  },
+  "schematic": {
+    "layout": "manual"
+  }
+}

@@ -1,0 +1,1362 @@
+{
+  "C11702": {
+    "bodyBBox": {
+      "minX": -10,
+      "minY": -4,
+      "maxX": 10,
+      "maxY": 4
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -4,
+      "maxX": 20,
+      "maxY": 4
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C1525": {
+    "bodyBBox": {
+      "minX": -10.5,
+      "minY": -8.5,
+      "maxX": 10.5,
+      "maxY": 8.5
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -8.5,
+      "maxX": 20,
+      "maxY": 8.5
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C1548": {
+    "bodyBBox": {
+      "minX": -5.5,
+      "minY": -8.5,
+      "maxX": 5.5,
+      "maxY": 8.5
+    },
+    "fullBBox": {
+      "minX": -15,
+      "minY": -8.5,
+      "maxX": 15,
+      "maxY": 8.5
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -15,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 15,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      }
+    ]
+  },
+  "C15850": {
+    "bodyBBox": {
+      "minX": -10.5,
+      "minY": -8.5,
+      "maxX": 10.5,
+      "maxY": 8.5
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -8.5,
+      "maxX": 20,
+      "maxY": 8.5
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C160404": {
+    "bodyBBox": {
+      "minX": -45,
+      "minY": -5,
+      "maxX": 45,
+      "maxY": 15
+    },
+    "fullBBox": {
+      "minX": -45,
+      "minY": -5,
+      "maxX": 45,
+      "maxY": 15
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -15,
+        "y": 15,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": -5,
+        "y": 15,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "3",
+        "x": 5,
+        "y": 15,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "4",
+        "x": 15,
+        "y": 15,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "5",
+        "pinName": "5",
+        "x": 35,
+        "y": 15,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "6",
+        "pinName": "6",
+        "x": -35,
+        "y": 15,
+        "side": "top",
+        "length": 10
+      }
+    ]
+  },
+  "C2040": {
+    "bodyBBox": {
+      "minX": -115,
+      "minY": -200,
+      "maxX": 115,
+      "maxY": 180
+    },
+    "fullBBox": {
+      "minX": -125,
+      "minY": -200,
+      "maxX": 125,
+      "maxY": 210
+    },
+    "pins": [
+      {
+        "pinNumber": "9",
+        "pinName": "GPIO7",
+        "x": 125,
+        "y": 70,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "8",
+        "pinName": "GPIO6",
+        "x": 125,
+        "y": 80,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "7",
+        "pinName": "GPIO5",
+        "x": 125,
+        "y": 90,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "6",
+        "pinName": "GPIO4",
+        "x": 125,
+        "y": 100,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "57",
+        "pinName": "GND",
+        "x": 0,
+        "y": -190,
+        "side": "bottom",
+        "length": 10
+      },
+      {
+        "pinNumber": "56",
+        "pinName": "QSPI_SS",
+        "x": -125,
+        "y": 135,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "55",
+        "pinName": "QSPI_SD1",
+        "x": -125,
+        "y": 110,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "54",
+        "pinName": "QSPI_SD2",
+        "x": -125,
+        "y": 100,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "53",
+        "pinName": "QSPI_SD0",
+        "x": -125,
+        "y": 120,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "52",
+        "pinName": "QSPI_SCLK",
+        "x": -125,
+        "y": 75,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "51",
+        "pinName": "QSPI_SD3",
+        "x": -125,
+        "y": 90,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "50",
+        "pinName": "DVDD",
+        "x": -80,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "5",
+        "pinName": "GPIO3",
+        "x": 125,
+        "y": 110,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "49",
+        "pinName": "IOVDD",
+        "x": -15,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "48",
+        "pinName": "USB_VDD",
+        "x": 50,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "47",
+        "pinName": "USB_DP",
+        "x": 125,
+        "y": 180,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "46",
+        "pinName": "USB_DM",
+        "x": 125,
+        "y": 170,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "45",
+        "pinName": "VREG_VOUT",
+        "x": -50,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "44",
+        "pinName": "VREG_IN",
+        "x": -35,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "43",
+        "pinName": "ADC_AVDD",
+        "x": 65,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "42",
+        "pinName": "IOVDD",
+        "x": -5,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "41",
+        "pinName": "GPIO29_ADC3",
+        "x": 125,
+        "y": -160,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "40",
+        "pinName": "GPIO28_ADC2",
+        "x": 125,
+        "y": -150,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "GPIO2",
+        "x": 125,
+        "y": 120,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "39",
+        "pinName": "GPIO27_ADC1",
+        "x": 125,
+        "y": -140,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "38",
+        "pinName": "GPIO26_ADC0",
+        "x": 125,
+        "y": -130,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "37",
+        "pinName": "GPIO25",
+        "x": 125,
+        "y": -110,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "36",
+        "pinName": "GPIO24",
+        "x": 125,
+        "y": -100,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "35",
+        "pinName": "GPIO23",
+        "x": 125,
+        "y": -90,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "34",
+        "pinName": "GPIO22",
+        "x": 125,
+        "y": -80,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "33",
+        "pinName": "IOVDD",
+        "x": 5,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "32",
+        "pinName": "GPIO21",
+        "x": 125,
+        "y": -70,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "31",
+        "pinName": "GPIO20",
+        "x": 125,
+        "y": -60,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "30",
+        "pinName": "GPIO19",
+        "x": 125,
+        "y": -50,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "GPIO1",
+        "x": 125,
+        "y": 130,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "29",
+        "pinName": "GPIO18",
+        "x": 125,
+        "y": -40,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "28",
+        "pinName": "GPIO17",
+        "x": 125,
+        "y": -30,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "27",
+        "pinName": "GPIO16",
+        "x": 125,
+        "y": -20,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "26",
+        "pinName": "RUN",
+        "x": -125,
+        "y": -70,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "25",
+        "pinName": "SWD",
+        "x": -125,
+        "y": -125,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "24",
+        "pinName": "SWCLK",
+        "x": -125,
+        "y": -115,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "23",
+        "pinName": "DVDD",
+        "x": -70,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "22",
+        "pinName": "IOVDD",
+        "x": 15,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "21",
+        "pinName": "XOUT",
+        "x": -125,
+        "y": -20,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "20",
+        "pinName": "XIN",
+        "x": -125,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "GPIO0",
+        "x": 125,
+        "y": 140,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "19",
+        "pinName": "TESTEN",
+        "x": -50,
+        "y": -190,
+        "side": "bottom",
+        "length": 10
+      },
+      {
+        "pinNumber": "18",
+        "pinName": "GPIO15",
+        "x": 125,
+        "y": -10,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "17",
+        "pinName": "GPIO14",
+        "x": 125,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "16",
+        "pinName": "GPIO13",
+        "x": 125,
+        "y": 10,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "15",
+        "pinName": "GPIO12",
+        "x": 125,
+        "y": 20,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "14",
+        "pinName": "GPIO11",
+        "x": 125,
+        "y": 30,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "13",
+        "pinName": "GPIO10",
+        "x": 125,
+        "y": 40,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "12",
+        "pinName": "GPIO9",
+        "x": 125,
+        "y": 50,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "11",
+        "pinName": "GPIO8",
+        "x": 125,
+        "y": 60,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "10",
+        "pinName": "IOVDD",
+        "x": 25,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "IOVDD",
+        "x": 35,
+        "y": 210,
+        "side": "top",
+        "length": 10
+      }
+    ]
+  },
+  "C20625731": {
+    "bodyBBox": {
+      "minX": -20.5,
+      "minY": -20,
+      "maxX": 20.5,
+      "maxY": 20
+    },
+    "fullBBox": {
+      "minX": -30,
+      "minY": -20,
+      "maxX": 30,
+      "maxY": 20
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -30,
+        "y": -10,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "3",
+        "x": 30,
+        "y": 10,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "GND",
+        "x": -30,
+        "y": 10,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "GND",
+        "x": 30,
+        "y": -10,
+        "side": "right",
+        "length": 10
+      }
+    ]
+  },
+  "C23162": {
+    "bodyBBox": {
+      "minX": -10,
+      "minY": -4,
+      "maxX": 10,
+      "maxY": 4
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -4,
+      "maxX": 20,
+      "maxY": 4
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C23186": {
+    "bodyBBox": {
+      "minX": -10,
+      "minY": -4,
+      "maxX": 10,
+      "maxY": 4
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -4,
+      "maxX": 20,
+      "maxY": 4
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C25190": {
+    "bodyBBox": {
+      "minX": -10,
+      "minY": -4,
+      "maxX": 10,
+      "maxY": 4
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -4,
+      "maxX": 20,
+      "maxY": 4
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C25744": {
+    "bodyBBox": {
+      "minX": -10,
+      "minY": -4,
+      "maxX": 10,
+      "maxY": 4
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -4,
+      "maxX": 20,
+      "maxY": 4
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C2843335": {
+    "bodyBBox": {
+      "minX": -95,
+      "minY": -35,
+      "maxX": 95,
+      "maxY": 25
+    },
+    "fullBBox": {
+      "minX": -105,
+      "minY": -35,
+      "maxX": 105,
+      "maxY": 25
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "CS#",
+        "x": -105,
+        "y": 15,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "DO(IO1)",
+        "x": -105,
+        "y": 5,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "WP#(IO2)",
+        "x": -105,
+        "y": -5,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "GND",
+        "x": -105,
+        "y": -15,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "5",
+        "pinName": "DI(IO0)",
+        "x": 105,
+        "y": -15,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "6",
+        "pinName": "CLK",
+        "x": 105,
+        "y": -5,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "7",
+        "pinName": "HOLD#orRESET#(IO3)",
+        "x": 105,
+        "y": 5,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "8",
+        "pinName": "VCC",
+        "x": 105,
+        "y": 15,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "9",
+        "pinName": "EP",
+        "x": 105,
+        "y": 25,
+        "side": "right",
+        "length": 10
+      }
+    ]
+  },
+  "C318884": {
+    "bodyBBox": {
+      "minX": -10.5,
+      "minY": -10.5,
+      "maxX": 10.5,
+      "maxY": 20.5
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -20,
+      "maxX": 20,
+      "maxY": 20.5
+    },
+    "pins": [
+      {
+        "pinNumber": "2",
+        "pinName": "B",
+        "x": 20,
+        "y": 10,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "A",
+        "x": -20,
+        "y": 10,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "D",
+        "x": 20,
+        "y": -20,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "C",
+        "x": -20,
+        "y": -20,
+        "side": "left",
+        "length": 10
+      }
+    ]
+  },
+  "C42400252": {
+    "bodyBBox": {
+      "minX": -35,
+      "minY": -35,
+      "maxX": 35,
+      "maxY": 35
+    },
+    "fullBBox": {
+      "minX": -45,
+      "minY": -45,
+      "maxX": 45,
+      "maxY": 35
+    },
+    "pins": [
+      {
+        "pinNumber": "A1B12",
+        "pinName": "GND",
+        "x": -45,
+        "y": 25,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "A4B9",
+        "pinName": "VBUS",
+        "x": -45,
+        "y": 15,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "B8",
+        "pinName": "SBU2",
+        "x": -45,
+        "y": 5,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "A5",
+        "pinName": "CC1",
+        "x": -45,
+        "y": -5,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "B7",
+        "pinName": "DN2",
+        "x": -45,
+        "y": -15,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "A6",
+        "pinName": "DP1",
+        "x": -45,
+        "y": -25,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "A7",
+        "pinName": "DN1",
+        "x": 45,
+        "y": -25,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "B6",
+        "pinName": "DP2",
+        "x": 45,
+        "y": -15,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "A8",
+        "pinName": "SBU1",
+        "x": 45,
+        "y": -5,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "B5",
+        "pinName": "CC2",
+        "x": 45,
+        "y": 5,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "B4A9",
+        "pinName": "VBUS",
+        "x": 45,
+        "y": 15,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "B1A12",
+        "pinName": "GND",
+        "x": 45,
+        "y": 25,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "1",
+        "pinName": "SHELL",
+        "x": 0,
+        "y": -45,
+        "side": "bottom",
+        "length": 10
+      }
+    ]
+  },
+  "C436349": {
+    "bodyBBox": {
+      "minX": -25,
+      "minY": -10,
+      "maxX": 25,
+      "maxY": 10
+    },
+    "fullBBox": {
+      "minX": -35,
+      "minY": -10,
+      "maxX": 35,
+      "maxY": 10
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "I/O",
+        "x": -35,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "GND",
+        "x": 35,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      }
+    ]
+  },
+  "C52923": {
+    "bodyBBox": {
+      "minX": -10.5,
+      "minY": -8.5,
+      "maxX": 10.5,
+      "maxY": 8.5
+    },
+    "fullBBox": {
+      "minX": -20,
+      "minY": -8.5,
+      "maxX": 20,
+      "maxY": 8.5
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -20,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 20,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      }
+    ]
+  },
+  "C5296739": {
+    "bodyBBox": {
+      "minX": -15,
+      "minY": -30,
+      "maxX": 15,
+      "maxY": 30
+    },
+    "fullBBox": {
+      "minX": -25,
+      "minY": -30,
+      "maxX": 25,
+      "maxY": 30
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -25,
+        "y": 20,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "10",
+        "pinName": "10",
+        "x": 25,
+        "y": -20,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "3",
+        "x": -25,
+        "y": 10,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "8",
+        "pinName": "8",
+        "x": 25,
+        "y": -10,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "5",
+        "pinName": "5",
+        "x": -25,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "6",
+        "pinName": "6",
+        "x": 25,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "4",
+        "x": 25,
+        "y": 10,
+        "side": "right",
+        "length": 10
+      },
+      {
+        "pinNumber": "9",
+        "pinName": "9",
+        "x": -25,
+        "y": -20,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": 25,
+        "y": 20,
+        "side": "right",
+        "length": 10
+      }
+    ]
+  },
+  "C6186": {
+    "bodyBBox": {
+      "minX": -35,
+      "minY": -20,
+      "maxX": 35,
+      "maxY": 20
+    },
+    "fullBBox": {
+      "minX": -45,
+      "minY": -20,
+      "maxX": 45,
+      "maxY": 20
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "GND",
+        "x": -45,
+        "y": 10,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "VOUT",
+        "x": -45,
+        "y": 0,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "VIN",
+        "x": -45,
+        "y": -10,
+        "side": "left",
+        "length": 10
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "VOUT",
+        "x": 45,
+        "y": 0,
+        "side": "right",
+        "length": 10
+      }
+    ]
+  },
+  "C7519": {
+    "bodyBBox": {
+      "minX": -45.5,
+      "minY": -50,
+      "maxX": 45.5,
+      "maxY": 50
+    },
+    "fullBBox": {
+      "minX": -65,
+      "minY": -50,
+      "maxX": 65,
+      "maxY": 50
+    },
+    "pins": [
+      {
+        "pinNumber": "1",
+        "pinName": "1",
+        "x": -65,
+        "y": 30,
+        "side": "left",
+        "length": 20
+      },
+      {
+        "pinNumber": "2",
+        "pinName": "2",
+        "x": -65,
+        "y": 0,
+        "side": "left",
+        "length": 20
+      },
+      {
+        "pinNumber": "3",
+        "pinName": "3",
+        "x": -65,
+        "y": -30,
+        "side": "left",
+        "length": 20
+      },
+      {
+        "pinNumber": "4",
+        "pinName": "4",
+        "x": 65,
+        "y": -30,
+        "side": "right",
+        "length": 20
+      },
+      {
+        "pinNumber": "5",
+        "pinName": "5",
+        "x": 65,
+        "y": 0,
+        "side": "right",
+        "length": 20
+      },
+      {
+        "pinNumber": "6",
+        "pinName": "6",
+        "x": 65,
+        "y": 30,
+        "side": "right",
+        "length": 20
+      }
+    ]
+  }
+}

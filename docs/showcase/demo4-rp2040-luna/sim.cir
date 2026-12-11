@@ -1,4 +1,4 @@
-* EasyBoard 电源网络模型：luna-demo4-core / Board1
+* EasyBoard 电源网络模型：luna-demo4-v6 / Board1
 Vsrc_J1_vbus src_vbus 0 DC 5
 Rsrc_J1_vbus src_vbus vbus 0.1
 BU1 u1_o 0 V = min(V(3v3) - 1, 1.1)
@@ -29,15 +29,14 @@ RR10 3v3 i2c_sda 4700
 RR11 3v3 i2c_scl 4700
 RR2 cc2 0 5100
 RR3 run_n 3v3 10000
-RR4 usb_dp_esd usb_dp 27
-RR5 usb_dm_esd usb_dm 27
+RR4 usb_dp_raw usb_dp 27
+RR5 usb_dm_raw usb_dm 27
 RR6 qspi_ss bootsel_btn 1000
 RR7 qspi_ss 3v3 10000
 RR8 xtal_xout xtal_xout_mcu 1000
 RR9 3v3 avdd 4700
 Iexternal_3v3 3v3 0 DC 0.05
 IU2_3v3 3v3 0 DC 0.01
-IU4_vbus vbus 0 DC 0.06
 RLEAK_3v3 3v3 0 1e9
 RLEAK_avdd avdd 0 1e9
 RLEAK_bootsel_btn bootsel_btn 0 1e9
@@ -55,10 +54,8 @@ RLEAK_run_n run_n 0 1e9
 RLEAK_swclk swclk 0 1e9
 RLEAK_swdio swdio 0 1e9
 RLEAK_usb_dm usb_dm 0 1e9
-RLEAK_usb_dm_esd usb_dm_esd 0 1e9
 RLEAK_usb_dm_raw usb_dm_raw 0 1e9
 RLEAK_usb_dp usb_dp 0 1e9
-RLEAK_usb_dp_esd usb_dp_esd 0 1e9
 RLEAK_usb_dp_raw usb_dp_raw 0 1e9
 RLEAK_vbus vbus 0 1e9
 RLEAK_vcore1v1 vcore1v1 0 1e9
@@ -84,10 +81,8 @@ print v(run_n)
 print v(swclk)
 print v(swdio)
 print v(usb_dm)
-print v(usb_dm_esd)
 print v(usb_dm_raw)
 print v(usb_dp)
-print v(usb_dp_esd)
 print v(usb_dp_raw)
 print v(vbus)
 print v(vcore1v1)
