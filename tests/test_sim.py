@@ -68,6 +68,23 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(graph["VBUS"],{"V5"})
         self.assertEqual(graph["V5"],{"VBUS"})
 
+    def test_parallel_supply_branch_cannot_hide_missing_fuse_model(self):
+        from easyboard.dc_supply import supply_paths
+        from easyboard.design.spec import Part
+        from types import SimpleNamespace
+        spec=SimpleNamespace(parts=[Part("F1","C845156"),Part("PF2","Ctest")],pin_names={})
+        pins={ref:{"1":"VBUS","2":"VIN"} for ref in ("F1","PF2")}
+        parts={"Ctest":{"params":{"Hold Current":"500mA","Resistance - Initial (Ri) (Min)":"150mΩ"}}}
+        def run():
+            return supply_paths(spec,pins,parts,{"VBUS","VIN"},str,None)
+        elements,_,_,links,_,_,missing=run()
+        self.assertEqual(links["VBUS"],{"VIN"})
+        self.assertEqual(len(elements),1)
+        self.assertIn("PF2 (Ctest)",missing[0])
+        parts["Ctest"]["params"]["Resistance - Post Trip (R1) (Max)"]="750mΩ"
+        self.assertEqual(run()[0][1],"Rfuse_PF2 VBUS VIN 0.75")
+        self.assertEqual(run()[-1],[])
+
     def test_replacement_series_parts_use_their_own_datasheet_limits(self):
         from easyboard.design.spec import Part
         from easyboard.dc_supply import supply_paths

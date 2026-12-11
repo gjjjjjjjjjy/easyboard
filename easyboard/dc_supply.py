@@ -1,5 +1,6 @@
 """电源入口中已核实的串联通路，用于额定正向、室温静态压降分析。"""
 from collections import defaultdict
+import re
 
 from .circuits import diode_pin_numbers
 
@@ -27,10 +28,22 @@ def supply_paths(spec, pins, parts, rails, node, values, *, symbol_names=None):
         names = {label.upper(): nets[pin] for pin, label in names_by_ref.get(ref, {}).items() if pin in nets}
         params = parts.get(part.lcsc, {}).get("params", {})
         diode = diode_pin_numbers(names_by_ref.get(ref, {}))
-        if part.lcsc in FUSE_OHM and set(nets) == {"1", "2"}:
-            a, b = nets["1"], nets["2"]
-            if a not in rails or b not in rails: continue
-            model, resistance, condition = FUSE_OHM[part.lcsc]
+        fuse = part.lcsc in FUSE_OHM or "Hold Current" in params or re.fullmatch(r"F[0-9]+", ref, re.I)
+        if fuse and len(nets) == 2 and len(set(nets.values())) == 2 and set(nets.values()) <= set(rails):
+            a, b = nets.values()
+            if part.lcsc in FUSE_OHM:
+                model, resistance, condition = FUSE_OHM[part.lcsc]
+            else:
+                field = "Resistance - Post Trip (R1) (Max)"
+                raw = params.get(field, "")
+                match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(m?)(?:Ω|ohms?)\s*", str(raw), flags=re.ASCII)
+                if match is None or float(match[1]) == 0:
+                    unresolved.append(f"{ref} ({part.lcsc}) 串接 {a} 与 {b}，缺少可核对的复位后最大电阻或最大冷态电阻。"
+                                      "按完整料号、单位和测试工况补入模型，仅有保持电流或初始最小电阻不足以计算压降。")
+                    continue
+                factor = .001 if match[2] == "m" else 1.
+                resistance = float(match[1])*factor
+                model, condition = part.lcsc, field
             elements.append(f"Rfuse_{ref} {node(a)} {node(b)} {resistance:g}")
             notes.append(f"{ref} 按 {model} 的{condition} {resistance:g} Ω；温升与过流保护动作需另核")
             links[b].add(a)
