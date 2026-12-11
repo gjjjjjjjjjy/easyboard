@@ -1,0 +1,106 @@
+{
+  "camZip": "release/Board1_gerber.zip",
+  "U1_8_pad": {
+    "x": 31.24886,
+    "y": 37.24961,
+    "aperture": "ObroundAperture(unit=<LengthUnit millimeter>, attrs=(), original_number=33, _bounding_box=None, w=0.27, h=1.5, hole_dia=None)",
+    "boundsMm": [
+      31.11386,
+      36.49961,
+      31.383860000000002,
+      37.99961
+    ]
+  },
+  "C5_2_to_U1_8": {
+    "connected": true,
+    "sameCopperPiece": false,
+    "crossings": [
+      {
+        "fromLayer": "GTL",
+        "toLayer": "G1",
+        "holeCenterMm": [
+          33.59912,
+          41.60114
+        ]
+      },
+      {
+        "fromLayer": "G1",
+        "toLayer": "GTL",
+        "holeCenterMm": [
+          31.35097,
+          39.29888
+        ]
+      }
+    ]
+  },
+  "C6_2_to_U1_8": {
+    "connected": true,
+    "sameCopperPiece": true,
+    "crossings": []
+  },
+  "beforePadCut": [
+    36,
+    36,
+    36,
+    36
+  ],
+  "afterExactU1_8PadCut": {
+    "components": [
+      37,
+      37,
+      36
+    ],
+    "C5_to_main": {
+      "connected": false,
+      "crossings": []
+    },
+    "C6_to_main": {
+      "connected": false,
+      "crossings": []
+    }
+  },
+  "spacing_after_exact_pad_cut": {
+    "GTL_xtal_local_to_main": {
+      "layer": "GTL",
+      "windowMm": [
+        27.5,
+        35.0,
+        34.5,
+        42.5
+      ],
+      "measured": true,
+      "clearanceMm": 0.28448000000000206,
+      "atMm": [
+        [
+          32.99714,
+          41.45452
+        ],
+        [
+          32.71266,
+          41.45452
+        ]
+      ]
+    },
+    "G1_inner_local_to_main": {
+      "layer": "G1",
+      "windowMm": [
+        27.5,
+        35.0,
+        34.5,
+        42.5
+      ],
+      "measured": true,
+      "clearanceMm": 0.5130799999999986,
+      "atMm": [
+        [
+          29.92374,
+          36.65338
+        ],
+        [
+          29.41066,
+          36.65338
+        ]
+      ]
+    }
+  }
+}

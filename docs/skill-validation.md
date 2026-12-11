@@ -2,6 +2,10 @@
 
 这套试验回答两个问题。设计者能否从同一条需求独立产出可复核的工程？若失败，改变哪条指引或哪段程序，能让下一次尝试发现并改正它？
 
+## Luna Demo 5 · 最终制造铜层已复核
+
+[独立设计和复核材料](reproductions/luna-demo5/README.md)包含原版 Gerber、BOM、坐标、IPC 网表及两项可重放的 CAM 测量。晶振局部地仅在 MCU 最近的 VSS 焊盘汇入主地，修订后的 USB 插座接地焊盘中心没有过孔。原生 DRC 0。Luna 版为 47 件，覆盖的接口和功能与 DSH 的 109 件版不同。最后一次原生局部编辑的 R91 说明保留在验证材料中。
+
 ## 17:34 更新 · 三个 DSH 工程已有制造文件
 
 [Demo 4](showcase/demo4-rp2040-control-4l/index.html)、[Demo 5](showcase/demo5-bus-workbench-4l/index.html) 与 [Demo 6](showcase/demo6-usb2-hub-4l/index.html) 均有原生 DRC 0 和同版制造资料。DSH 自行实施改板，监督者多次指出电气复核问题，故这组三例只证明在监督下能够交付工程。尚未打样。

@@ -1,0 +1,37 @@
+{
+  "sourceGerberZip": "release/Board1_gerber.zip",
+  "nativeNet": "GND for J1.13/J1.14/J1.15/J1.16",
+  "J1_16_center_mm": [
+    24.52116,
+    67.5513
+  ],
+  "padComponentRoots": {
+    "J1.13": 36,
+    "J1.14": 36,
+    "J1.15": 36,
+    "J1.16": 36
+  },
+  "allFourShellPadsSameConductiveComponent": true,
+  "witnessFromJ1_16": {
+    "J1.13": {
+      "connected": true,
+      "sameCopperPiece": true,
+      "crossings": []
+    },
+    "J1.14": {
+      "connected": true,
+      "sameCopperPiece": true,
+      "crossings": []
+    },
+    "J1.15": {
+      "connected": true,
+      "sameCopperPiece": true,
+      "crossings": []
+    }
+  },
+  "nearestPlatedHoleToJ1_16Center_mm": 1.2507,
+  "nearestPlatedHoleCenter_mm": [
+    24.52116,
+    68.802
+  ]
+}
