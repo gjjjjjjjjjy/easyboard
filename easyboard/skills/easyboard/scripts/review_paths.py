@@ -1,5 +1,6 @@
 """List physical review targets, never infer a pass from candidate geometry."""
 import argparse
+from itertools import combinations
 import json
 import math
 import re
@@ -7,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 
-def silk_crossings(text):
+def strokes(text):
     """Proper crossings of horizontal/vertical strokes in Pro's mm absolute export."""
     fmt = re.search(r"%FSLAX\d(\d)Y\d\1\*%", text)
     if fmt is None or "%MOMM*%" not in text:
@@ -35,8 +36,58 @@ def silk_crossings(text):
         pos = x, y
     if not horizontal or not vertical:
         raise ValueError("该丝印层没有可分析的正交轮廓，请直接检查 CAM")
+    return scale, horizontal, vertical
+
+
+def silk_crossings(text):
+    scale, horizontal, vertical = strokes(text)
     return sorted({(x / scale, y / scale) for y, left, right in horizontal
                    for x, low, high in vertical if left < x < right and low < y < high})
+
+
+def outlines(text, probe, side):
+    """Identify closed rectangular outlines containing one origin, in board mm."""
+    scale, horizontal, vertical = strokes(text)
+    if probe["lengthUnit"] != "mil":
+        raise ValueError("飞针坐标单位需为 mil")
+    origins = {}
+    components = probe["components"]
+    for row in components["rows"]:
+        part = dict(zip(components["fields"], row, strict=True))
+        if part["LAYER"] == side:
+            origins[part["COMPONENT_NAME"]] = (part["X_COORDINATE"] * .0254,
+                                               part["Y_COORDINATE"] * .0254)
+    edges = {}
+    for x, lo, hi in sorted(vertical):
+        spans = edges.setdefault(x, [])
+        # Pro writes the two ends of one corner with sub-micron coordinate rounding.
+        if spans and lo <= spans[-1][1] + scale * .001:
+            spans[-1][1] = max(hi, spans[-1][1])
+        else:
+            spans.append([lo, hi])
+    levels = {}
+    for y, l, r in horizontal:
+        levels.setdefault((l, r), set()).add(y)
+    by_ref = {}
+    for (l, r), ys in levels.items():
+        for b, t in combinations(sorted(ys), 2):
+            if all(any(lo <= b + scale * .001 and hi >= t - scale * .001
+                       for lo, hi in edges.get(x, [])) for x in (l, r)):
+                box = (l / scale, b / scale, r / scale, t / scale)
+                hits = [ref for ref, (x, y) in origins.items()
+                        if box[0] < x < box[2] and box[1] < y < box[3]]
+                if len(hits) == 1:
+                    by_ref.setdefault(hits[0], set()).add(box)
+    return {ref: next(iter(boxes)) for ref, boxes in by_ref.items() if len(boxes) == 1}
+
+
+def overlap_pairs(boxes):
+    for a, b in combinations(sorted(boxes), 2):
+        p, q = boxes[a], boxes[b]
+        dx = min(p[2], q[2]) - max(p[0], q[0])
+        dy = min(p[3], q[3]) - max(p[1], q[1])
+        if dx >= 0 and dy >= 0:
+            yield a, b, dx, dy
 
 
 def candidates(spec):
@@ -93,7 +144,16 @@ def main():
     if args.gerber:
         with zipfile.ZipFile(args.gerber) as archive:
             layer, = [n for n in archive.namelist() if n.upper().endswith("." + args.silk)]
-            points = silk_crossings(archive.read(layer).decode())
+            text = archive.read(layer).decode()
+            points = silk_crossings(text)
+            if "FlyingProbeTesting.json" in archive.namelist():
+                probe = json.loads(archive.read("FlyingProbeTesting.json"))
+                boxes = outlines(text, probe, {"GTO": "T", "GBO": "B"}[args.silk])
+                print("可关联的矩形丝印框", len(boxes), "个。按飞针原点推断归属，须用封装和配接件实物尺寸确认。")
+                for a, b, dx, dy in overlap_pairs(boxes):
+                    print(f"  {a} / {b} 轮廓相交 X {dx:.3f} × Y {dy:.3f} mm，核对两侧外沿")
+            else:
+                print("包内缺少 FlyingProbeTesting.json，矩形归属待核")
         print(layer, "正交轮廓交点 (mm)，逐点核对所属封装及实体，另查文字、斜线和近邻间距")
         for x, y in points:
             print(f"  {x:.4f}, {y:.4f}")
