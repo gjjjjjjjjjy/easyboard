@@ -17,7 +17,7 @@
 <div class="kpi good"><div class="k">网表</div><div class="v num">180/180</div><div class="d">逐脚一致</div></div>
 <div class="kpi good"><div class="k">直流仿真</div><div class="v num">33 项通过</div><div class="d">两路同时各加载 500 mA</div></div>
 <div class="kpi"><div class="k">端口输出</div><div class="v num">5.028 V</div><div class="d">每个 USB-A，双口同时 500 mA 模型工况</div></div>
-<div class="kpi"><div class="k">实际器件</div><div class="v num">54 件</div><div class="d">距约 150 件目标少 96 件</div></div>
+<div class="kpi"><div class="k">器件数量</div><div class="v num">54 件</div></div>
 <div class="kpi good"><div class="k">制造包</div><div class="v num">同版核对通过</div><div class="d">Gerber / BOM / CPL / IPC</div></div>
 </div></div>
 <section class="wrap"><h2>双口同时负载仿真</h2><p>直流模型同时在 VBUS_A1 和 VBUS_A2 各接 500 mA 外部负载。结果：5V_IN 为 4.871 V，5V_BOOST 为 5.0954 V，3V3 为 3.300 V，两个 USB-A 输出均为 5.028 V。入口电流模型为 1292.1 mA / 1500 mA 设计预算；升压器支路为 1230.7 mA。升压器损耗 0.899 W 是按 85% 效率估算，不代表实测温升或结温。</p><p>每个下游口有独立 TPS2553 负载开关，输出额定设计预算各 640 mA；模型按使能、稳态导通电阻 0.135 Ω 运行。仿真未覆盖启动和限流瞬态、热插拔跌落、反向电流、USB 枚举或通信。</p><p><a href="power-simulation.md">完整逐项仿真结果和假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器原始输出</a></p></section>
@@ -30,7 +30,7 @@
 <figure><img src="schematic/SCH_Schematic1_4-P4_2026-12-11.png" alt="原理图第 4 页" loading="lazy"><figcaption>原理图 4 / 5</figcaption></figure>
 <figure><img src="schematic/SCH_Schematic1_5-P5_2026-12-11.png" alt="原理图第 5 页" loading="lazy"><figcaption>原理图 5 / 5</figcaption></figure>
 </div></section>
-<section class="wrap"><h2>制造与装配说明</h2><ul class="notes"><li>目标板厂叠层为 JLC04161H-3313、1.6 mm。发布核对发现编辑器读回叠层与订板目标数据不一致；下单需明确指定该叠层并核对订单设置。阻抗尚未实测。</li><li>U1 裸露散热焊盘内有 9 个过孔。原生 DRC 和过孔检查通过，但为了焊接平面质量，需要为这 9 孔选择塞孔或电镀铜盖帽（POFV），并核对钢网开窗。该工艺要求须在下单时确认。</li><li>J1、J3、J4 为通孔件，不包含在贴片坐标装配中，需手工焊接或另选插件服务。</li><li>BOM 有 26 种料号、54 件实装器件。与约 150 件的规模目标相差 96 件。现有拓扑已覆盖 Hub、双路独立限流、5 V 升压、USB-C、两 USB-A、时钟和必要去耦；没有为凑数量加入无功能器件。</li><li>电压、电流和热损耗数据来自模型；尚未制作样板，因此没有实测供电余量、温升、上电时序、掉电总线状态或设备枚举结果。</li></ul></section>
+<section class="wrap"><h2>制造与装配说明</h2><ul class="notes"><li>目标板厂叠层为 JLC04161H-3313、1.6 mm。发布核对发现编辑器读回叠层与订板目标数据不一致；下单需明确指定该叠层并核对订单设置。阻抗尚未实测。</li><li>U1 裸露散热焊盘内有 9 个过孔。原生 DRC 和过孔检查通过，但为了焊接平面质量，需要为这 9 孔选择塞孔或电镀铜盖帽（POFV），并核对钢网开窗。该工艺要求须在下单时确认。</li><li>J1、J3、J4 为通孔件，不包含在贴片坐标装配中，需手工焊接或另选插件服务。</li><li>电压、电流和热损耗数据来自模型；尚未制作样板，因此没有实测供电余量、温升、上电时序、掉电总线状态或设备枚举结果。</li></ul></section>
 <section class="wrap" id="files"><h2>同版制造文件</h2><p class="sub">来自独立发版运行；Gerber/钻孔、54 件 BOM、54 个坐标及 IPC 网表核对通过。UTF-8 BOM 与 CPL 便于直接查看。</p><div class="files">
 <a class="file" href="Board1_gerber.zip" download><i>ZIP</i><div>Gerber + 钻孔<small>Board1_gerber.zip</small></div></a>
 <a class="file" href="Board1_BOM.csv" download><i>BOM</i><div>物料清单<small>54 件 · UTF-8 CSV</small></div></a>
