@@ -15,7 +15,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[preview]"
 .venv/bin/easyboard skills install --host all   <span class="c"># 装进 Agent（Claude Code / Codex / OpenCode）</span>
 .venv/bin/easyboard doctor                      <span class="c"># 检查客户端、连接与窗口</span>
 <span class="c"># 然后对 Agent 说出你想要的板子</span></code></pre></section>
-<section class="wrap" id="actual-sim"><h2>同版电源仿真</h2><p>USB 5 V 供电、排针对外供电 120 mA 时，总负载 128.3 mA。XC6206P332MR-G 额定输出 200 mA，此工况模拟输出 3.300 V，耗散 0.216 W。高温持续满载尚未实测。<a href="full-load/sim.md">满载复算记录</a></p><p class="sub">来自生成本页的原生设计运行。 <a href="power-simulation.md">打开逐项结果与建模假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器输出</a></p></section></main>
+<section class="wrap" id="actual-sim"><h2>同版电源仿真</h2><p>USB 5 V 供电、排针对外供电 120 mA 时，总负载 128.3 mA。XC6206P332MR-G 额定输出 200 mA，此工况模拟输出 3.300 V，耗散 0.216 W。总电流比原设的 120 mA 总预算高 8.3 mA，满载预算检查未通过。高温持续满载尚未实测。<a href="full-load/sim.md">满载复算记录</a></p><p class="sub">来自生成本页的原生设计运行。 <a href="power-simulation.md">打开逐项结果与建模假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器输出</a></p></section></main>
 <footer><div class="wrap">
   <section class="feedback" aria-labelledby="feedback-title">
     <h2 id="feedback-title">欢迎大家提出意见</h2>

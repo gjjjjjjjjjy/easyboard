@@ -65,6 +65,29 @@ class ShowcaseTest(unittest.TestCase):
                 build_entry(run,meta,site)
             self.assertEqual(old,page.read_bytes())
 
+    def test_demo_number_precedes_model_priority_and_load_note(self):
+        from easyboard.showcase import build_index
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.make_run(root)
+            site = root / "site"
+            meta = root / "meta.json"
+            for number, model, order in [(10, "ds", 20), (6, "luna", 19), (6, "ds", 1), (2, "ds", 2), (1, "ds", 3)]:
+                slug = f"demo{number}-{model}"
+                meta.write_text(json.dumps({"slug": slug, "family": f"demo{number}", "title": slug,
+                                            "order": order, "model": model, "wish": "USB"}))
+                page = build_entry(run, meta, site)
+            data = page.parent / "entry.json"
+            entry = json.loads(data.read_text())
+            entry["facts"].append(["满载复核", "超出自定预算 8.3 mA", "外接负载"])
+            data.write_text(json.dumps(entry))
+            html = build_index(site).read_text()
+            self.assertIn('class="board-stage" href="showcase/demo1-ds/index.html"', html)
+            self.assertIn("超出自定预算 8.3 mA", html)
+            cards = html.split('class="card" href="showcase/')[1:]
+            self.assertEqual([card.split("/")[0] for card in cards],
+                             ["demo1-ds", "demo2-ds", "demo6-luna", "demo10-ds"])
+
     def test_entry_and_index(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

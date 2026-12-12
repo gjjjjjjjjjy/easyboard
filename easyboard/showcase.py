@@ -6,7 +6,7 @@
   · 内容全部取自运行目录（report.json、各步摘要、原理图 / PCB 图、release/ 下单文件），不手写结果；同一运行生成同样的页面。
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
   · meta.json：{slug, title, wish, dialog?（原话之后、结果之前的确认问答：[{role: user|agent, text}]）, releaseRun?（下单文件由另一次 release 运行导出时给出其运行目录）, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
-                stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（越大越靠前，首页首屏放最靠前的一块）,
+                stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（Demo 按编号升序，同题版本和未编号项目按 order 从大到小排列）,
                 showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
@@ -771,6 +771,13 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     return out / "index.html"
 
 
+def _showcase_order(entry):
+    """题号决定首页位置，模型的展示优先级只决定同题默认版本。"""
+    demo = re.match(r"demo([0-9]+)(?:-|$)", entry["slug"])
+    number = int(demo[1]) if demo else float("inf")
+    return number, -entry.get("order", 0), entry.get("date") or "", entry["slug"]
+
+
 def build_index(site: Path) -> Path:
     site = Path(site)
     (site / "assets").mkdir(parents=True, exist_ok=True)
@@ -779,19 +786,19 @@ def build_index(site: Path) -> Path:
     (site / ".nojekyll").write_text("", encoding="utf-8")       # 不经 Jekyll，Markdown 原样提供
     entries = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((site / "showcase").glob("*/entry.json"))]
     entries = [e for e in entries if _passing_facts(e["facts"])]
-    entries.sort(key=lambda e: (-(e.get("order") or 0), e.get("date") or "", e["slug"]))
+    entries.sort(key=_showcase_order)
     families = _model_choices(site, entries)
     feat = entries[0] if entries else None
     stage = ""
     if feat and feat.get("thumb"):
         stage = (f'<a class="board-stage" href="showcase/{feat["slug"]}/index.html"><img src="showcase/{feat["slug"]}/{feat["thumb"]}" alt="{_e(feat["title"])}">'
-                 f'<span class="board-tag">{_e(feat.get("model") or "")} 做的 · {_e(feat["title"])}</span></a>')
+                 f'<span class="board-tag">{_e(feat.get("model") or "")} · {_e(feat["title"])}</span></a>')
     models = sorted({e["model"] for e in entries if e.get("model")})
     hero = ('<div class="hero-grid"><div><p class="eyebrow">嘉立创 EDA × AI Agent</p>'
             '<h1>EasyBoard<br><em>硬件全流程 Agent</em></h1>'
             '<p class="lead">EasyBoard 是一个 Agent Skill 加一套固定程序。模型理解需求、选型、写设计规格；程序画原理图、读数据手册、仿真、'
             '排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。硬件闭环已通过工程验证，软件编写、固件编译与烧录正在开发。'
-            + (f"下面的板子由 {'、'.join(_e(m) for m in models)} 驱动完成。" if models else "") + '</p>'
+            + (f"展示包含 {'、'.join(_e(m) for m in models)} 参与设计的版本。" if models else "") + '</p>'
             f'<div class="btns"><a class="btn primary" href="#showcase">看展示</a><a class="btn ghost" href="{REPO}">GitHub 源码</a></div></div>'
             f'{stage}</div>')
     body = ""
@@ -811,14 +818,14 @@ def build_index(site: Path) -> Path:
         e = variants[0]
         fact = {k: v for k, v, _ in e.get("facts") or []}
         meta_line = " · ".join(x for x in [f"{e['boardMm'][0]:g} × {e['boardMm'][1]:g} mm" if e.get("boardMm") else None,
-                                           f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, fact.get("闭环步骤"), e.get("date")] if x)
+                                           f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, fact.get("闭环步骤"), e.get("date"), fact.get("满载复核")] if x)
         img = f'<div class="pic"><img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])}" loading="lazy"></div>' if e.get("thumb") else ""
         mchip = "".join(f'<span class="chip cu">{_e(v["model"])}</span>' for v in variants if v.get("model"))
         cards += (f'<a class="card" href="showcase/{e["slug"]}/index.html">{img}<div class="body">'
                   f'<div>{mchip}<span class="chip">{layers_zh(e.get("layers") or 2)}</span></div>'
                   f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
                   f'<div class="w">“{_e(e["wish"])}”</div></div></a>')
-    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">展示同版本电源仿真全部通过、原生 DRC 为零的设计。有多个模型版本的题目，可在详情页切换板图、指标与下单包。</p>'
+    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">各版均通过原生 PCB DRC 和常规电源仿真。额外满载工况及预算偏差见详情。有多个模型版本的题目，可在详情页切换板图、指标与下单包。</p>'
              + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
     body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
              + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")
