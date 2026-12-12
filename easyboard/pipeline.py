@@ -1101,7 +1101,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 s["summary"] = (f"导入原理图变更 {r['imported']}，规格器件 {len(wanted) - len(mismatched)}/{len(wanted)}"
                                 + (f"；器件不符 {mismatched}" if mismatched else "")
                                 + (f"；仍有旧器件 {residual}" if residual else ""))
-            if relayout:  # 同步并核对器件后，清掉程序生成的走线 / 过孔 / 覆铜 / 板框，再重排布线
+            if relayout:  # 同步并核对器件后，清理工作板上的原有走线、过孔、覆铜与板框，再重排布线
                 with log.step("pcb_clear") as s:
                     r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"])}, 180000)   # 连同去孤岛的禁止覆铜区
                     remember_no_pour(ids["pcbUuid"], [])
@@ -1113,7 +1113,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 with log.step("pcb_new_parts", {"refs": new_in_pcb}) as s:
                     s["ok"] = False
                     s["summary"] = (f"原理图已完成并核对；PCB 中新导入的器件 {new_in_pcb} 还没有排布位置。"
-                                    "征得用户同意后加 --relayout 按规则重新排布（清掉程序生成的走线、过孔、覆铜后重排、重布），"
+                                    "征得用户同意后加 --relayout 重新排布和布线（会清除工作板上的走线、过孔和覆铜，包含人工绘制的铜），"
                                     "或在编辑器里摆好这些器件后再运行一次 modify")
             with log.step("pcb_pads") as s:
                 pp = sess.invoke("pcb_pads", {"pcbUuid": ids["pcbUuid"]}, 120000)
