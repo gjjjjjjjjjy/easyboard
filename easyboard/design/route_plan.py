@@ -68,23 +68,36 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
         linked.update(t["from"] for t in bonds)
         gv_conn["skipped"] = [key for key in gv_conn["skipped"] if key not in linked]
         link_lines.extend(track_segments(bonds))
+    # Reserve the dense converter's short ground escapes before power and switch routes take the channels.
+    from ..dc_supply import BUCK_BOOST_DC
+    narrow_grounds = {p.ref: BUCK_BOOST_DC[p.lcsc] for p in spec.parts
+                      if p.lcsc in BUCK_BOOST_DC and "ground_neck_mil" in BUCK_BOOST_DC[p.lcsc]}
+    reserve_widths = {f"{r}.{pin}": device["ground_neck_mil"] for r, device in narrow_grounds.items()
+                      for pin in device["ground"]}
+    gv_power = (plan_ground_vias(pads, board_mil, ground, tracks=links, connectors=conns, slots=slots,
+                                  only=set(narrow_grounds), skip_pads=linked, existing=gv_conn["vias"],
+                                  strap_widths=reserve_widths)
+                if narrow_grounds and ground and make_ground else {"vias": [], "skipped": []})
+    early_vias = gv_conn["vias"] + gv_power["vias"]
     occupied = list(existing_lines or []) + link_lines
+    occupied.extend({"x0": v["fromX"], "y0": v["fromY"], "x1": v["x"], "y1": v["y"],
+                     "width": v["widthMil"], "net": ground, "layer": 1} for v in gv_power["vias"])
     used_vias = list(existing_vias or [])
     fixed_pairs = [p for p in pairs if p["router"]=="planned"]
     native_pairs = [p for p in pairs if p["router"]=="native"]
     pair_tracks, pair_vias = route_pairs(fixed_pairs, pads, board_mil, occupied, used_vias + [
-        {**v, "net": ground} for v in gv_conn["vias"]], slots)
-    direct = plan_direct(pads, board_mil, {n: p for n, p in pprops.items() if n not in pair_widths}, ground, gv_conn["vias"],
+        {**v, "net": ground} for v in early_vias], slots)
+    direct = plan_direct(pads, board_mil, {n: p for n, p in pprops.items() if n not in pair_widths}, ground, early_vias,
                          existing=occupied + track_segments(pair_tracks), existing_vias=used_vias + pair_vias,
                          trunk=tree["trunk"], slots=slots)
     direct["tracks"] = pair_tracks + direct["tracks"]
     direct["vias"] = pair_vias + direct["vias"]
     bridge_as_vias = [{"ref": "bridge", "pin": f"{v['x']},{v['y']}", "x": v["x"], "y": v["y"], "fromX": v["x"], "fromY": v["y"]}
                       for v in direct.get("vias", [])]
-    gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"] + links, connectors=conns, slots=slots, skip=conns,
-                           existing=gv_conn["vias"] + bridge_as_vias, skip_pads=linked, strap_widths=strap_widths)
+    gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"] + links, connectors=conns, slots=slots, skip=conns | set(narrow_grounds),
+                           existing=early_vias + bridge_as_vias, skip_pads=linked, strap_widths=strap_widths)
           if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
-    gv = {**gv, "vias": gv_conn["vias"] + gv["vias"], "skipped": gv_conn["skipped"] + gv["skipped"], "linked": sorted(linked),
+    gv = {**gv, "vias": early_vias + gv["vias"], "skipped": gv_conn["skipped"] + gv_power["skipped"] + gv["skipped"], "linked": sorted(linked),
           # 过孔尺寸总要带上：原位重布（make_ground=False）不新建地过孔，但底层桥接过孔仍按这个尺寸创建（2026-12-07 曾传成 null，桥接过孔建不出来）
           "holeMil": gv.get("holeMil") or round(VIA_HOLE, 2), "diameterMil": gv.get("diameterMil") or round(VIA_DIA, 2)}
     direct["tracks"] = links + direct["tracks"]       # 地焊盘直连线随直连线一起创建

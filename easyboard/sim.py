@@ -257,26 +257,27 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
                       f"V{tag} {tag} {node(channel['out'])} 0"]
             meta.setdefault("switches", []).append({**channel,"ref":ref,"vsense":"v"+tag})
             assumptions.append(f"{ref} 通道 {ch} 按 EN 有效、稳态导通 {channel['ronOhm']:g} Ω；EN 网络 {channel['enable']}，未模拟控制时序、限流及反向电流")
-    # TI TPS630702RNMR. Derive the setpoint from the real feedback network at VSEL low.
-    from .dc_supply import tps630702_dc
+    from .dc_supply import BUCK_BOOST_DC, buck_boost_dc
     for part in spec.parts:
-        if part.lcsc == "C2071354" and part.ref not in regs:
-            meta.setdefault("unmodeledSupplyPaths", []).append(f"{part.ref} 的 VIN 12 和 VOUT 7 须接到不同的已声明电源轨")
+        if part.lcsc in BUCK_BOOST_DC and part.ref not in regs:
+            model = BUCK_BOOST_DC[part.lcsc]["model"]
+            meta.setdefault("unmodeledSupplyPaths", []).append(f"{part.ref} {model} 的 VIN 和 VOUT 须接到不同的已声明电源轨")
     # 稳压器
     for ref, g in sorted(regs.items()):
         p = par(ref)
         if g.get("kind") == "buckBoost":
-            dc, issue = tps630702_dc(ref, pins, par, parse_values, is_ground)
+            dc, issue = buck_boost_dc(ref, lcsc[ref], pins, rails, par, parse_values, is_ground)
             if issue:
                 meta.setdefault("unmodeledSupplyPaths", []).append(issue)
                 continue
             i_, o_ = node(g["in"]), node(g["out"])
             tag = f"bb_{ref}".lower()
             setpoint = dc["vout"]
+            eta = dc["efficiency"]
             lines.extend([f"B{tag} {tag}_out 0 V={setpoint:.9g}", f"V{tag} {tag}_out {o_} 0",
-                          f"B{tag}_in {i_} 0 I=V({o_})*I(V{tag})/(max(V({i_}),0.5)*0.85)"])
+                          f"B{tag}_in {i_} 0 I=V({o_})*I(V{tag})/(max(V({i_}),0.5)*{eta:g})"])
             meta.setdefault("regulators", []).append({**g,**dc,"ref":ref,"vsense":"v"+tag})
-            assumptions.append(f"{ref} TPS630702 以 VFB=0.8 V 及 {dc['top']}/{dc['bottom']} 实际分压求得 {setpoint:.4f} V，按 85% 效率估算稳态输入功率。启动、限流动态、纹波、开关损耗和峰值电感电流需单独核对。")
+            assumptions.append(f"{ref} {dc['model']} 以 VFB={dc['vref']:g} V 及 {dc['top']}/{dc['bottom']} 实际分压求得 {setpoint:.4f} V，按 {eta:.0%} 效率估算稳态输入功率。启动、限流动态、纹波、开关损耗和峰值电感电流需单独核对。")
             continue
         vout = (parse_values(p.get("Output Voltage")) or [voltage_of(g["out"], spec.net_props)])[0]
         imax = (parse_values(p.get("Output Current")) or [None])[0]
@@ -523,15 +524,20 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
             continue
         if g.get("kind") == "buckBoost":
             v_enable = v(g["enable"])
-            add(3 <= vin <= 16 and v_enable is not None and v_enable >= .83, f"{g['ref']} 启动供电与使能",
-                f"VIN {vin:.3f} V（启动 3–16 V），EN {v_enable} V（上升阈值最大 0.83 V）")
-            add(2.5 <= g["vout"] <= 9 and abs(vout-g["vout"]) <= .01*g["vout"], f"{g['ref']} 反馈分压", f"设定 {g['vout']:.4f} V，工作点 {vout:.4f} V")
+            start_min, start_max = g["startup"]
+            en_high = g["enableHigh"]
+            vout_min, vout_max = g["output"]
+            eta = g["efficiency"]
+            add(start_min <= vin <= start_max and v_enable is not None and v_enable >= en_high,
+                f"{g['ref']} 启动供电与使能", f"VIN {vin:.3f} V（启动 {start_min:g}–{start_max:g} V），EN {v_enable} V（高电平至少 {en_high:g} V）")
+            add(vout_min <= g["vout"] <= vout_max and abs(vout - g["vout"]) <= .01 * g["vout"],
+                f"{g['ref']} 反馈分压", f"设定 {g['vout']:.4f} V，工作点 {vout:.4f} V")
             if vin > 0:
-                input_current = vout*i/(vin*.85)
+                input_current = vout*i/(vin*eta)
                 budget = spec.net_props[g["in"]].get("currentMa")
                 if budget is not None:
                     add(input_current*1000 <= budget, f"{g['ref']} 输入支路电流", f"{input_current*1000:.1f} mA，入口总预算 {budget:g} mA，其他支路另计")
-                add(True, f"{g['ref']} 估计变换损耗", f"{vout*i*(1/.85-1):.3f} W（85% 效率情景，非结温或限流实测）")
+                add(True, f"{g['ref']} 估计变换损耗", f"{vout*i*(1/eta-1):.3f} W（{eta:.0%} 效率情景，非结温或限流实测）")
             continue
         if g.get("kind") == "buck":
             add(vin >= vout and vout >= g["vout"]*.98, f"{g['ref']} 降压工作点",

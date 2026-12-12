@@ -287,7 +287,12 @@ def power_tree(spec: DesignSpec) -> dict:
     from .pcb_place import CONNECTOR_PREFIX
     pins = spec.pins_by_ref()
     sp = spec.net_props
-    rails = sorted(n for n in spec.nets if net_kind(n, sp) == "power")
+    from ..dc_supply import BUCK_BOOST_DC
+    buck_boost = {p.ref: p.lcsc for p in spec.parts if p.lcsc in BUCK_BOOST_DC}
+    switching_nets = {pins[ref].get(pin) for ref, lcsc in buck_boost.items()
+                      for pin in BUCK_BOOST_DC[lcsc]["switch"]}
+    dc_exclusions = {net for net in switching_nets if sp.get(net, {}).get("switchingNode") is True}
+    rails = sorted(n for n in spec.nets if n not in dc_exclusions and net_kind(n, sp) == "power")
     conn = lambda r: r.upper().startswith(CONNECTOR_PREFIX)
     decap = lambda r: not conn(r) and len(pins[r]) == 2 and any(is_ground(v) for v in pins[r].values()) and any(v in rails for v in pins[r].values())
     # 多个连接器都接某路电源时，输入型连接器（USB、J…）作来源，排针等其余连接器视为对外输出（负载）
@@ -295,12 +300,13 @@ def power_tree(spec: DesignSpec) -> dict:
     block_of = {r: n for n, rs in spec.blocks for r in rs}
     switches, switch_findings = load_switches(spec, pins)
     regs = {}
-    # Datasheet TPS630702RNMR, device C2071354: VOUT and VIN are separate from both inductor switches.
-    buck_boost = {p.ref for p in spec.parts if p.lcsc == "C2071354"}
-    for ref in buck_boost:
+    for ref, lcsc in buck_boost.items():
+        device = BUCK_BOOST_DC[lcsc]
+        v_in, v_out = device["vin"], device["vout"]
         ps = pins[ref]
-        if ps.get("12") in rails and ps.get("7") in rails and ps["12"] != ps["7"]:
-            regs[ref] = {"kind":"buckBoost","in":ps["12"],"out":ps["7"],"pinsIn":["12"],"pinsOut":["7"]}
+        if ps.get(v_in) in rails and ps.get(v_out) in rails and ps[v_in] != ps[v_out]:
+            regs[ref] = {"kind": "buckBoost", "in": ps[v_in], "out": ps[v_out],
+                         "pinsIn": [v_in], "pinsOut": [v_out]}
     for ref, ps in pins.items():
         if ref in switches or ref in buck_boost:
             continue

@@ -1,0 +1,99 @@
+
+Note: No compatibility mode selected!
+
+
+Circuit: * easyboard 电源网络模型：demo6-hispeed-hub / demo6-hispeed-hub-76x66
+
+Doing analysis at TEMP = 27.000000 and TNOM = 27.000000
+
+Using SPARSE 1.3 as Direct Linear Solver
+
+No. of Data Rows : 1
+v(3v3) = 3.300000e+00
+v(5v_ext) = 5.050000e+00
+v(5v_f) = 4.814124e+00
+v(5v_in) = 4.868173e+00
+v(5v_pre) = 4.787759e+00
+v(bb_l1) = 0.000000e+00
+v(bb_l2) = 0.000000e+00
+v(busj) = 2.524987e+00
+v(cc1) = 0.000000e+00
+v(cc2) = 0.000000e+00
+v(fault1) = 3.299670e+00
+v(fault2) = 3.299670e+00
+v(fb_5v) = 4.999955e-01
+v(ilim1) = 0.000000e+00
+v(ilim2) = 0.000000e+00
+v(led1) = 7.830059e-02
+v(led2) = 7.830059e-02
+v(led_drv) = 3.117165e+00
+v(led_g1) = 1.111868e+00
+v(led_g2) = 1.111868e+00
+v(led_r) = 3.462829e-01
+v(ovcj) = 3.299967e+00
+v(pwrj) = 3.299670e+00
+v(q1_gate) = 0.000000e+00
+v(reset_n) = 3.299967e+00
+v(rext) = 0.000000e+00
+v(tp_3v3) = 3.299997e+00
+v(tp_5vext) = 5.049995e+00
+v(tp_vbus1) = 4.982495e+00
+v(tp_vbus2) = 4.982495e+00
+v(tp_vin3v3) = 4.549933e+00
+v(tps_en) = 3.299670e+00
+v(usb_dn1_dm) = 0.000000e+00
+v(usb_dn1_dm_c) = 0.000000e+00
+v(usb_dn1_dp) = 0.000000e+00
+v(usb_dn1_dp_c) = 0.000000e+00
+v(usb_dn2_dm) = 0.000000e+00
+v(usb_dn2_dm_c) = 0.000000e+00
+v(usb_dn2_dp) = 0.000000e+00
+v(usb_dn2_dp_c) = 0.000000e+00
+v(usb_up_dm) = 0.000000e+00
+v(usb_up_dm_c) = 0.000000e+00
+v(usb_up_dp) = 0.000000e+00
+v(usb_up_dp_c) = 0.000000e+00
+v(vbus1) = 4.982500e+00
+v(vbus2) = 4.982500e+00
+v(vbus_up) = 4.999997e+00
+v(vbusm) = 2.499874e+00
+v(vin_3v3) = 4.549938e+00
+v(xtal_in) = 0.000000e+00
+v(xtal_out) = 0.000000e+00
+i(vsrc_j4_5v_in) = -1.31827e+00
+i(vsrc_j1_vbus_up) = -2.50062e-05
+i(vsu2) = 6.200003e-02
+i(vbb_u5) = 1.062303e+00
+@rr1[i] = 0.000000e+00
+@rr16[i] = 3.299967e-09
+@rr17[i] = 1.049342e-03
+@rr18[i] = 3.132024e-03
+@rr19[i] = 3.132024e-03
+@rr2[i] = 0.000000e+00
+@rr22[i] = 0.000000e+00
+@rr23[i] = 0.000000e+00
+@rr24[i] = -5.04999e-09
+@rr25[i] = -4.54993e-09
+@rr26[i] = -3.30000e-09
+@rr27[i] = -4.98250e-09
+@rr28[i] = -4.98250e-09
+@rr30[i] = -2.52501e-04
+@rr31[i] = -3.29967e-09
+@rr32[i] = -3.29967e-09
+@rr33[i] = -3.29967e-09
+@rr34[i] = -3.29967e-09
+@rr35[i] = -5.00000e-05
+@rr36[i] = 4.999955e-05
+@rr37[i] = 4.787759e-05
+@rr4[i] = 0.000000e+00
+@rr5[i] = 0.000000e+00
+@rr6[i] = 3.299967e-09
+@rr7[i] = 2.500124e-05
+@rr8[i] = 2.499874e-05
+@rr9[i] = -2.52499e-04
+@dled_g1[id] = 3.132025e-03
+@dled_g2[id] = 3.132025e-03
+@dled_r[id] = 1.049343e-03
+i(vswitch_u3_1) = 5.000000e-01
+i(vswitch_u4_1) = 5.000000e-01
+Note: Simulation executed from .control section 

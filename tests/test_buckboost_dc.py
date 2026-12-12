@@ -32,3 +32,39 @@ class AdjustableBuckBoost(unittest.TestCase):
             self.assertTrue(results["ok"],results["checks"])
             text=next(c["message"] for c in results["checks"] if c["item"]=="U1 输入支路电流")
             self.assertAlmostEqual(float(text.split()[0]),1230,delta=6)
+
+
+class TPS63802SteadyState(unittest.TestCase):
+    def specimen(self, switching_node=True):
+        nets = {"5V_IN": ["J1.1", "U1.10", "U1.1", "U1.2"],
+                "5V_OUT": ["U1.6", "J2.1", "R1.1"], "FB": ["R1.2", "U1.4", "R2.1"],
+                "GND": ["U1.3", "U1.8", "J1.2", "J2.2", "R2.2"],
+                "LX1": ["U1.9", "L1.1"], "LX2": ["U1.7", "L1.2"]}
+        switch = {"kind": "power", "voltageV": 5.05, "currentMa": 1450, "switchingNode": switching_node}
+        props = {"5V_IN": {"kind": "power", "source": "J1", "voltageV": 5, "currentMa": 1500},
+                 "5V_OUT": {"kind": "power", "source": "U1", "voltageV": 5.05, "currentMa": 1200,
+                            "externalLoadMa": 1000}, "LX1": switch, "LX2": switch}
+        spec = DesignSpec.from_dict({"project": {"name": "tps63802"},
+                "parts": [{"ref": ref, "lcsc": lcsc} for ref, lcsc in
+                          [("J1", "C1"), ("U1", "C2845237"), ("L1", "C2"), ("R1", "C3"),
+                           ("R2", "C4"), ("J2", "C5")]], "nets": nets, "netProps": props})
+        return spec, {"C3": {"params": {"Value": "91kΩ"}}, "C4": {"params": {"Value": "10kΩ"}}}
+
+    def test_switch_copper_is_kept_out_of_dc_rail_checks(self):
+        spec, parts = self.specimen()
+        tree = power_tree(spec)
+        self.assertNotIn("LX1", tree["rails"])
+        self.assertNotIn("LX2", tree["rails"])
+        self.assertEqual(tree["regulators"]["U1"]["pinsOut"], ["6"])
+        self.assertAlmostEqual(build_model(spec, parts)["meta"]["regulators"][0]["vout"], 5.05)
+        spec, parts = self.specimen(switching_node=False)
+        self.assertIn("开关网络", build_model(spec, parts)["meta"]["unmodeledSupplyPaths"][0])
+
+    @unittest.skipUnless(find_ngspice(), "ngspice")
+    def test_5v_full_load_draws_power_from_vin(self):
+        spec, parts = self.specimen()
+        with tempfile.TemporaryDirectory() as folder:
+            result = simulate(spec, parts, Path(folder))
+        self.assertTrue(result["ok"], result["checks"])
+        row = next(c for c in result["checks"] if c["item"] == "U1 输入支路电流")
+        self.assertAlmostEqual(float(row["message"].split()[0]), 1218, delta=8)

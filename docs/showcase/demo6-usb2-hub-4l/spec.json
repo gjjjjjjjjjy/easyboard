@@ -1,14 +1,14 @@
 {
   "project": {
     "name": "demo6-hispeed-hub",
-    "description": "4-layer USB 2.0 480Mbps 2-port hub: USB-C upstream, 2x USB-A 500mA, external 5V",
-    "board": "demo6-hispeed-hub"
+    "description": "D29 active-supply revision on the same 76x66 board: D28 input protection (J4/F1/D2/Q1) feeds 5V_PRE; TPS63802 buck-boost U5 regulates 5V_EXT to 5.05 V so a real 5.00 V adapter with 0.10 ohm go/return leads still holds both USB-A ports above 4.75 V at 2x500 mA. USB-C upstream, FE1.1S, six differential pairs, port switches and J4 mechanical position unchanged.",
+    "board": "demo6-hispeed-hub-76x66"
   },
   "board": {
     "layers": 4,
     "stackup": "JLC04161H-7628",
-    "widthMm": 80.0,
-    "heightMm": 70.0
+    "widthMm": 76.0,
+    "heightMm": 66.0
   },
   "schematic": {
     "layout": "pages"
@@ -349,6 +349,46 @@
     {
       "ref": "R34",
       "lcsc": "C25741"
+    },
+    {
+      "ref": "U5",
+      "lcsc": "C2845237"
+    },
+    {
+      "ref": "L1",
+      "lcsc": "C329533"
+    },
+    {
+      "ref": "C31",
+      "lcsc": "C105212"
+    },
+    {
+      "ref": "C32",
+      "lcsc": "C128855"
+    },
+    {
+      "ref": "C33",
+      "lcsc": "C105212"
+    },
+    {
+      "ref": "C34",
+      "lcsc": "C1525"
+    },
+    {
+      "ref": "C35",
+      "lcsc": "C105212"
+    },
+    {
+      "ref": "R35",
+      "lcsc": "C208955"
+    },
+    {
+      "ref": "R36",
+      "lcsc": "C25804"
+    },
+    {
+      "ref": "R37",
+      "lcsc": "C25741"
     }
   ],
   "nets": {
@@ -414,7 +454,16 @@
       "C30.2",
       "Q2.2",
       "R9.1",
-      "R17.2"
+      "R17.2",
+      "U5.3",
+      "U5.8",
+      "C31.2",
+      "C32.2",
+      "C33.2",
+      "C34.2",
+      "C35.2",
+      "R36.2",
+      "R37.2"
     ],
     "5V_IN": [
       "J4.1",
@@ -430,7 +479,7 @@
       "Q1.3"
     ],
     "5V_EXT": [
-      "Q1.2",
+      "U5.6",
       "D3.2",
       "U3.1",
       "U4.1",
@@ -443,17 +492,11 @@
       "C21.1",
       "R24.2",
       "C30.1",
-      "R30.2"
-    ],
-    "5V_OR": [
-      "D1.1",
-      "D3.1",
-      "U2.1",
-      "U2.3",
-      "C7.1",
-      "C8.1",
-      "C12.1",
-      "R25.2"
+      "R30.2",
+      "C31.1",
+      "C33.1",
+      "C35.1",
+      "R35.2"
     ],
     "3V3": [
       "U1.21",
@@ -606,7 +649,7 @@
       "J5.1",
       "R24.1"
     ],
-    "TP_5VOR": [
+    "TP_VIN3V3": [
       "J5.2",
       "R25.1"
     ],
@@ -668,6 +711,38 @@
     "LED2": [
       "R19.2",
       "U1.24"
+    ],
+    "VIN_3V3": [
+      "D1.1",
+      "D3.1",
+      "U2.1",
+      "U2.3",
+      "C7.1",
+      "C8.1",
+      "C12.1",
+      "R25.2"
+    ],
+    "5V_PRE": [
+      "Q1.2",
+      "U5.10",
+      "U5.1",
+      "U5.2",
+      "C32.1",
+      "C34.1",
+      "R37.1"
+    ],
+    "BB_L1": [
+      "U5.9",
+      "L1.1"
+    ],
+    "BB_L2": [
+      "U5.7",
+      "L1.2"
+    ],
+    "FB_5V": [
+      "U5.4",
+      "R35.1",
+      "R36.1"
     ]
   },
   "noConnect": [
@@ -683,7 +758,8 @@
     "U2.4",
     "J1.A8",
     "J1.B8",
-    "J4.3"
+    "J4.3",
+    "U5.5"
   ],
   "blocks": [
     {
@@ -713,15 +789,17 @@
       ]
     },
     {
-      "name": "FE1.1S Filter",
+      "name": "3.3V OR + LDO",
       "refs": [
+        "D1",
+        "D3",
+        "U2",
         "R5",
         "C9",
         "C12",
         "C13",
         "C7",
-        "C8",
-        "U2"
+        "C8"
       ]
     },
     {
@@ -742,19 +820,8 @@
         "J4",
         "F1",
         "D2",
-        "C30"
-      ]
-    },
-    {
-      "name": "5V Protect",
-      "refs": [
         "Q1",
-        "R4",
-        "D1",
-        "D3",
-        "C4",
-        "C5",
-        "C6"
+        "R4"
       ]
     },
     {
@@ -782,10 +849,6 @@
       ]
     },
     {
-      "name": "Port1 Fault",
-      "refs": []
-    },
-    {
       "name": "Port2 Switch",
       "refs": [
         "U4",
@@ -808,10 +871,6 @@
         "R14",
         "R15"
       ]
-    },
-    {
-      "name": "Port2 Fault",
-      "refs": []
     },
     {
       "name": "Status LEDs",
@@ -851,6 +910,35 @@
         "R30",
         "R33",
         "R34"
+      ]
+    },
+    {
+      "name": "5V Regulator Control",
+      "refs": [
+        "U5",
+        "R35",
+        "R36",
+        "R37",
+        "C34"
+      ]
+    },
+    {
+      "name": "5V Regulator Power Stage",
+      "refs": [
+        "L1",
+        "C31",
+        "C32",
+        "C33",
+        "C35"
+      ]
+    },
+    {
+      "name": "5V_EXT Bulk Decoupling",
+      "refs": [
+        "C4",
+        "C5",
+        "C6",
+        "C30"
       ]
     }
   ],
@@ -963,6 +1051,22 @@
     "D11": {
       "1": "K",
       "2": "A"
+    },
+    "U5": {
+      "1": "EN",
+      "2": "MODE",
+      "3": "AGND",
+      "4": "FB",
+      "5": "PG",
+      "6": "VOUT",
+      "7": "L2",
+      "8": "GND",
+      "9": "L1",
+      "10": "VIN"
+    },
+    "L1": {
+      "1": "1",
+      "2": "2"
     }
   },
   "pcb": {
@@ -988,6 +1092,11 @@
         "edge": "left"
       },
       "J4": {
+        "atMm": [
+          41.08,
+          59.1
+        ],
+        "rotation": 270,
         "edge": "top"
       },
       "J5": {
@@ -1070,36 +1179,36 @@
       },
       "F1": {
         "atMm": [
-          34.0,
-          58.0
+          34,
+          54
         ],
         "rotation": 0
       },
       "Q1": {
         "atMm": [
           41.0,
-          58.0
+          49.5
         ],
         "rotation": 0
       },
       "D1": {
         "atMm": [
-          52.0,
-          58.0
+          52,
+          54
         ],
         "rotation": 270
       },
       "D3": {
         "atMm": [
           47.0,
-          58.0
+          48.8
         ],
         "rotation": 270
       },
       "D2": {
         "atMm": [
-          29.0,
-          58.0
+          29,
+          54
         ],
         "rotation": 270
       },
@@ -1112,17 +1221,17 @@
       },
       "R10": {
         "atMm": [
-          49.0,
-          39.5
+          45.5,
+          41.0
         ],
-        "rotation": 90
+        "rotation": 270
       },
       "R11": {
         "atMm": [
-          49.0,
-          37.0
+          47.3,
+          41.0
         ],
-        "rotation": 90
+        "rotation": 270
       },
       "R12": {
         "atMm": [
@@ -1203,8 +1312,8 @@
       },
       "C23": {
         "atMm": [
-          30.0,
-          50.0
+          32,
+          48
         ],
         "rotation": 0
       },
@@ -1238,14 +1347,14 @@
       },
       "D4": {
         "atMm": [
-          68.0,
+          64.0,
           37.5
         ],
         "rotation": 90
       },
       "D5": {
         "atMm": [
-          68.0,
+          64.0,
           35.0
         ],
         "rotation": 90
@@ -1266,15 +1375,15 @@
       },
       "R7": {
         "atMm": [
-          43.0,
-          42.5
+          37.0,
+          43.5
         ],
         "rotation": 0
       },
       "R8": {
         "atMm": [
-          43.0,
-          40.5
+          37.0,
+          45.4
         ],
         "rotation": 0
       },
@@ -1310,6 +1419,125 @@
         "atMm": [
           21.0,
           53.0
+        ],
+        "rotation": 0
+      },
+      "C4": {
+        "atMm": [
+          50.6,
+          60.69
+        ],
+        "rotation": 90
+      },
+      "C5": {
+        "atMm": [
+          55.0,
+          62.98
+        ],
+        "rotation": 90
+      },
+      "C6": {
+        "atMm": [
+          44.37,
+          49.5
+        ],
+        "rotation": 0
+      },
+      "R4": {
+        "atMm": [
+          35.38,
+          58.81
+        ],
+        "rotation": 90
+      },
+      "C16": {
+        "atMm": [
+          59.0,
+          64.5
+        ],
+        "rotation": 0
+      },
+      "R6": {
+        "atMm": [
+          35.2,
+          40.8
+        ],
+        "rotation": 270
+      },
+      "C14": {
+        "atMm": [
+          37.0,
+          40.8
+        ],
+        "rotation": 90
+      },
+      "U5": {
+        "atMm": [
+          50.0,
+          28.0
+        ],
+        "rotation": 0
+      },
+      "L1": {
+        "atMm": [
+          54.5,
+          28.0
+        ],
+        "rotation": 90
+      },
+      "C31": {
+        "atMm": [
+          50.5,
+          22.8
+        ],
+        "rotation": 90
+      },
+      "C32": {
+        "atMm": [
+          50.5,
+          31.9
+        ],
+        "rotation": 180
+      },
+      "C33": {
+        "atMm": [
+          57.8,
+          24.5
+        ],
+        "rotation": 90
+      },
+      "C34": {
+        "atMm": [
+          52.45,
+          29.4
+        ],
+        "rotation": 90
+      },
+      "C35": {
+        "atMm": [
+          60.8,
+          24.5
+        ],
+        "rotation": 90
+      },
+      "R35": {
+        "atMm": [
+          47.3,
+          26.0
+        ],
+        "rotation": 0
+      },
+      "R36": {
+        "atMm": [
+          47.3,
+          24.0
+        ],
+        "rotation": 0
+      },
+      "R37": {
+        "atMm": [
+          46.5,
+          30.0
         ],
         "rotation": 0
       }
@@ -1402,30 +1630,24 @@
     "5V_IN": {
       "kind": "power",
       "voltageV": 5.0,
-      "currentMa": 1100,
-      "typicalMa": 800,
+      "currentMa": 1400,
+      "typicalMa": 900,
       "source": "J4"
     },
     "5V_F": {
       "kind": "power",
       "voltageV": 5,
-      "currentMa": 1100,
-      "typicalMa": 800,
+      "currentMa": 1400,
+      "typicalMa": 900,
       "pour": false
     },
     "5V_EXT": {
       "kind": "power",
-      "voltageV": 5,
-      "currentMa": 1100,
-      "typicalMa": 800,
-      "pour": false
-    },
-    "5V_OR": {
-      "kind": "power",
-      "voltageV": 5,
-      "currentMa": 100,
-      "typicalMa": 60,
-      "pour": false
+      "voltageV": 5.05,
+      "currentMa": 1250,
+      "typicalMa": 1000,
+      "pour": false,
+      "source": "U5"
     },
     "3V3": {
       "kind": "power",
@@ -1511,6 +1733,54 @@
     "USB_DN2_DM_C": {
       "kind": "signal",
       "widthMil": 11
+    },
+    "VIN_3V3": {
+      "kind": "power",
+      "voltageV": 4.71,
+      "currentMa": 100,
+      "typicalMa": 70,
+      "pour": false,
+      "note": "SS34A diode-OR (D1 from USB-C VBUS_UP, D3 from 5V_EXT) feeding U2 AP2112K-3.3. Nominal 4.71 V = 5.05 V - 0.34 V SS34A Vf(typ)@70 mA, 25 C. EasyBoard's fixed 0.5 V bound gives 4.55 V (-3.5 %, inside the unchanged +/-5 % band); acceptance is U2 VIN 2.5-6.0 V + dropout over all input states (DESIGN_VIN_3V3.md), not the +/-5 % band alone."
+    },
+    "5V_PRE": {
+      "kind": "power",
+      "voltageV": 5.0,
+      "currentMa": 1400,
+      "typicalMa": 900,
+      "pour": true,
+      "source": "Q1",
+      "pourAnchors": [
+        "C32.1",
+        "U5.10"
+      ]
+    },
+    "BB_L1": {
+      "kind": "power",
+      "voltageV": 5.05,
+      "currentMa": 1420,
+      "typicalMa": 1070,
+      "widthMil": 40,
+      "pour": false,
+      "source": "U5",
+      "note": "TPS63802 L1 switch node. I_L,rms 1.42 A / peak 1.82 A (eta 0.88, 1.4 MHz buck-boost worst case). 40 mil is ~2.9 A at 10 C rise; keep the L1 loop on one layer and do not add vias.",
+      "switchingNode": true
+    },
+    "BB_L2": {
+      "kind": "power",
+      "voltageV": 5.05,
+      "currentMa": 1420,
+      "typicalMa": 1070,
+      "widthMil": 40,
+      "pour": false,
+      "source": "U5",
+      "note": "TPS63802 L2 switch node, same current as BB_L1. 40 mil, no layer change; the return is the L2 ground plane under L1.",
+      "switchingNode": true
+    },
+    "FB_5V": {
+      "kind": "signal",
+      "widthMil": 8,
+      "currentMa": 0,
+      "note": "Feedback sense only (I_FB <= 100 nA). 8 mil, routed away from BB_L1/BB_L2, Kelvin at the C31/C33 output node; it carries no switch current."
     }
   }
 }

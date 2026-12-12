@@ -1,0 +1,299 @@
+* EasyBoard 电源网络模型：demo5-bus-workbench-4l-r3 / BoardRevC
+Rfuse_F1 vbus_in 5v 0.35
+Vsrc_J1_vbus_in src_vbus_in 0 DC 5
+Rsrc_J1_vbus_in src_vbus_in vbus_in 0.1
+BU8 u8_o 0 V = 3.3
+VsU8 u8_o 3v3 0
+BU8in 5v 0 I = V(3v3) * I(VsU8) / (max(V(5v), 0.5) * 0.85)
+CC1 3v3 0 1e-07
+CC10 5v 0 4.7e-06
+CC11 5v 0 1e-07
+CC12 3v3 0 2.2e-06
+CC13 3v3 0 1e-07
+CC14 3v3 0 1e-07
+CC15 3v3 0 1e-06
+CC16 3v3 0 1e-07
+CC17 3v3 0 1e-06
+CC18 3v3 0 1e-07
+CC19 3v3 0 1e-06
+CC2 3v3 0 1e-07
+CC20 3v3 0 1e-07
+CC21 3v3 0 1e-06
+CC22 key1_n 0 1e-07
+CC23 key2_n 0 1e-07
+CC24 vbus_sense 0 1e-07
+CC25 mcp_osc_in 0 1e-11
+CC26 mcp_osc_out 0 1e-11
+CC27 3v3 0 1e-07
+CC28 3v3 0 1e-06
+CC29 mcp_reset 0 1e-07
+CC3 3v3 0 1e-07
+CC30 3v3 0 2.2e-05
+CC31 buck_bst buck_sw 1e-07
+CC32 buck_ss 0 1e-07
+CC4 3v3 0 1e-07
+CC5 3v3 0 1e-07
+CC6 3v3 0 1e-06
+CC7 osc_in 0 1e-11
+CC8 osc_out 0 1e-11
+CC9 nrst 0 1e-07
+DLED1 pwr_led_a 0 Dled1
+.model Dled1 D(IS=4.576e-20 N=2)
+DLED2 led_can_a 0 Dled2
+.model Dled2 D(IS=4.576e-20 N=2)
+DLED3 led_a_a 0 Dled3
+.model Dled3 D(IS=4.576e-20 N=2)
+DLED4 led_b_a 0 Dled4
+.model Dled4 D(IS=4.576e-20 N=2)
+DLED5 led_c_a 0 Dled5
+.model Dled5 D(IS=4.576e-20 N=2)
+DLED6 led_stat_a 0 Dled6
+.model Dled6 D(IS=4.576e-20 N=2)
+DLED7 led_err_a 0 Dled7
+.model Dled7 D(IS=4.576e-20 N=2)
+DLED8 led_3v3_a 0 Dled8
+.model Dled8 D(IS=4.576e-20 N=2)
+RR1 nrst 3v3 10000
+RR10 led_can led_can_a 470
+RR11 led_a led_a_a 470
+RR12 led_b led_b_a 470
+RR13 led_c led_c_a 470
+RR14 led_stat led_stat_a 470
+RR15 key1_n 3v3 10000
+RR16 key2_n 3v3 10000
+RR17 i2c_scl 3v3 4700
+RR18 i2c_sda 3v3 4700
+RR19 usb_dp_con usb_dp_mcu 22
+RR2 boot0 0 10000
+RR20 usb_dm_con usb_dm_mcu 22
+RR21 5v pwr_led_a 470
+RR22 led_err led_err_a 470
+RR24 485a_de 0 10000
+RR25 485b_de 0 10000
+RR26 485c_de 0 10000
+RR27 5v vbus_sense 100000
+RR28 vbus_sense 0 100000
+RR29 3v3 led_3v3_a 470
+RR3 cc1 0 5100
+RR30 mcp_reset 3v3 10000
+RR31 3v3 usb_dp_mcu 1500
+RR32 3v3 spi_cs 10000
+RR33 3v3_fb 3v3 100000
+RR34 3v3_fb 0 32400
+RR4 cc2 0 5100
+RR6 canh can_term 120
+RR7 485a_ap 485a_term 120
+RR8 485b_ap 485b_term 120
+RR9 485c_ap 485c_term 120
+Vdrv_U1_18 drv_u1_18 0 DC 3.3
+Rdrv_U1_18 drv_u1_18 led_can 25
+Vdrv_U1_19 drv_u1_19 0 DC 3.3
+Rdrv_U1_19 drv_u1_19 led_a 25
+Vdrv_U1_41 drv_u1_41 0 DC 3.3
+Rdrv_U1_41 drv_u1_41 led_b 25
+Vdrv_U1_28 drv_u1_28 0 DC 3.3
+Rdrv_U1_28 drv_u1_28 led_c 25
+Vdrv_U1_39 drv_u1_39 0 DC 3.3
+Rdrv_U1_39 drv_u1_39 led_stat 25
+Vdrv_U1_40 drv_u1_40 0 DC 3.3
+Rdrv_U1_40 drv_u1_40 led_err 25
+Irest_3v3 3v3 0 DC 0.238
+IU3_3v3 3v3 0 DC 0.017
+IU7_3v3 3v3 0 DC 0.005
+ID2_5v 5v 0 DC 1e-07
+RLEAK_3v3 3v3 0 1e9
+RLEAK_3v3_fb 3v3_fb 0 1e9
+RLEAK_485a_a 485a_a 0 1e9
+RLEAK_485a_ap 485a_ap 0 1e9
+RLEAK_485a_b 485a_b 0 1e9
+RLEAK_485a_bp 485a_bp 0 1e9
+RLEAK_485a_de 485a_de 0 1e9
+RLEAK_485a_di 485a_di 0 1e9
+RLEAK_485a_ro 485a_ro 0 1e9
+RLEAK_485a_term 485a_term 0 1e9
+RLEAK_485b_a 485b_a 0 1e9
+RLEAK_485b_ap 485b_ap 0 1e9
+RLEAK_485b_b 485b_b 0 1e9
+RLEAK_485b_bp 485b_bp 0 1e9
+RLEAK_485b_de 485b_de 0 1e9
+RLEAK_485b_di 485b_di 0 1e9
+RLEAK_485b_ro 485b_ro 0 1e9
+RLEAK_485b_term 485b_term 0 1e9
+RLEAK_485c_a 485c_a 0 1e9
+RLEAK_485c_ap 485c_ap 0 1e9
+RLEAK_485c_b 485c_b 0 1e9
+RLEAK_485c_bp 485c_bp 0 1e9
+RLEAK_485c_de 485c_de 0 1e9
+RLEAK_485c_di 485c_di 0 1e9
+RLEAK_485c_ro 485c_ro 0 1e9
+RLEAK_485c_term 485c_term 0 1e9
+RLEAK_5v 5v 0 1e9
+RLEAK_boot0 boot0 0 1e9
+RLEAK_buck_bst buck_bst 0 1e9
+RLEAK_buck_ss buck_ss 0 1e9
+RLEAK_buck_sw buck_sw 0 1e9
+RLEAK_can_rx can_rx 0 1e9
+RLEAK_can_term can_term 0 1e9
+RLEAK_can_tx can_tx 0 1e9
+RLEAK_canh canh 0 1e9
+RLEAK_canl canl 0 1e9
+RLEAK_cc1 cc1 0 1e9
+RLEAK_cc2 cc2 0 1e9
+RLEAK_i2c_scl i2c_scl 0 1e9
+RLEAK_i2c_sda i2c_sda 0 1e9
+RLEAK_key1_n key1_n 0 1e9
+RLEAK_key2_n key2_n 0 1e9
+RLEAK_led_3v3_a led_3v3_a 0 1e9
+RLEAK_led_a led_a 0 1e9
+RLEAK_led_a_a led_a_a 0 1e9
+RLEAK_led_b led_b 0 1e9
+RLEAK_led_b_a led_b_a 0 1e9
+RLEAK_led_c led_c 0 1e9
+RLEAK_led_c_a led_c_a 0 1e9
+RLEAK_led_can led_can 0 1e9
+RLEAK_led_can_a led_can_a 0 1e9
+RLEAK_led_err led_err 0 1e9
+RLEAK_led_err_a led_err_a 0 1e9
+RLEAK_led_stat led_stat 0 1e9
+RLEAK_led_stat_a led_stat_a 0 1e9
+RLEAK_mcp_int mcp_int 0 1e9
+RLEAK_mcp_osc_in mcp_osc_in 0 1e9
+RLEAK_mcp_osc_out mcp_osc_out 0 1e9
+RLEAK_mcp_reset mcp_reset 0 1e9
+RLEAK_nrst nrst 0 1e9
+RLEAK_osc_in osc_in 0 1e9
+RLEAK_osc_out osc_out 0 1e9
+RLEAK_pwr_led_a pwr_led_a 0 1e9
+RLEAK_spi_cs spi_cs 0 1e9
+RLEAK_spi_miso spi_miso 0 1e9
+RLEAK_spi_mosi spi_mosi 0 1e9
+RLEAK_spi_sck spi_sck 0 1e9
+RLEAK_swclk swclk 0 1e9
+RLEAK_swdio swdio 0 1e9
+RLEAK_usb_dm_con usb_dm_con 0 1e9
+RLEAK_usb_dm_mcu usb_dm_mcu 0 1e9
+RLEAK_usb_dp_con usb_dp_con 0 1e9
+RLEAK_usb_dp_mcu usb_dp_mcu 0 1e9
+RLEAK_vbus_in vbus_in 0 1e9
+RLEAK_vbus_sense vbus_sense 0 1e9
+.control
+op
+print v(3v3)
+print v(3v3_fb)
+print v(485a_a)
+print v(485a_ap)
+print v(485a_b)
+print v(485a_bp)
+print v(485a_de)
+print v(485a_di)
+print v(485a_ro)
+print v(485a_term)
+print v(485b_a)
+print v(485b_ap)
+print v(485b_b)
+print v(485b_bp)
+print v(485b_de)
+print v(485b_di)
+print v(485b_ro)
+print v(485b_term)
+print v(485c_a)
+print v(485c_ap)
+print v(485c_b)
+print v(485c_bp)
+print v(485c_de)
+print v(485c_di)
+print v(485c_ro)
+print v(485c_term)
+print v(5v)
+print v(boot0)
+print v(buck_bst)
+print v(buck_ss)
+print v(buck_sw)
+print v(can_rx)
+print v(can_term)
+print v(can_tx)
+print v(canh)
+print v(canl)
+print v(cc1)
+print v(cc2)
+print v(i2c_scl)
+print v(i2c_sda)
+print v(key1_n)
+print v(key2_n)
+print v(led_3v3_a)
+print v(led_a)
+print v(led_a_a)
+print v(led_b)
+print v(led_b_a)
+print v(led_c)
+print v(led_c_a)
+print v(led_can)
+print v(led_can_a)
+print v(led_err)
+print v(led_err_a)
+print v(led_stat)
+print v(led_stat_a)
+print v(mcp_int)
+print v(mcp_osc_in)
+print v(mcp_osc_out)
+print v(mcp_reset)
+print v(nrst)
+print v(osc_in)
+print v(osc_out)
+print v(pwr_led_a)
+print v(spi_cs)
+print v(spi_miso)
+print v(spi_mosi)
+print v(spi_sck)
+print v(swclk)
+print v(swdio)
+print v(usb_dm_con)
+print v(usb_dm_mcu)
+print v(usb_dp_con)
+print v(usb_dp_mcu)
+print v(vbus_in)
+print v(vbus_sense)
+print i(vsrc_j1_vbus_in)
+print i(vsu8)
+print @rr1[i]
+print @rr10[i]
+print @rr11[i]
+print @rr12[i]
+print @rr13[i]
+print @rr14[i]
+print @rr15[i]
+print @rr16[i]
+print @rr17[i]
+print @rr18[i]
+print @rr19[i]
+print @rr2[i]
+print @rr20[i]
+print @rr21[i]
+print @rr22[i]
+print @rr24[i]
+print @rr25[i]
+print @rr26[i]
+print @rr27[i]
+print @rr28[i]
+print @rr29[i]
+print @rr3[i]
+print @rr30[i]
+print @rr31[i]
+print @rr32[i]
+print @rr33[i]
+print @rr34[i]
+print @rr4[i]
+print @rr6[i]
+print @rr7[i]
+print @rr8[i]
+print @rr9[i]
+print @dled1[id]
+print @dled2[id]
+print @dled3[id]
+print @dled4[id]
+print @dled5[id]
+print @dled6[id]
+print @dled7[id]
+print @dled8[id]
+.endc
+.end

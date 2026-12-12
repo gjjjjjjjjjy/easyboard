@@ -32,6 +32,7 @@
 | `netProps.<网>.externalLoadMa` | 电源网在直流仿真工况中承担的外部负载。对外承诺 50 mA 时写 50。板载器件仍单独建模，`currentMa` 按内外总负载核算。 |
 | `netProps.<网>.typicalMa` | 持续电流，用于稳压器功耗与散热判断；不写时按 `currentMa`（偏保守） |
 | `netProps.<网>.voltageV` | 电压；名字里读不出时写（如 `VCC_MCU`） |
+| `netProps.<网>.switchingNode` | 已有模型的升降压器 L1/L2 开关节点可写 `true`。继续设置 `kind: "power"`、载流和线宽，按实际开关回路排布。直流稳态仿真只检查 VIN、VOUT 等电源轨，开关节点波形单独核对。 |
 | `netProps.<网>.source` | 这路电源的来源器件（多个连接器都接这路电源时指定，如 `J1`） |
 | `netProps.<网>.pour` | true / false：强制铺 / 不铺电源铜皮；一般不写，由规则判断（散热、≥ 1 A） |
 | `pcb.routing.differentialPairs[].router` | 默认 `planned`。指定 `native` 时，chamfer45 在嘉立创极速引擎实建、读回 P/N 网络组，按所选叠层的宽、距、外层和保护间距走该段。可与预布线区段混用。内联保护器件仍按 `path` 声明实际经过的焊盘。布线后用相同的实铜规则验收；原生引擎可能无法完成扇出、等长或分支。 |

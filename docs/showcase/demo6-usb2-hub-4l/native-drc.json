@@ -1,0 +1,71 @@
+{
+  "ready": true,
+  "components": 94,
+  "copperLayerIds": [
+    1,
+    15,
+    16,
+    2
+  ],
+  "tracksByLayer": {
+    "L1": 788,
+    "L2": 0,
+    "L3": 0,
+    "L4": 109
+  },
+  "arcsByLayer": {
+    "L1": 0,
+    "L2": 0,
+    "L3": 0,
+    "L4": 0
+  },
+  "viasByNet": {
+    "GND": 59,
+    "VBUS_UP": 6,
+    "$12N19": 3,
+    "3V3": 11,
+    "5V_EXT": 13,
+    "5V_F": 2,
+    "5V_PRE": 4,
+    "BB_L1": 2,
+    "BUSJ": 2,
+    "CC1": 2,
+    "CC2": 2,
+    "FAULT2": 2,
+    "ILIM1": 2,
+    "ILIM2": 2,
+    "LED1": 4,
+    "LED2": 4,
+    "LED_DRV": 4,
+    "OVCJ": 5,
+    "PWRJ": 6,
+    "Q1_GATE": 2,
+    "RESET_N": 2,
+    "TPS_EN": 8,
+    "TP_VBUS1": 3,
+    "TP_VBUS2": 3,
+    "VBUS1": 4,
+    "VBUS2": 2,
+    "VBUSM": 2,
+    "VIN_3V3": 6,
+    "XTAL_IN": 2,
+    "XTAL_OUT": 2
+  },
+  "pours": [
+    "$6N12/L1",
+    "GND/L3",
+    "GND/L2",
+    "5V_PRE/L1"
+  ],
+  "pourFills": {
+    "$6N12/L1": 6,
+    "5V_PRE/L1": 8,
+    "GND/L2": 49,
+    "GND/L3": 49
+  },
+  "regions": [],
+  "drc": {
+    "errors": 0,
+    "groups": []
+  }
+}

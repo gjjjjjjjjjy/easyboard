@@ -19,10 +19,10 @@
    "maxSkewMm": 1.0,
    "problems": [],
    "lengthsMm": [
-    7.8187,
-    7.0655
+    5.0622,
+    5.0622
    ],
-   "skewMm": 0.7532,
+   "skewMm": 0.0,
    "viaCounts": [
     0,
     0
@@ -32,7 +32,7 @@
    ],
    "referenceMisses": 0,
    "gapRangeMil": [
-    7.658,
+    8.0,
     8.0
    ],
    "transitions": []
@@ -139,15 +139,15 @@
        "from": "J1.A6",
        "to": "J1.B6",
        "padBranchMm": {
-        "D4.1": 7.6463,
-        "R10.1": 27.6738
+        "D4.1": 6.644,
+        "R10.1": 29.5412
        },
        "landEdgeToEdgeMm": 1.5736,
        "byEditorLayerMm": {
         "1": 1.5736
        },
        "throughViasOnPath": 0,
-       "otherCenterlinesMm": 27.6738,
+       "otherCenterlinesMm": 29.5412,
        "padsOnNetwork": [
         "D4.1",
         "J1.A6",
@@ -168,9 +168,9 @@
         "D4.1": 0.0,
         "J1.B6": 0.1499
        },
-       "landEdgeToEdgeMm": 29.0975,
+       "landEdgeToEdgeMm": 30.9649,
        "byEditorLayerMm": {
-        "1": 29.0975
+        "1": 30.9649
        },
        "throughViasOnPath": 0,
        "otherCenterlinesMm": 0.1499,
@@ -194,9 +194,9 @@
         "D4.1": 0.0,
         "J1.A6": 1.4237
        },
-       "landEdgeToEdgeMm": 27.8237,
+       "landEdgeToEdgeMm": 29.691,
        "byEditorLayerMm": {
-        "1": 27.8237
+        "1": 29.691
        },
        "throughViasOnPath": 0,
        "otherCenterlinesMm": 1.4237,
@@ -219,15 +219,15 @@
        "from": "J1.A7",
        "to": "J1.B7",
        "padBranchMm": {
-        "D5.1": 7.7962,
-        "R11.1": 27.8237
+        "D5.1": 6.7939,
+        "R11.1": 28.9378
        },
        "landEdgeToEdgeMm": 1.5736,
        "byEditorLayerMm": {
         "1": 1.5736
        },
        "throughViasOnPath": 0,
-       "otherCenterlinesMm": 27.8237,
+       "otherCenterlinesMm": 28.9378,
        "padsOnNetwork": [
         "D5.1",
         "J1.A7",
@@ -248,9 +248,9 @@
         "D5.1": 0.0,
         "J1.B7": 0.0
        },
-       "landEdgeToEdgeMm": 29.3973,
+       "landEdgeToEdgeMm": 30.5114,
        "byEditorLayerMm": {
-        "1": 29.3973
+        "1": 30.5114
        },
        "throughViasOnPath": 0,
        "otherCenterlinesMm": 0.0,
@@ -274,9 +274,9 @@
         "D5.1": 0.0,
         "J1.A7": 1.5736
        },
-       "landEdgeToEdgeMm": 27.8237,
+       "landEdgeToEdgeMm": 28.9378,
        "byEditorLayerMm": {
-        "1": 27.8237
+        "1": 28.9378
        },
        "throughViasOnPath": 0,
        "otherCenterlinesMm": 1.5736,
@@ -296,14 +296,14 @@
     },
     "orientations": {
      "A": {
-      "planarSkewMm": 0.2998,
+      "planarSkewMm": 0.4535,
       "viaCounts": [
        0,
        0
       ]
      },
      "B": {
-      "planarSkewMm": 0.0,
+      "planarSkewMm": 0.7532,
       "viaCounts": [
        0,
        0
@@ -335,10 +335,10 @@
      "maxSkewMm": 1.0,
      "problems": [],
      "lengthsMm": [
-      29.0975,
-      29.3973
+      30.9649,
+      30.5114
      ],
-     "skewMm": 0.2997,
+     "skewMm": 0.4535,
      "viaCounts": [
       0,
       0
@@ -373,10 +373,10 @@
      "maxSkewMm": 1.0,
      "problems": [],
      "lengthsMm": [
-      27.8237,
-      27.8237
+      29.691,
+      28.9378
      ],
-     "skewMm": 0.0,
+     "skewMm": 0.7532,
      "viaCounts": [
       0,
       0

@@ -1,4 +1,4 @@
-* EasyBoard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-r11
+* EasyBoard 电源网络模型：demo4-usb-control-r2 / usb-control-compact-next
 Rfuse_F1 vbus 5v 0.75
 Vsrc_J1_vbus src_vbus 0 DC 5
 Rsrc_J1_vbus src_vbus vbus 0.1

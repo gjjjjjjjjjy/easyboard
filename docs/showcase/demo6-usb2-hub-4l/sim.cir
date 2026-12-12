@@ -1,0 +1,241 @@
+* EasyBoard 电源网络模型：demo6-hispeed-hub / demo6-hispeed-hub-76x66
+Rfuse_F1 5v_in 5v_f 0.041
+Rpmos_Q1 5v_f 5v_pre 0.02
+Brect_D1 vbus_up vin_3v3 I=max(V(vbus_up,vin_3v3)-0.5,0)/0.001
+Brect_D3 5v_ext vin_3v3 I=max(V(5v_ext,vin_3v3)-0.5,0)/0.001
+Vsrc_J4_5v_in src_5v_in 0 DC 5
+Rsrc_J4_5v_in src_5v_in 5v_in 0.1
+Vsrc_J1_vbus_up src_vbus_up 0 DC 5
+Rsrc_J1_vbus_up src_vbus_up vbus_up 0.1
+Rswitch_u3_1 5v_ext switch_u3_1 0.135
+Vswitch_u3_1 switch_u3_1 vbus1 0
+Rswitch_u4_1 5v_ext switch_u4_1 0.135
+Vswitch_u4_1 switch_u4_1 vbus2 0
+BU2 u2_o 0 V = min(V(vin_3v3) - 0.25, 3.3)
+VsU2 u2_o 3v3 0
+FU2 vin_3v3 0 VsU2 1
+Bbb_u5 bb_u5_out 0 V=5.05
+Vbb_u5 bb_u5_out 5v_ext 0
+Bbb_u5_in 5v_pre 0 I=V(5v_ext)*I(Vbb_u5)/(max(V(5v_pre),0.5)*0.85)
+CC1 vbus_up 0 4.7e-06
+CC12 vin_3v3 0 1e-07
+CC13 3v3 0 1e-07
+CC14 reset_n 0 1e-07
+CC15 vbusm 0 1e-07
+CC16 5v_ext 0 1e-05
+CC17 5v_ext 0 1e-07
+CC18 vbus1 0 1e-05
+CC19 vbus1 0 1e-07
+CC2 vbus_up 0 1e-07
+CC20 5v_ext 0 1e-05
+CC21 5v_ext 0 1e-07
+CC22 vbus2 0 1e-05
+CC23 vbus2 0 1e-07
+CC24 vbus1 0 4.7e-05
+CC25 vbus1 0 4.7e-05
+CC26 vbus1 0 4.7e-05
+CC27 vbus2 0 4.7e-05
+CC28 vbus2 0 4.7e-05
+CC29 vbus2 0 4.7e-05
+CC30 5v_ext 0 4.7e-05
+CC31 5v_ext 0 2.2e-05
+CC32 5v_pre 0 1e-05
+CC33 5v_ext 0 2.2e-05
+CC34 5v_pre 0 1e-07
+CC35 5v_ext 0 2.2e-05
+CC4 5v_ext 0 4.7e-05
+CC5 5v_ext 0 4.7e-05
+CC6 5v_ext 0 1e-07
+CC7 vin_3v3 0 1e-05
+CC8 vin_3v3 0 1e-07
+CC9 3v3 0 1e-05
+DLED_G1 led_drv led_g1 Dled_g1
+.model Dled_g1 D(IS=4.576e-20 N=2)
+DLED_G2 led_drv led_g2 Dled_g2
+.model Dled_g2 D(IS=4.576e-20 N=2)
+DLED_R led_drv led_r Dled_r
+.model Dled_r D(IS=5.730e-27 N=2)
+RR1 cc1 0 5100
+Vlink_R10 usb_up_dp_c usb_up_dp DC 0
+Vlink_R11 usb_up_dm_c usb_up_dm DC 0
+Vlink_R12 usb_dn1_dp_c usb_dn1_dp DC 0
+Vlink_R13 usb_dn1_dm_c usb_dn1_dm DC 0
+Vlink_R14 usb_dn2_dp_c usb_dn2_dp DC 0
+Vlink_R15 usb_dn2_dm_c usb_dn2_dm DC 0
+RR16 3v3 ovcj 10000
+RR17 led_r 0 330
+RR18 led_g1 led1 330
+RR19 led_g2 led2 330
+RR2 cc2 0 5100
+RR22 ilim1 0 33000
+RR23 ilim2 0 33000
+RR24 tp_5vext 5v_ext 1000
+RR25 tp_vin3v3 vin_3v3 1000
+RR26 tp_3v3 3v3 1000
+RR27 tp_vbus1 vbus1 1000
+RR28 tp_vbus2 vbus2 1000
+RR30 busj 5v_ext 10000
+RR31 pwrj 3v3 100000
+RR32 tps_en 3v3 100000
+RR33 fault1 3v3 100000
+RR34 fault2 3v3 100000
+RR35 fb_5v 5v_ext 91000
+RR36 fb_5v 0 10000
+RR37 5v_pre 0 100000
+RR4 q1_gate 0 10000
+RR5 rext 0 2700
+RR6 3v3 reset_n 10000
+RR7 vbus_up vbusm 100000
+RR8 vbusm 0 100000
+RR9 0 busj 10000
+Vdrv_U1_22 drv_u1_22 0 DC 3.3
+Rdrv_U1_22 drv_u1_22 led_drv 25
+Vdrv_U1_23 drv_u1_23 0 DC 0
+Rdrv_U1_23 drv_u1_23 led1 25
+Vdrv_U1_24 drv_u1_24 0 DC 0
+Rdrv_U1_24 drv_u1_24 led2 25
+IU1_3v3 3v3 0 DC 0.062
+Iexternal_vbus1 vbus1 0 DC 0.5
+Iexternal_vbus2 vbus2 0 DC 0.5
+RLEAK_3v3 3v3 0 1e9
+RLEAK_5v_ext 5v_ext 0 1e9
+RLEAK_5v_f 5v_f 0 1e9
+RLEAK_5v_in 5v_in 0 1e9
+RLEAK_5v_pre 5v_pre 0 1e9
+RLEAK_bb_l1 bb_l1 0 1e9
+RLEAK_bb_l2 bb_l2 0 1e9
+RLEAK_busj busj 0 1e9
+RLEAK_cc1 cc1 0 1e9
+RLEAK_cc2 cc2 0 1e9
+RLEAK_fault1 fault1 0 1e9
+RLEAK_fault2 fault2 0 1e9
+RLEAK_fb_5v fb_5v 0 1e9
+RLEAK_ilim1 ilim1 0 1e9
+RLEAK_ilim2 ilim2 0 1e9
+RLEAK_led1 led1 0 1e9
+RLEAK_led2 led2 0 1e9
+RLEAK_led_drv led_drv 0 1e9
+RLEAK_led_g1 led_g1 0 1e9
+RLEAK_led_g2 led_g2 0 1e9
+RLEAK_led_r led_r 0 1e9
+RLEAK_ovcj ovcj 0 1e9
+RLEAK_pwrj pwrj 0 1e9
+RLEAK_q1_gate q1_gate 0 1e9
+RLEAK_reset_n reset_n 0 1e9
+RLEAK_rext rext 0 1e9
+RLEAK_tp_3v3 tp_3v3 0 1e9
+RLEAK_tp_5vext tp_5vext 0 1e9
+RLEAK_tp_vbus1 tp_vbus1 0 1e9
+RLEAK_tp_vbus2 tp_vbus2 0 1e9
+RLEAK_tp_vin3v3 tp_vin3v3 0 1e9
+RLEAK_tps_en tps_en 0 1e9
+RLEAK_usb_dn1_dm usb_dn1_dm 0 1e9
+RLEAK_usb_dn1_dm_c usb_dn1_dm_c 0 1e9
+RLEAK_usb_dn1_dp usb_dn1_dp 0 1e9
+RLEAK_usb_dn1_dp_c usb_dn1_dp_c 0 1e9
+RLEAK_usb_dn2_dm usb_dn2_dm 0 1e9
+RLEAK_usb_dn2_dm_c usb_dn2_dm_c 0 1e9
+RLEAK_usb_dn2_dp usb_dn2_dp 0 1e9
+RLEAK_usb_dn2_dp_c usb_dn2_dp_c 0 1e9
+RLEAK_usb_up_dm usb_up_dm 0 1e9
+RLEAK_usb_up_dm_c usb_up_dm_c 0 1e9
+RLEAK_usb_up_dp usb_up_dp 0 1e9
+RLEAK_usb_up_dp_c usb_up_dp_c 0 1e9
+RLEAK_vbus1 vbus1 0 1e9
+RLEAK_vbus2 vbus2 0 1e9
+RLEAK_vbus_up vbus_up 0 1e9
+RLEAK_vbusm vbusm 0 1e9
+RLEAK_vin_3v3 vin_3v3 0 1e9
+RLEAK_xtal_in xtal_in 0 1e9
+RLEAK_xtal_out xtal_out 0 1e9
+.control
+op
+print v(3v3)
+print v(5v_ext)
+print v(5v_f)
+print v(5v_in)
+print v(5v_pre)
+print v(bb_l1)
+print v(bb_l2)
+print v(busj)
+print v(cc1)
+print v(cc2)
+print v(fault1)
+print v(fault2)
+print v(fb_5v)
+print v(ilim1)
+print v(ilim2)
+print v(led1)
+print v(led2)
+print v(led_drv)
+print v(led_g1)
+print v(led_g2)
+print v(led_r)
+print v(ovcj)
+print v(pwrj)
+print v(q1_gate)
+print v(reset_n)
+print v(rext)
+print v(tp_3v3)
+print v(tp_5vext)
+print v(tp_vbus1)
+print v(tp_vbus2)
+print v(tp_vin3v3)
+print v(tps_en)
+print v(usb_dn1_dm)
+print v(usb_dn1_dm_c)
+print v(usb_dn1_dp)
+print v(usb_dn1_dp_c)
+print v(usb_dn2_dm)
+print v(usb_dn2_dm_c)
+print v(usb_dn2_dp)
+print v(usb_dn2_dp_c)
+print v(usb_up_dm)
+print v(usb_up_dm_c)
+print v(usb_up_dp)
+print v(usb_up_dp_c)
+print v(vbus1)
+print v(vbus2)
+print v(vbus_up)
+print v(vbusm)
+print v(vin_3v3)
+print v(xtal_in)
+print v(xtal_out)
+print i(vsrc_j4_5v_in)
+print i(vsrc_j1_vbus_up)
+print i(vsu2)
+print i(vbb_u5)
+print @rr1[i]
+print @rr16[i]
+print @rr17[i]
+print @rr18[i]
+print @rr19[i]
+print @rr2[i]
+print @rr22[i]
+print @rr23[i]
+print @rr24[i]
+print @rr25[i]
+print @rr26[i]
+print @rr27[i]
+print @rr28[i]
+print @rr30[i]
+print @rr31[i]
+print @rr32[i]
+print @rr33[i]
+print @rr34[i]
+print @rr35[i]
+print @rr36[i]
+print @rr37[i]
+print @rr4[i]
+print @rr5[i]
+print @rr6[i]
+print @rr7[i]
+print @rr8[i]
+print @rr9[i]
+print @dled_g1[id]
+print @dled_g2[id]
+print @dled_r[id]
+print i(vswitch_u3_1)
+print i(vswitch_u4_1)
+.endc
+.end

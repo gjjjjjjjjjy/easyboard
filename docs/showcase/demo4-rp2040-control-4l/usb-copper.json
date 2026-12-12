@@ -1,0 +1,277 @@
+{
+ "run": "compact-next/runs/20261212-003447-demo4-usb-control-r2-modify",
+ "spans": {
+  "DP.A": {
+   "net": "USB_DP_CON",
+   "mm": 3.3637,
+   "worstMm": 3.3637,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 3.3637,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": [
+      "J1.B6"
+     ]
+    }
+   ],
+   "error": null
+  },
+  "DP.B": {
+   "net": "USB_DP_CON",
+   "mm": 1.8923,
+   "worstMm": 1.8923,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 1.8923,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DM.A": {
+   "net": "USB_DM_CON",
+   "mm": 3.0148,
+   "worstMm": 3.0148,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 3.0148,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DM.B": {
+   "net": "USB_DM_CON",
+   "mm": 1.8923,
+   "worstMm": 1.8926,
+   "vias": 0,
+   "pathCount": 2,
+   "paths": [
+    {
+     "mm": 1.8923,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    },
+    {
+     "mm": 1.8926,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DP.ESD": {
+   "net": "$4N2662",
+   "mm": 3.8443,
+   "worstMm": 3.8443,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 3.8443,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DM.ESD": {
+   "net": "$4N2660",
+   "mm": 4.3147,
+   "worstMm": 4.3147,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 4.3147,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DP.SER": {
+   "net": "USB_DP",
+   "mm": 7.5719,
+   "worstMm": 7.5719,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 7.5719,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DM.SER": {
+   "net": "USB_DM",
+   "mm": 7.2961,
+   "worstMm": 7.2961,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 7.2961,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DP.BRIDGE": {
+   "net": "USB_DP_CON",
+   "mm": 1.4714,
+   "worstMm": 1.4714,
+   "vias": 0,
+   "pathCount": 1,
+   "paths": [
+    {
+     "mm": 1.4714,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  },
+  "DM.BRIDGE": {
+   "net": "USB_DM_CON",
+   "mm": 1.4758,
+   "worstMm": 1.4761,
+   "vias": 0,
+   "pathCount": 2,
+   "paths": [
+    {
+     "mm": 1.4758,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    },
+    {
+     "mm": 1.4761,
+     "vias": 0,
+     "layers": [
+      1
+     ],
+     "padsTouched": []
+    }
+   ],
+   "error": null
+  }
+ },
+ "method": "枚举同一网络里两个焊盘之间的全部简单路径；无替代值。mm=最短支路，worstMm=最不利支路",
+ "chain": {
+  "A": {
+   "dp": 14.7799,
+   "dm": 14.6256,
+   "skew": 0.1543,
+   "dpWorst": 14.7799,
+   "dmWorst": 14.6256,
+   "worstCaseSkew": 0.1543,
+   "segments": {
+    "DP.A": [
+     3.3637,
+     3.3637
+    ],
+    "DP.ESD": [
+     3.8443,
+     3.8443
+    ],
+    "DP.SER": [
+     7.5719,
+     7.5719
+    ],
+    "DM.A": [
+     3.0148,
+     3.0148
+    ],
+    "DM.ESD": [
+     4.3147,
+     4.3147
+    ],
+    "DM.SER": [
+     7.2961,
+     7.2961
+    ]
+   }
+  },
+  "B": {
+   "dp": 13.3085,
+   "dm": 13.5031,
+   "skew": -0.1946,
+   "dpWorst": 13.3085,
+   "dmWorst": 13.5034,
+   "worstCaseSkew": 0.1949,
+   "segments": {
+    "DP.B": [
+     1.8923,
+     1.8923
+    ],
+    "DP.ESD": [
+     3.8443,
+     3.8443
+    ],
+    "DP.SER": [
+     7.5719,
+     7.5719
+    ],
+    "DM.B": [
+     1.8923,
+     1.8926
+    ],
+    "DM.ESD": [
+     4.3147,
+     4.3147
+    ],
+    "DM.SER": [
+     7.2961,
+     7.2961
+    ]
+   }
+  }
+ },
+ "skewForward": 0.1543,
+ "skewForwardWorst": 0.1543,
+ "skewWorstReverse": 0.1949
+}

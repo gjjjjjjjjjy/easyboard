@@ -1,0 +1,95 @@
+{
+ "gerber": "runs/20261211-231916-BoardRevC-release/release/BoardRevC_gerber.zip",
+ "singlePoint": {
+  "cli": "--local G1 15.4229 29.6672 --vss GTL 26.2484 33.2511 --main G2 10.16 38.1 --cut GTL 26.114 32.501 26.383 34.002",
+  "componentsBeforeCut": {
+   "C7": 111,
+   "C8": 111,
+   "C4.2": 111,
+   "U1.8": 111,
+   "C5.2": 111,
+   "main": 111
+  },
+  "allOnePieceBeforeCut": true,
+  "witnessC7ToMain": {
+   "connected": true,
+   "sameCopperPiece": false,
+   "crossings": [
+    {
+     "fromLayer": "G1",
+     "toLayer": "GTL",
+     "holeCenterMm": [
+      26.28138,
+      31.66974
+     ]
+    },
+    {
+     "fromLayer": "GTL",
+     "toLayer": "G2",
+     "holeCenterMm": [
+      26.24836,
+      34.50184
+     ]
+    }
+   ]
+  },
+  "componentsAfterCut": {
+   "C7": 111,
+   "C8": 111,
+   "C4.2": 111,
+   "main": 177
+  },
+  "isolatedAfterCut": true,
+  "c7AndC8Together": true,
+  "single_point_pass": true
+ },
+ "decoupling": {
+  "C4.1_3V3_to_U1.9": {
+   "connected": true,
+   "sameCopperPiece": true,
+   "crossings": []
+  },
+  "C4.2_to_U1.8": {
+   "connected": true,
+   "sameCopperPiece": true,
+   "crossings": []
+  },
+  "C5.2_to_main": {
+   "connected": true,
+   "sameCopperPiece": false,
+   "crossings": [
+    {
+     "fromLayer": "GTL",
+     "toLayer": "G2",
+     "holeCenterMm": [
+      21.53056,
+      30.8991
+     ]
+    }
+   ]
+  }
+ },
+ "referenceGap": {
+  "OSC_IN": {
+   "refLayer": "G1",
+   "maxVoidMm": 2.649,
+   "at": [
+    24.75,
+    33.15
+   ]
+  },
+  "NRST": {
+   "refLayer": "G1",
+   "maxVoidMm": 0.306,
+   "at": [
+    25.7,
+    30.86
+   ]
+  },
+  "CAN_RX(GBL)": {
+   "refLayer": "G2",
+   "maxVoidMm": 0.0,
+   "at": null
+  }
+ }
+}

@@ -1,4 +1,4 @@
-# 发版核对：demo6-hispeed-hub
+# 发版核对：demo6-hispeed-hub-76x66
 
 结果：通过
 
@@ -6,10 +6,12 @@
 | --- | --- | --- |
 | warn | SI01 | 编辑器/订板目标厚度不同（mm）：PP 7628 1.51/0.2104, L2 铜 0.035/0.0152, 芯板 0.01182/1.065, L3 铜 0.035/0.0152, PP 7628 0.01182/0.2104。下单需指定 JLC04161H-7628，阻抗尚未实测 |
 | info | R22 | 通孔器件不会被贴片，需自己焊接或另选插件服务：J1、J2、J3、J4、J5 |
-| info | R30 | BOM 30 种料：基础库 17、扩展库 13。扩展库每种另收一次换料费，与用量无关（金额以下单页为准）[DFM-02] |
-| info | R30 | 扩展库：C211775（D1,D3）；C143135（D2）；C436349（D4,D5,D6,D7,D8,D9）；C553930（F1）；C2988369（J1）；C456018（J2,J3）；C381116（J4）；C492405（J5）；C5122042（Q1）；C9359（U1）；C51118（U2）；C130055（U3,U4）；C133334（Y1） |
+| info | R30 | BOM 35 种料：基础库 17、扩展库 18。扩展库每种另收一次换料费，与用量无关（金额以下单页为准）[DFM-02] |
+| info | R30 | 扩展库：C105212（C31,C33,C35）；C128855（C32）；C211775（D1,D3）；C143135（D2）；C436349（D4,D5,D6,D7,D8,D9）；C553930（F1）；C2988369（J1）；C456018（J2,J3）；C381116（J4）；C492405（J5）；C329533（L1）；C5122042（Q1）；C208955（R35）；C9359（U1）；C51118（U2）；C130055（U3,U4）；C2845237（U5）；C133334（Y1） |
+| info | R30 | C105212（C31,C33,C35）可换成基础库 C12891 CL31A226KAHNNNE（X5R ±10% 25V）：同值同封装，省一种换料费（原件不在常用器件表，耐压 / 介质 / 功率需自己核对） |
+| info | R30 | C128855（C32）可换成基础库 C13585 CL31A106KBHNNNE（X5R ±10% 50V）：同值同封装，省一种换料费（原件不在常用器件表，耐压 / 介质 / 功率需自己核对） |
 
-来源：板子 demo6-hispeed-hub（PCB 51e75b72a1bc1422）由运行 `20261210-172955-demo6-hispeed-hub-modify` 生成，规格指纹 6b44d3a5c9d8e31c，与给定规格一致
+来源：板子 demo6-hispeed-hub-76x66（PCB 5b3fec400218919d）由运行 `20261212-004752-demo6-hispeed-hub-final-verified` 生成，规格指纹 46213ebf5d6fcf44，与给定规格一致
 
 ## 板厂叠层与工程回读
 
@@ -29,12 +31,12 @@
 
 下单文件（同目录）：
 
-- demo6-hispeed-hub_gerber.zip
-- demo6-hispeed-hub_BOM.csv
-- demo6-hispeed-hub_BOM.utf8.csv
-- demo6-hispeed-hub_CPL.csv
-- demo6-hispeed-hub_CPL.utf8.csv
-- demo6-hispeed-hub.356a
+- demo6-hispeed-hub-76x66_gerber.zip
+- demo6-hispeed-hub-76x66_BOM.csv
+- demo6-hispeed-hub-76x66_BOM.utf8.csv
+- demo6-hispeed-hub-76x66_CPL.csv
+- demo6-hispeed-hub-76x66_CPL.utf8.csv
+- demo6-hispeed-hub-76x66.356a
 - impedance.json
 
 说明：Gerber 与钻孔来自编辑器一键导出的默认设置；BOM 与坐标文件的原始文件是 UTF-16，`.utf8.csv` 为同内容的 UTF-8 副本。换料费、贴片类型见 hardware/manufacturing.md 的 DFM-02，盘中孔见 DFM-03，坐标与旋转角见 DFM-05。

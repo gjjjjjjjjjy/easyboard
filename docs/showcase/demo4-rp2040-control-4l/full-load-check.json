@@ -1,0 +1,200 @@
+{
+ "run": "20261212-003447-demo4-usb-control-r2-modify",
+ "ok": true,
+ "items": [
+  [
+   "Qwiic J2 对外",
+   "3V3",
+   100.0,
+   "DESIGN.md 对外承诺（externalLoadMa 150 的 100）"
+  ],
+  [
+   "GPIO J3 对外",
+   "3V3",
+   50.0,
+   "DESIGN.md 对外承诺（externalLoadMa 150 的 50）"
+  ],
+  [
+   "Flash U3 页编程",
+   "3V3",
+   25.0,
+   "W25Q128JV 手册 ICC5 最大 25 mA（ICC3 读 20 mA 更小）"
+  ],
+  [
+   "RP2040 IOVDD+USB_VDD+ADC_AVDD",
+   "3V3",
+   6.5,
+   "RP2040 手册表 658 最大平均：4.3 + 2.0；ADC_AVDD 0.2 为假设"
+  ],
+  [
+   "I2C 上拉（SDA/SCL 同时为低）",
+   "3V3",
+   2.9999999999999996,
+   "R5/R6 2.2 kΩ，3.3 V/2.2 kΩ × 2"
+  ],
+  [
+   "LED1+LED2",
+   "3V3",
+   2.6500000000000004,
+   "同版 sim.log 工作点 1.34 + 1.31 mA"
+  ],
+  [
+   "RP2040 片内 VREG 静态（Iq）",
+   "3V3",
+   1.0,
+   "手册未给，按 1 mA 假设（不等于核心电流）"
+  ]
+ ],
+ "coreMa": 16.6,
+ "i3v3": 204.75,
+ "i5v": 205.25,
+ "ivbus": 206.05015,
+ "voltages": {
+  "vbus": 4.979394985,
+  "5v": 4.825457485
+ },
+ "rows": [
+  {
+   "ok": true,
+   "item": "VBUS（连接器，满载）",
+   "expect": "4.979 V",
+   "got": 4.979445,
+   "note": "5.000 V 源 − 0.1 Ω 源内阻 × I_VBUS；sim 同样含 D1 0.8 mA"
+  },
+  {
+   "ok": true,
+   "item": "5V（F1 之后）",
+   "expect": "4.825 V",
+   "got": 4.825884,
+   "note": "VBUS − 0.75 Ω × I_5V。sim.cir 没有 LDO 静态 0.5 mA 支路，故 sim 的 5V 电流比逐项少 0.5 mA，电压反而高 0.0004 V（这个 0.5 mA 只在逐项表里）"
+  },
+  {
+   "ok": true,
+   "item": "3V3 满载总电流",
+   "expect": "204.75 mA",
+   "got": 204.7487,
+   "note": "sim = external 150 + 注入的分摊量 36.81（IU3_3v3 一条恒流源）+ 内核 16.6 + LED1 1.34。注意：36.81 是按逐项表反推后写进 sim.cir 的**分摊注入**，不是引擎自己逐项建模出来的，所以「sim 总量 = 逐项表」是构造出来的，不是独立验证；真正独立的验证是逐项表本身与手册值"
+  },
+  {
+   "ok": true,
+   "item": "3V3 对设计上限 300 mA",
+   "expect": "≤ 300 mA",
+   "got": "204.7 mA",
+   "note": "netProps.3V3.currentMa"
+  },
+  {
+   "ok": true,
+   "item": "1V1 内核电流（不是 1.1 nA 漏电）",
+   "expect": "16.6 mA ≤ 100 mA",
+   "got": 16.6,
+   "note": "16.6 mA 是 RP2040 手册表 658 的 DVDD 最大平均；这里借 externalLoadMa 字段当「板载内核负载」的入口，因为引擎只认这一个入口（字段名对外不准确，见 REVIEW.md C7）"
+  },
+  {
+   "ok": true,
+   "item": "3V3 稳压值",
+   "expect": "3.300 V",
+   "got": 3.3,
+   "note": "LDL1117S33R 固定输出 ±5 %"
+  },
+  {
+   "ok": true,
+   "item": "U2 LDO 压差余量",
+   "expect": "≥ 0.6 V",
+   "got": "1.525 V",
+   "note": "目录 600 mV @1.2 A"
+  },
+  {
+   "ok": true,
+   "item": "U2 LDO 输出电流",
+   "expect": "≤ 1200 mA",
+   "got": "204.8 mA",
+   "note": "目录 1.2 A"
+  },
+  {
+   "ok": true,
+   "item": "U2 LDO 耗散（SOT-223）",
+   "expect": "—",
+   "got": "0.312 W",
+   "note": "按逐项 204.75 mA（不是 typicalMa 186.81）算；结温需按实际 θJA 与壳温复算，本轮只算耗散"
+  },
+  {
+   "ok": true,
+   "item": "U1 VREG 耗散",
+   "expect": "—",
+   "got": "0.037 W",
+   "note": "(3.3−1.1) V × 16.6 mA；r11 的 0.000 W 是模型产物"
+  },
+  {
+   "ok": true,
+   "item": "F1 占 Ihold",
+   "expect": "≤ 500 mA",
+   "got": "205.2 mA（41 %）",
+   "note": "目录 500mA；Itrip 1000 mA"
+  },
+  {
+   "ok": true,
+   "item": "Flash U3 VCC",
+   "expect": "2.7–3.6 V",
+   "got": "3.30 V",
+   "note": "目录 2.7V~3.6V"
+  },
+  {
+   "ok": true,
+   "item": "RP2040 DVDD",
+   "expect": "1.05–1.16 V",
+   "got": "1.10 V",
+   "note": "手册表 655"
+  },
+  {
+   "ok": true,
+   "item": "RP2040 IOVDD / USB_VDD",
+   "expect": "3.135–3.63 V",
+   "got": "3.30 V",
+   "note": "手册表 655"
+  },
+  {
+   "ok": true,
+   "item": "RP2040 VREG_VIN",
+   "expect": "1.62–3.63 V",
+   "got": "3.30 V",
+   "note": "手册表 655"
+  },
+  {
+   "ok": true,
+   "item": "U4.5 VBUS 钳位端",
+   "expect": "0–5.25 V",
+   "got": "4.979 V",
+   "note": "目录 Vrwm 5.25V；sim 有同一项检查"
+  },
+  {
+   "ok": true,
+   "item": "D1 TVS 工作点",
+   "expect": "≤ Vrwm 5 V",
+   "got": "4.979 V",
+   "note": "目录 Vrwm 5V、漏电 800uA；VBUS 5.25 V 上限时漏电会更大，属实测项"
+  },
+  {
+   "ok": true,
+   "item": "VBUS 对设计上限 300 mA",
+   "expect": "≤ 300 mA",
+   "got": "206.1 mA",
+   "note": "netProps.VBUS.currentMa"
+  },
+  {
+   "ok": true,
+   "item": "3V3 若按 IOVDD 上界（Popcorn 35.5 mA）算的总量",
+   "expect": "—",
+   "got": "235.95 mA",
+   "note": "上界情形：仍 < 300 mA 设计值与 F1 的 Ihold 500 mA；本轮 204.75 用的是 BOOTSEL-Active 的 4.3 mA"
+  }
+ ],
+ "simValues": {
+  "vbus": 4.979445,
+  "5v": 4.825884,
+  "3v3": 3.3,
+  "1v1": 1.1,
+  "i_ldo": 0.2047487,
+  "i_vreg": 0.0166,
+  "i_src": -0.205549
+ }
+}

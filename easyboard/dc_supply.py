@@ -86,23 +86,51 @@ def supply_paths(spec, pins, parts, rails, node, values, *, symbol_names=None):
     return elements, notes, components, links, directed_outputs, series_devices, unresolved
 
 
-def tps630702_dc(ref, pins, params, values, is_ground):
-    """TI SLVSC58B §§8.4, 9. VIN, VOUT, LX pins verified for RNM adjustable TPS630702."""
+# TI SLVSC58B (TPS630702 RNM) and SLVSEU9D (TPS63802 DLA), pin tables and electrical characteristics.
+BUCK_BOOST_DC = {
+    "C2071354": {
+        "model": "TPS630702", "vin": "12", "vout": "7", "en": "14", "fb": "5",
+        "ground": ("4", "10", "15"), "switch": ("9", "11"), "straps": ("1", "3"),
+        "vref": .8, "startup": (3., 16.), "output": (2.5, 9.), "enable_high": .83,
+    },
+    "C2845237": {
+        "model": "TPS63802", "vin": "10", "vout": "6", "en": "1", "fb": "4",
+        "ground": ("3", "8"), "switch": ("7", "9"), "straps": ("2",),
+        "vref": .5, "startup": (1.8, 5.5), "output": (1.8, 5.2), "enable_high": 1.2,
+        "max_fb_bottom_ohm": 100_000, "ground_neck_mil": 8.0,
+    },
+}
+
+
+def buck_boost_dc(ref, lcsc, pins, rails, params, values, is_ground):
+    """Derive a loaded DC model from the wired sense divider and switching inductor."""
+    device = BUCK_BOOST_DC[lcsc]
     ps = pins[ref]
-    needed = {"1","3","4","5","7","9","10","11","12","14","15"}
-    if not needed <= ps.keys() or not all(is_ground(ps[k]) for k in ("4","10","15")):
-        return {}, f"{ref} 可调 TPS630702 稳态模型需要电源和反馈脚齐全、GND/PGND 接地、VSEL 为低"
-    sw = {ps["9"], ps["11"]}
-    inductors = [r for r,p in pins.items() if r.startswith("L") and len(p)==2 and set(p.values())==sw]
-    if len(sw)!=2 or len(inductors)!=1:
+    needed = {device[k] for k in ("vin", "vout", "en", "fb")} | set(device["ground"] + device["switch"] + device["straps"])
+    model = device["model"]
+    if not needed <= ps.keys() or not all(is_ground(ps[pin]) for pin in device["ground"]):
+        return {}, f"{ref} {model} 需要电源、反馈、开关和模式脚齐全，GND/PGND/AGND 接地"
+    fb, out = ps[device["fb"]], ps[device["vout"]]
+    grounds = {ps[pin] for pin in device["ground"]}
+    sw = {ps[pin] for pin in device["switch"]}
+    inductors = [r for r, p in pins.items() if r.startswith("L") and len(p) == 2 and set(p.values()) == sw]
+    if len(sw) != 2 or len(inductors) != 1:
         return {}, f"{ref} 的 L1 和 L2 开关脚之间应有一颗电感"
-    def divider(end):
-        return [r for r,p in pins.items() if r.startswith("R") and len(p)==2 and set(p.values())=={ps["5"], end}]
-    upper, lower = divider(ps["7"]), divider(ps["4"])
-    if len(upper)!=1 or len(lower)!=1:
+    if sw & set(rails):
+        return {}, f"{ref} 的 L1 和 L2 是开关网络，需要指定实际载流与线宽，电源轨电压检查不适用"
+    if fb in {out, ps[device["vin"]], *grounds}:
+        return {}, f"{ref} 的 FB 须接到独立反馈分压节点"
+    upper = [r for r, p in pins.items() if r.startswith("R") and len(p) == 2 and set(p.values()) == {fb, out}]
+    lower = [r for r, p in pins.items() if r.startswith("R") and len(p) == 2
+             and fb in p.values() and (set(p.values()) - {fb}) & grounds]
+    if len(upper) != 1 or len(lower) != 1:
         return {}, f"{ref} 的 VOUT、FB、GND 之间未找到唯一反馈分压"
     rt = values(params(upper[0]).get("Value"))
     rb = values(params(lower[0]).get("Value"))
-    if len(rt)!=1 or len(rb)!=1 or min(rt[0],rb[0])<=0:
+    if len(rt) != 1 or len(rb) != 1 or min(rt[0], rb[0]) <= 0:
         return {}, f"{ref} 的反馈电阻阻值缺失或不适用于该分压模型"
-    return {"vout":.8*(1+rt[0]/rb[0]),"top":upper[0],"bottom":lower[0],"enable":ps["14"]}, ""
+    if "max_fb_bottom_ohm" in device and rb[0] > device["max_fb_bottom_ohm"]:
+        return {}, f"{ref} 的 FB 下臂电阻超过 {device['max_fb_bottom_ohm'] / 1000:g} kΩ"
+    return {"vout": device["vref"] * (1 + rt[0] / rb[0]), "top": upper[0], "bottom": lower[0],
+            "enable": ps[device["en"]], "model": model, "vref": device["vref"], "startup": device["startup"],
+            "output": device["output"], "enableHigh": device["enable_high"], "efficiency": .85}, ""

@@ -1,0 +1,218 @@
+[
+ {
+  "net": "3V3",
+  "from": "C8.1",
+  "to": "U1.22",
+  "connectedReadback": true,
+  "lenMm": 2.1398,
+  "landEdgeMm": 2.1398,
+  "vias": 0,
+  "layers": [
+   1
+  ],
+  "snaps": 3,
+  "hops": [
+   {
+    "layer": 1,
+    "from": [
+     944.95,
+     452.7495
+    ],
+    "to": [
+     940.9345,
+     452.7495
+    ],
+    "lenMm": 0.102
+   },
+   {
+    "layer": 1,
+    "from": [
+     940.9345,
+     452.7495
+    ],
+    "to": [
+     923.218,
+     470.466
+    ],
+    "lenMm": 0.6364
+   },
+   {
+    "layer": 1,
+    "from": [
+     923.218,
+     470.466
+    ],
+    "to": [
+     923.218,
+     478.34
+    ],
+    "lenMm": 0.2
+   },
+   {
+    "layer": 1,
+    "from": [
+     923.218,
+     478.34
+    ],
+    "to": [
+     917.3125,
+     484.2455
+    ],
+    "lenMm": 0.2121
+   },
+   {
+    "layer": 1,
+    "from": [
+     917.3125,
+     484.2455
+    ],
+    "to": [
+     913.3755,
+     490.151
+    ],
+    "lenMm": 0.1803
+   },
+   {
+    "layer": 1,
+    "from": [
+     913.3755,
+     490.151
+    ],
+    "to": [
+     913.3755,
+     522.0
+    ],
+    "lenMm": 0.809
+   }
+  ],
+  "padEdgeToPadEdgeMm": 2.1398,
+  "camWitness": {
+   "connected": true,
+   "sameCopperPiece": true,
+   "crossings": [],
+   "yFlipped": false
+  },
+  "camViaCrossings": 0,
+  "camLayers": null
+ },
+ {
+  "net": "3V3",
+  "from": "C15.1",
+  "to": "U1.43",
+  "connectedReadback": true,
+  "lenMm": 1.3421,
+  "landEdgeMm": 1.3421,
+  "vias": 0,
+  "layers": [
+   1
+  ],
+  "snaps": 1,
+  "hops": [
+   {
+    "layer": 1,
+    "from": [
+     1025.1,
+     854.8
+    ],
+    "to": [
+     1019.7,
+     849.4
+    ],
+    "lenMm": 0.194
+   },
+   {
+    "layer": 1,
+    "from": [
+     1019.7,
+     849.4
+    ],
+    "to": [
+     1019.7,
+     815.3
+    ],
+    "lenMm": 0.8661
+   },
+   {
+    "layer": 1,
+    "from": [
+     1019.7,
+     815.3
+    ],
+    "to": [
+     1011.85,
+     807.45
+    ],
+    "lenMm": 0.282
+   }
+  ],
+  "padEdgeToPadEdgeMm": 1.3421,
+  "camWitness": {
+   "connected": true,
+   "sameCopperPiece": true,
+   "crossings": [],
+   "yFlipped": false
+  },
+  "camViaCrossings": 0,
+  "camLayers": null
+ },
+ {
+  "net": "1V1",
+  "from": "C12.1",
+  "to": "U1.23",
+  "connectedReadback": true,
+  "lenMm": 3.2546,
+  "landEdgeMm": 3.2546,
+  "vias": 0,
+  "layers": [
+   1
+  ],
+  "snaps": 0,
+  "hops": [
+   {
+    "layer": 1,
+    "from": [
+     1021.35,
+     474.4
+    ],
+    "to": [
+     949.1,
+     474.4
+    ],
+    "lenMm": 1.8351
+   },
+   {
+    "layer": 1,
+    "from": [
+     949.1,
+     474.4
+    ],
+    "to": [
+     929.1,
+     494.4
+    ],
+    "lenMm": 0.7184
+   },
+   {
+    "layer": 1,
+    "from": [
+     929.1,
+     494.4
+    ],
+    "to": [
+     929.1,
+     522.0
+    ],
+    "lenMm": 0.701
+   }
+  ],
+  "padEdgeToPadEdgeMm": 3.2546,
+  "camWitness": {
+   "connected": true,
+   "sameCopperPiece": true,
+   "crossings": [],
+   "yFlipped": false
+  },
+  "camViaCrossings": 0,
+  "camLayers": null
+ }
+]
