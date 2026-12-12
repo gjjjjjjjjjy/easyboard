@@ -54,5 +54,9 @@
   "steps": 31,
   "thumb": "board_top.svg",
   "order": 9.1,
-  "family": "demo6"
+  "family": "demo6",
+  "placement": {
+    "model": 33,
+    "script": 21
+  }
 }

@@ -53,6 +53,12 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .kpi .v{font-size:26px;font-weight:800;line-height:1.25;margin-top:2px}
 .kpi .d{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:4px}
 .kpi.good .v{color:var(--ok)}
+.placement{margin-top:16px;padding:18px 20px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.placement .split{display:flex;flex-wrap:wrap;align-items:center;gap:6px 28px}
+.placement .split b{color:var(--ok);font-size:19px;white-space:nowrap}
+.placement p{font-size:14px;color:var(--muted);margin:6px 0 0}
+.card .split{font-size:14px;margin-top:8px}
+.card .split strong{color:var(--ok)}
 
 main section.wrap{margin-top:76px}
 main .band+section.wrap{margin-top:64px}

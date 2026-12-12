@@ -88,6 +88,26 @@ class ShowcaseTest(unittest.TestCase):
             self.assertEqual([card.split("/")[0] for card in cards],
                              ["demo1-ds", "demo2-ds", "demo6-luna", "demo10-ds"])
 
+    def test_placement_sources_on_preserved_layout(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.make_run(root)
+            meta = root / "meta.json"
+            meta.write_text(json.dumps({"slug": "demo1-test", "model": "DeepSeek", "title": "USB",
+                                        "wish": "USB", "automaticPlacement": True, "placementRun": "original"}))
+            plan = root / "original/pcb_plan.json"
+            plan.parent.mkdir()
+            for rules, expected in [(["P1 板子中央", "P2 板边"], (0, 2)),
+                                    (["P0 指定坐标", "P1 提示坐标"], (2, 0)),
+                                    (["P1 提示坐标", "P5"], (1, 1))]:
+                plan.write_text(json.dumps({"placements": [{"rule": r} for r in rules]}))
+                page = build_entry(run, meta, root / "site")
+                entry = json.loads((page.parent / "entry.json").read_text())
+                self.assertEqual(entry["placement"], dict(zip(("model", "script"), expected)))
+                self.assertIn("没有人工摆放", page.read_text())
+                self.assertIn(f"模型给定 {expected[0]} 件 · 脚本计算 {expected[1]} 件",
+                              (root / "site/index.html").read_text())
+
     def test_entry_and_index(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

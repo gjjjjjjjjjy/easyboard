@@ -19,7 +19,7 @@
 <div class="kpi"><div class="k">端口输出</div><div class="v num">5.028 V</div><div class="d">每个 USB-A，双口同时 500 mA 模型工况</div></div>
 <div class="kpi"><div class="k">器件数量</div><div class="v num">54 件</div></div>
 <div class="kpi good"><div class="k">制造包</div><div class="v num">同版核对通过</div><div class="d">Gerber / BOM / CPL / IPC</div></div>
-</div></div>
+</div><div class="placement"><div class="split num"><strong>自动布局 · 共 54 件</strong><span>模型在规格中给出坐标 <b>33 件</b></span><span>EasyBoard 排布脚本计算坐标 <b>21 件</b></span></div><p>模型调用 EasyBoard 完成全部器件的摆放，过程中没有人工摆放。按排布时的坐标来源统计，模型写入规格的坐标也可以借助脚本计算。只指定板边或相邻关系的器件归入脚本计算。</p></div></div>
 <section class="wrap"><h2>双口同时负载仿真</h2><p>直流模型同时在 VBUS_A1 和 VBUS_A2 各接 500 mA 外部负载。结果：5V_IN 为 4.871 V，5V_BOOST 为 5.0954 V，3V3 为 3.300 V，两个 USB-A 输出均为 5.028 V。入口电流模型为 1292.1 mA / 1500 mA 设计预算；升压器支路为 1230.7 mA。升压器损耗 0.899 W 是按 85% 效率估算，不代表实测温升或结温。</p><p>每个下游口有独立 TPS2553 负载开关，输出额定设计预算各 640 mA；模型按使能、稳态导通电阻 0.135 Ω 运行。仿真未覆盖启动和限流瞬态、热插拔跌落、反向电流、USB 枚举或通信。</p><p><a href="power-simulation.md">完整逐项仿真结果和假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器原始输出</a></p></section>
 <section class="wrap"><h2>USB 走线核对</h2><p>原生检查的三组差分区段均满足设定的线宽、线距、等长、参考地与换层回流规则，线宽 6.7 mil、信号过孔为 0。上行 USB-C 到 Hub 在插向 A 下 DP/DN 为 20.367/20.618 mm（偏差 0.251 mm），插向 B 各 19.093 mm；下行到 USB-A 1 为 25.671 mm，下行到 USB-A 2 为 26.707 mm。以上是 PCB 几何检查，不是差分阻抗、眼图或 480 Mbps 实际链路认证。样板需按 JLC04161H-3313 指定叠层制作，再测阻抗并进行 USB 2.0 高速通信验证。</p></section>
 <section class="wrap"><h2>布线总览</h2><figure><a href="pcb_routed.png"><img src="pcb_routed.png" loading="lazy" alt="四层 PCB 布线总览"></a><figcaption>四层走线与过孔，点击查看原图。</figcaption></figure></section>

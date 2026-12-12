@@ -1,4 +1,5 @@
 {
+ "automaticPlacement": true,
  "slug": "demo4-rp2040-luna",
  "family": "demo4",
  "model": "GPT-6 Luna",

@@ -7,7 +7,7 @@
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
   · meta.json：{slug, title, wish, dialog?（原话之后、结果之前的确认问答：[{role: user|agent, text}]）, releaseRun?（下单文件由另一次 release 运行导出时给出其运行目录）, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
                 stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（Demo 按编号升序，同题版本和未编号项目按 order 从大到小排列）,
-                showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
+                placementRun?（沿用摆位的原排布运行目录）, automaticPlacement?（确认无人工摆放的展示）, showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def _e(s) -> str:
     return html.escape(str(s), quote=True)
 
 
-def load_run(run_dir: Path, release_run: Path | None = None) -> dict:
+def load_run(run_dir: Path, release_run: Path | None = None, placement_run: Path | None = None) -> dict:
     """release_run：下单文件由另一次 `easyboard release` 运行导出时，给出那次的运行目录（发版步骤与文件从那里取）。"""
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
     mk = lambda s, rd, suffix="": {"name": s["name"], "label": STEP_LABELS.get(s["name"], s["name"]) + suffix, "ok": bool(s.get("ok")),
@@ -105,12 +105,11 @@ def load_run(run_dir: Path, release_run: Path | None = None) -> dict:
         if p.suffix == ".csv" and "bom" in p.name.lower() and ".utf8." not in p.name and p.exists():
             from .release import decode_text, parse_bom
             bom = parse_bom(decode_text(p.read_bytes()))
+    plan = (placement_run if placement_run is not None else run_dir) / "pcb_plan.json"
     placed = []
-    try:
-        placed = json.loads((run_dir / "pcb_plan.json").read_text(encoding="utf-8")).get("placements") or []
-    except (OSError, ValueError):
-        pass
-    pinned = sum(1 for x in placed if str(x.get("rule", "")).startswith(("P0", "P1 提示坐标")))
+    if placement_run is not None or plan.is_file():
+        placed = json.loads(plan.read_text(encoding="utf-8"))["placements"]
+    pinned = sum(x["rule"] in ("P0 指定坐标", "P1 提示坐标") for x in placed)
     return {"report": report, "steps": steps, "by": by, "bom": bom, "relDir": rel_dir, "releaseSteps": release_steps, "pinned": pinned,
             "placed": len(placed), "layers": layer_count(report)}
 
@@ -154,8 +153,8 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
                 if count:
                     verdict = count[0]
         out.append(("电源仿真", verdict, detail))
-    if run.get("pinned"):
-        out.append(("器件位置", f"规格指定 {run['pinned']}/{run['placed']}", "坐标由模型写在规格里（atMm），程序核对重叠与间距；其余按规则排布"))
+    if run.get("placed"):
+        out.append(("器件数量", f"{run['placed']} 件", ""))
     if "plan_routing" in by:
         m = re.search(r"直连 (\d+)/(\d+)", by["plan_routing"]["summary"])
         if m:
@@ -250,6 +249,12 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .kpi .v{font-size:26px;font-weight:800;line-height:1.25;margin-top:2px}
 .kpi .d{font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:4px}
 .kpi.good .v{color:var(--ok)}
+.placement{margin-top:16px;padding:18px 20px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.placement .split{display:flex;flex-wrap:wrap;align-items:center;gap:6px 28px}
+.placement .split b{color:var(--ok);font-size:19px;white-space:nowrap}
+.placement p{font-size:14px;color:var(--muted);margin:6px 0 0}
+.card .split{font-size:14px;margin-top:8px}
+.card .split strong{color:var(--ok)}
 
 main section.wrap{margin-top:76px}
 main .band+section.wrap{margin-top:64px}
@@ -518,6 +523,27 @@ def _design_sections(design: dict, board_mm: list[float], meta_dir: Path, run_di
             f'<p class="case-detail">{_e(design["layoutNote"])}</p></section>')
 
 
+def _placement_html(counts):
+    model, script = counts["model"], counts["script"]
+    return ('<div class="placement"><div class="split num">'
+            f'<strong>自动布局 · 共 {model + script} 件</strong>'
+            f'<span>模型在规格中给出坐标 <b>{model} 件</b></span>'
+            f'<span>EasyBoard 排布脚本计算坐标 <b>{script} 件</b></span></div>'
+            '<p>模型调用 EasyBoard 完成全部器件的摆放，过程中没有人工摆放。按排布时的坐标来源统计，'
+            '模型写入规格的坐标也可以借助脚本计算。只指定板边或相邻关系的器件归入脚本计算。</p></div>')
+
+
+def _placement_lines(variants):
+    lines = []
+    for v in variants:
+        if "placement" in v:
+            counts = v["placement"]
+            model, script = counts["model"], counts["script"]
+            lines.append(f'<div class="split num"><strong>{_e(v["model"])}</strong> · 共 {model + script} 件'
+                         f' · 模型给定 {model} 件 · 脚本计算 {script} 件</div>')
+    return "".join(lines)
+
+
 def _passing_facts(facts):
     values = {title: value for title, value, _ in facts}
     return (values.get("PCB DRC") == "0 个错误"
@@ -586,7 +612,11 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     rel_run = meta.get("releaseRun")
     if rel_run and not Path(rel_run).exists():          # 相对路径先按当前目录（仓库根），再按说明文件所在目录
         rel_run = meta_path.parent / rel_run
-    run = load_run(run_dir, Path(rel_run) if rel_run else None)
+    placement_run = meta_path.parent / meta["placementRun"] if "placementRun" in meta else None
+    run = load_run(run_dir, Path(rel_run) if rel_run else None, placement_run)
+    placement = None
+    if meta.get("automaticPlacement") and run["placed"]:
+        placement = {"model": run["pinned"], "script": run["placed"] - run["pinned"]}
     facts = _facts(run)
     if run["report"].get("ok") is not True or not _passing_facts(facts):
         raise ValueError("公开展示需要本次设计成功、原生 PCB DRC 为零、同版电源仿真实际检查全部通过")
@@ -664,7 +694,8 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
 
     kpis = "".join(f'<div class="kpi{" good" if good(v) else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div>'
                    f'<div class="d">{_e(d)}</div></div>' for k, v, d in facts[:8])
-    body = f'<div class="wrap band"><div class="grid">{kpis}</div></div>'
+    placement_note = _placement_html(placement) if placement else ""
+    body = f'<div class="wrap band"><div class="grid">{kpis}</div>{placement_note}</div>'
 
     sim_file = run_dir / "sim" / "sim.md"
     if sim_file.is_file():
@@ -764,6 +795,8 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
              "boardMm": r.get("boardMm"), "layers": layers, "facts": facts, "steps": len(run["steps"]),
              "thumb": views[0][0] if views else ("pcb_routed.png" if (out / "pcb_routed.png").exists() else None),
              "order": meta.get("order", 0)}
+    if placement:
+        entry["placement"] = placement
     if "family" in meta:
         entry["family"] = meta["family"]
     (out / "entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -824,8 +857,11 @@ def build_index(site: Path) -> Path:
         cards += (f'<a class="card" href="showcase/{e["slug"]}/index.html">{img}<div class="body">'
                   f'<div>{mchip}<span class="chip">{layers_zh(e.get("layers") or 2)}</span></div>'
                   f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
-                  f'<div class="w">“{_e(e["wish"])}”</div></div></a>')
-    body += ('<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">各版均通过原生 PCB DRC 和常规电源仿真。额外满载工况及预算偏差见详情。有多个模型版本的题目，可在详情页切换板图、指标与下单包。</p>'
+                  f'{_placement_lines(variants)}<div class="w">“{_e(e["wish"])}”</div></div></a>')
+    placement_intro = ""
+    if any("placement" in e for e in entries):
+        placement_intro = "标注坐标来源的版本均由模型调用 EasyBoard 自动摆放，无人工摆放。模型给定和脚本计算分别统计规格中已有坐标、由排布脚本计算坐标的器件数。"
+    body += (f'<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">{placement_intro}各版均通过原生 PCB DRC 和常规电源仿真。额外满载工况及预算偏差见详情。有多个模型版本的题目，可在详情页切换板图、指标与下单包。</p>'
              + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
     body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
              + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")

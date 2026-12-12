@@ -53,5 +53,9 @@
  ],
  "steps": 27,
  "thumb": "board_top.svg",
- "order": 9
+ "order": 9,
+ "placement": {
+  "model": 8,
+  "script": 22
+ }
 }

@@ -1,4 +1,6 @@
 {
+  "automaticPlacement": true,
+  "placementRun": "../../555-breathe/runs/20261209-010730-555-breathe-modify",
   "slug": "demo3-555-breathe",
   "title": "Demo 3 · 两层板：Type-C 充电的锂电池 555 呼吸灯",
   "wish": "做一块锂电池供电的 555 呼吸灯板，要能 Type-C 充电。",

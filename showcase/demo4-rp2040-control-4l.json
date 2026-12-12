@@ -1,4 +1,5 @@
 {
+ "automaticPlacement": true,
  "slug": "demo4-rp2040-control-4l",
  "family": "demo4",
  "model": "DeepSeek",
