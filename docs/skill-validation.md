@@ -21,6 +21,8 @@ Demo 6 D29 的离线封装转换曾把 U5 单个焊盘的长宽与 270° 旋转�
 
 在 Demo 4 的 46 × 44 mm 候选间，原生 DRC 多次为 0，但 C7、C12、C18 的实际电源路径在重布后反复增加换层。其中一次，制造铜层与镀孔证实 C12 至供电脚经过四次换层。后续候选恢复了短的同层路径，但仍需检查其他去耦和晶振线路。在 Demo 5 的一次换料重布后，原来手工绘制的晶振护环与局部覆铜也被移除。这两次对应的命令行为见 `easyboard/eda/js/pcb_clear.js`、`pcb_route.js` 与 `pcb_repour.js`。修订后的 Skill 在选择命令时说明清除范围，并要求在计划重布前识别相关回路。
 
+Demo 5 的一次四层 Gerber 复核中，C7.2、C8.2 都与 U1.47 导通。仅切断 U1.47，二者仍接到主地。分别切一条内层铜颈也不隔离，同时切开第一和第二内层的两条铜颈才断开。这一例用全部铜面和镀通孔定位了两条旁路，对应新版 Skill 的单点回流复核方法。
+
 ## 展示按同一版本的仿真与 PCB 验证结果发布
 
 [Demo 1 满载复算](showcase/demo1-2layer/full-load/sim.md)显示，承诺外供 120 mA 时，总负载达到 128.3 mA，超过设计预算。Demo 2 在 [Qwiic 外供 50 mA](showcase/demo2-aht20-node/full-load/sim.md) 时总计 95.0 mA，低于 120 mA。DeepSeek Demo 4 在 USB 输入 5.0 V、入口阻抗 0.10 Ω、保险丝最大 0.75 Ω 的情况下，将 3V3 加载到额定预算 300 mA 附近，保险丝后的 5V 为 4.745 V，低于 4.750 V 下限。[模型](showcase/demo4-rp2040-control-4l/full-load/sim.cir)与[原始结果](showcase/demo4-rp2040-control-4l/full-load/sim.log)可复算。历史运行的 DRC、名义仿真和导出记录见下文。当前合格版本以[展示首页](index.html#showcase)为准。
