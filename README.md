@@ -148,7 +148,18 @@ easyboard skills install --host dsh
 
 用户级目录为 `~/.dsh/skills`。设置 `DSH_HOME` 时使用其下的 `skills`。加 `--scope project` 时使用项目的 `.dsh/skills`。在已能运行 `easyboard` 的环境中启动 `dsh`，在会话里输入 `/easyboard` 加一句画板需求，也可以直接描述需求让宿主自动选择 Skill。 [DeepSeek Harness Skill 发现规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.zh.md#根目录与优先级)
 
-在宿主里直接描述想要的功能、接口、供电和机械约束。新板和电气改版先由独立子 Agent 预审电气方案。构建回读后，用 `easyboard review` 整理实际引脚、叠层和制造文件来源，再按改动派遣电气、PCB 和验证角色。缺少子 Agent 工具时，结果标为「待独立评审」。 [独立设计评审](easyboard/skills/easyboard/references/design-review.md)
+### 按任务调用
+
+| 要做什么 | DeepSeek Harness 示例 | CLI 参数 |
+| --- | --- | --- |
+| 设计整板 | `/easyboard 设计一块 USB-C 供电的温湿度采集板` | `--stage board`（默认） |
+| 仅原理图 | `/easyboard-schematic 画温湿度采集电路，保留下载接口` | `--stage schematic` |
+| 仅布局 | `/easyboard-layout 按 spec.json 放置器件，接口朝板外` | `--stage layout` |
+| 仅布线 | `/easyboard-route 保留现有布局，完成布线和回流检查` | `--stage route` |
+
+在 Codex 中把入口前的 `/` 换成 `$`。直接运行示例为 `easyboard build spec.json --stage layout --decide agent`。已有工程用 `project.name` 和 `project.board` 定位原板。布局和布线都读取同版规格与现有原理图。重排已有 PCB 需明确授权 `--relayout` 清除旧板框和铜线。单独布线保留器件坐标，重建铺铜与信号走线。单阶段完成后停在本阶段，不自动导出下单包。
+
+四个入口每轮都做电气预审和产物复审。`easyboard review` 整理同版证据，电气角色独立核对需求、引脚和负载，再按任务追加 PCB、验证角色。缺少子 Agent 工具时逐项自查，标为「待独立评审」。 [独立设计评审](easyboard/skills/easyboard/references/design-review.md)
 
 > 请设计一块 5 V 供电的双层传感器板，预留 I²C 和调试接口，优先用立创基础库器件。确认会影响选型与尺寸的条件后，完成设计、检查和发版。
 

@@ -21,7 +21,8 @@ class DeepSeekHarnessInstallTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"DSH_HOME": str(dsh_home)}), redirect_stdout(io.StringIO()):
                 self.assertEqual(main(["skills", "install", "--host", "dsh"]), 0)
             installed = {p.parent.name for p in (dsh_home / "skills").glob("*/SKILL.md")}
-            self.assertEqual(installed, {"easyboard", "easyeda-cli", "easyeda-schematic-review"})
+            self.assertEqual(installed, {"easyboard", "easyboard-schematic", "easyboard-layout", "easyboard-route",
+                                         "easyeda-cli", "easyeda-schematic-review"})
 
     def test_all_installs_dsh_at_git_root_when_invoked_from_subdirectory(self):
         with tempfile.TemporaryDirectory() as tmp:

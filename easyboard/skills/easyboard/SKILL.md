@@ -5,13 +5,24 @@ description: >
   pick real LCSC parts, write a design spec, then let the `easyboard` tool create the project, draw and verify the
   schematic, place parts by fixed rules, route with a fixed script (straight / 45° direct links, ground and stitching
   vias, local power pours, then the editor router), run DRC, and independently review the result with subagents.
-  Use when the user asks to design a board, draw a schematic from requirements, select parts on 立创商城,
+  Use when the user asks to design a complete board, select parts on 立创商城,
   or run the design loop
-  (中文触发：我想要一块……的板子、许愿画板、设计一块板、画原理图、器件选型、按需求出原理图和 PCB、跑设计闭环).
+  (中文触发：我想要一块……的板子、许愿画板、设计一块板、器件选型、按需求出原理图和 PCB、跑设计闭环).
   Third-party community project, not an official EasyEDA/JLCEDA product. Works with the bundled easyeda-cli skill (CLI details) and easyeda-schematic-review skill (schematic review tooling).
 ---
 
 # EasyBoard（易板）
+
+先按用户选择确定操作范围。只做单阶段时读取对应入口并在该阶段结束，后续整板步骤仅供参考。用户只说设计板子时执行整板流程。
+
+| 用户要做的事 | Skill | build 参数 |
+| --- | --- | --- |
+| 设计板子 | `easyboard` | `--stage board`（默认） |
+| 只画或修改原理图 | [easyboard-schematic](../easyboard-schematic/SKILL.md) | `--stage schematic` |
+| 只放置器件和确定板框 | [easyboard-layout](../easyboard-layout/SKILL.md) | `--stage layout` |
+| 沿用现有布局布线 | [easyboard-route](../easyboard-route/SKILL.md) | `--stage route` |
+
+四个入口每轮都做电气预审和产物复审。根据操作范围追加 PCB、验证角色。阶段完成只说明该阶段的工作范围，电气结论和发版状态分别列出。
 
 > 第三方社区项目，基于嘉立创 EDA 专业版的官方 CLI，非嘉立创官方产品。
 
@@ -96,7 +107,7 @@ description: >
    **默认试排更小的板框。** 有参考尺寸时以它作起点；未给尺寸时用 `board.auto: true` 得到首版。保持功能与机械要求，再试一个有依据的更紧凑布局，比较后定版。用户要求「尽量小」时用 `board.marginMm: 1.0`。尺寸上限逐边满足；明确固定的外形和孔位按图保留，仅优化允许变化的方向。 [紧凑板框](references/layout-rules.md#紧凑板框)
    用 `edge` 指定结构要求的板边（`left` / `right` / `top` / `bottom`），用 `near` 指定主芯片去耦的目标焊盘。
    安装图或封装要求精确对位时，用固定板框和 `atMm`、`rotation`，并在设计说明记录相关位号、位置和依据。改板时区分必须对准机壳的位置、需要保留相对位置的关键回路和可重新摆放的器件。已验证的局部几何可成组平移或旋转，也可自行提出其他布局，用相同负载、真实封装和最终铜线比较。
-4. **预审电气，再执行并回读。** 新板或电气改版先运行 `easyboard review --spec spec.json --read-symbols`，按 [独立设计评审](references/design-review.md)
+4. **预审电气，再执行并回读。** 每轮写入前先运行 `easyboard review --spec spec.json --read-symbols`，按 [独立设计评审](references/design-review.md)
    派遣电气子 Agent，根据原始要求和手册独立核对关键路径。离线时用 `--symbols` 读取同料号的已有符号记录，缺覆盖的脚号列为待核。确认缺陷先改规格。再用 `build` 生成工程。用读回的 `netlist.enet` 和关键原理图图页核对第 3 步从需求和资料推导出的连接，`verify_netlist` 的结果用于核对编辑器是否落实规格。
    修订电路后复核受影响的功能块和跨块网络。调整布局时对照修改前后的 `nets`，保持原定电气行为。
    若解决布线问题需要改变电路功能，先说明取舍并确认，再改规格。
@@ -127,7 +138,7 @@ description: >
      间距只差零点几 mil、且一方是过孔的，多半是编辑器布线引擎在连接器旁硬塞：同样不要手工挪（下次重布会回来、别的板子还会出）。
      按设计文档「疑难模式：连接器附近的电源入口」的顺序查：`routing_plan.json` 的 `direct.left` 里电源入口为什么留给了引擎、电源脚前方是否被别的器件挡住、`fp_slots` 步骤是否读出了槽孔；把结论报告给用户。规则见 [references/layout-rules.md](references/layout-rules.md) 的 P8 与布线第 5 条。
 5. **自动发起独立评审。** 本次新画或改画的原理图、PCB 有回读结果后，按 [独立设计评审](references/design-review.md)
-   调用宿主的子 Agent 工具，按本次改动选择电气、PCB、验证角色，并在最终汇报前收取结论。各角色读取同一版产物。
+   调用宿主的子 Agent 工具，每轮派遣电气角色，按本次改动增派 PCB、验证角色，并在最终汇报前收取结论。各角色读取同一版产物。
    电气角色从需求推演开机、运行、故障和断电时的电流路径。PCB 角色从接口实际焊盘一路跟到芯片，跨过每颗串阻，把可翻转接口的两种插向分别核完。按本次真实数据列出仍需样机验证的性能。
    用 `easyboard review <运行目录> --spec spec.json` 定位本次版次与实际证据。接受的缺陷在规格或布线约束中修复根因，
    重跑后按改动范围复核。有可验证的修复继续做，报告确实缺少的证据或需要用户决定的取舍。

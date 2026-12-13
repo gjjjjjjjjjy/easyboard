@@ -17,8 +17,10 @@ if (!(await eda.dmt_EditorControl.waitForDocumentReady(tab || __CLI__.args.pcbUu
 }
 const pads = {};
 for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
+  const ref = st(c, 'Designator');
+  if (__CLI__.args.inventory && Object.hasOwn(pads, ref)) throw new Error("PCB 重复位号 " + ref);
   const list = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(st(c, 'PrimitiveId'));
-  pads[st(c, 'Designator')] = { x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
+  pads[ref] = { lcsc: st(c, 'SupplierId'), x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
     pads: list.map((q) => { const s = arr(st(q, 'Pad')) || [];
       return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), shape: s[0], ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }) };
 }
@@ -37,6 +39,11 @@ const copper = (await eda.pcb_Layer.getAllLayers())
 const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({
   id: st(l, 'PrimitiveId'), net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') }));
 const result = { pads, outline: box, vias, lines, copper };
+if (__CLI__.args.inventory) {
+  result.graphics = (await eda.pcb_PrimitivePour.getAll()).length
+    + (await eda.pcb_PrimitiveArc.getAll()).length + (await eda.pcb_PrimitiveFill.getAll()).length
+    + (await eda.pcb_PrimitiveLine.getAll()).length;
+}
 if (__CLI__.args.readArcLayers) {
   result.arcs = (await eda.pcb_PrimitiveArc.getAll()).map(a => ({ net: st(a, 'Net'), layer: st(a, 'Layer') }));
 }

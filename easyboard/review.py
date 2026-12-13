@@ -12,7 +12,7 @@ from .digest import schematic_images
 from .verify.netlist import netlist_pins
 
 REVIEW_STEPS = {
-    "symbol_geometry", "floating_pins", "schematic_check", "datasheet_pins", "simulate",
+    "pin_names", "verify_netlist", "derating", "pcb_pads", "symbol_geometry", "floating_pins", "schematic_check", "datasheet_pins", "simulate",
     "pcb_stackup", "pcb_prepare", "pcb_apply", "check_pcb", "pcb_route", "pcb_reroute",
     "pcb_repour", "pcb_stitch", "pcb_silk", "via_in_pad", "differential_check",
 }
@@ -130,7 +130,7 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
     run = run.resolve()
     report = read_json(run / "report.json")
     ids = report.get("ids", {})
-    result.update(run=str(run), project=report.get("project"), buildOk=report.get("ok"),
+    result.update(run=str(run), stage=report.get("stage", "board"), project=report.get("project"), buildOk=report.get("ok"),
                   board=ids.get("boardName") if "boardName" in ids else report.get("board"),
                   pcbUuid=ids.get("pcbUuid"))
     if spec is not None:
@@ -235,6 +235,7 @@ def render_review(data: dict) -> str:
             lines.append("符号脚号待核，可用 --read-symbols 或 --symbols")
         return "\n".join(lines)
 
+    lines.append(f"阶段 {data.get('stage', 'board')} · 电气评审请核对同版网表、引脚、降额和仿真覆盖")
     lines.append(f"运行 {data['run']} · {data['project']} / {data['board']} · PCB {data['pcbUuid']}")
     if "routingComparison" in data:
         comp = data["routingComparison"]

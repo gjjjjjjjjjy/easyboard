@@ -32,7 +32,8 @@ from .design.route_shape import plan_cleanup, staircase_report
 from .design.direct_route import shift as shift_tracks, verify_kept
 from .design.netclass import reference_ground
 from .verify.layout import summarize_pcb_drc, summarize_sch_drc
-from .verify.netlist import verify_netlist
+from .verify.netlist import netlist_pins, verify_netlist
+from .design.netclass import net_kind
 from .verify.pins import pin_name_matches
 from .design.stitching import NOPOUR_NAME
 
@@ -447,7 +448,8 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
                           + (f"；剩余孤岛（不碰任何地铜）{len(still)} 块" if top2 else "")
                           + (f"；只经地走线连上、放不下过孔 {len(track_only)} 块" if track_only else "")
                           + f"\n- DRC：" + ("0 个错误" if s["ok"] else str(report["pcbDrc"])) + "\n", encoding="utf-8")
-    run_silk(sess, log, report, pads, final_vias, board_mil, origin)
+    if report.get("stage") != "route":
+        run_silk(sess, log, report, pads, final_vias, board_mil, origin)
     run_via_in_pad(log, report, pads, final_vias)
 
 
@@ -671,11 +673,14 @@ def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict, symbols: d
 
 def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, keep_open: bool | None = None,
           pcb_mode: str = "rules", route: bool = True, target_mode: str = "new-project",
-          route_style: str = "chamfer45", signal_width: float | None = None) -> dict:
-    log = RunLog(run_root, spec.name)
+          route_style: str = "chamfer45", signal_width: float | None = None, *, stage: str = "board") -> dict:
+    if stage not in ("board", "schematic"):
+        raise ValueError("布局和布线使用已有板子的 modify")
+    log = RunLog(run_root, spec.name if stage == "board" else f"{spec.name}-{stage}")
     if spec.input_json:
         log.save("spec.json", spec.input_json)
-    report: dict = {"project": spec.name, "runDir": str(log.dir), "ok": False, "pcbMode": pcb_mode, "specSha256": spec.fingerprint}
+    report: dict = {"stage": stage, "routeRequested": stage == "route" or (stage == "board" and route),
+                    "project": spec.name, "runDir": str(log.dir), "ok": False, "pcbMode": pcb_mode, "specSha256": spec.fingerprint}
     keep_open = show if keep_open is None else keep_open
     try:
         with log.step("lint") as s:
@@ -729,6 +734,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                 s["summary"] = f"{len(sym) - len(bad)}/{len(sym)} 个符号几何读取成功"
             geom = {p.ref: sym[p.lcsc] for p in spec.parts}
             run_floating_pins(log, report, spec, geom)
+            check_symbol_names(log, report, spec, geom)
 
             with log.step("create_project", {"name": spec.name, "target": target_mode}) as s:
                 if path:
@@ -739,7 +745,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                 s["output"] = ids
                 s["summary"] = f"{ids['boardName']} = {ids['schematicName']}/{ids['pageName']} + PCB"
             report["ids"] = ids
-            if spec.copper_layers > 2:
+            if stage == "board" and spec.copper_layers > 2:
                 run_stackup(sess, log, report, spec, ids["pcbUuid"], configure=True)
             loc = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageName": ids["pageName"]}
 
@@ -762,23 +768,6 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                                 + (f"；可读性 {metrics[0]}" if len(metrics) == 1 else "") + "；文字示意图 schematic_preview.md")
             report["schematicPlan"] = {"mode": plan["mode"], "blocks": plan["blocks"], "pages": [pg["name"] for pg in plan["pages"]],
                                        "readability": [pg.get("metrics") for pg in plan["pages"]]}
-
-            # 按手册核对符号引脚名（符号几何里已有引脚名，画图前即可核对）
-            with log.step("pin_names", spec.pin_names) as s:
-                checks = []
-                for ref, names in spec.pin_names.items():
-                    by_num = {str(q["pinNumber"]): q["pinName"] for q in geom[ref]["pins"]}
-                    for num, want in names.items():
-                        got = by_num.get(str(num), "")
-                        checks.append({"pin": f"{ref}.{num}", "datasheet": want, "symbol": got,
-                                       "ok": pin_name_matches(got, want)})
-                bad = [c for c in checks if not c["ok"]]
-                s["output"] = checks
-                s["ok"] = not bad
-                # pinNames 是设计者（模型）照手册填写的，这里只比对它与符号，不是机器读手册的证据（那在 datasheet_pins）
-                s["summary"] = (f"符号引脚名与规格 pinNames 一致 {len(checks) - len(bad)}/{len(checks)}" + (f"；不一致 {bad}" if bad else "")
-                                + "（pinNames 由设计者填写，手册证据见 datasheet_pins）")
-            report["pinNameCheck"] = {"checked": len(checks), "mismatch": bad}
 
             names = [pg["name"] for pg in plan["pages"]]
             with log.step("prepare_pages", {"names": names}) as s:
@@ -839,30 +828,9 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                     s["ok"] = not bad
                     s["summary"] = f"引出线 {len(r['wires']) - len(bad)}/{len(r['wires'])}"
 
-            with log.step("schematic_check") as s:
-                r = schematic_check(sess, log.dir, ids["pageUuid"], spec.name)
-                netlist = json.loads(r.pop("netlistText") or "{}")
-                log.save("netlist.enet", netlist)
-                r["drcSummary"] = summarize_sch_drc(r.pop("drc"))
-                s["output"] = r
-                s["ok"] = bool(netlist) and r["consistent"]["ok"]
-                s["summary"] = f"网表已导出；原理图 DRC {r['drcSummary'].get('byTypeRule')}"
-            report["schematicDrc"] = r["drcSummary"]
-
-            with log.step("verify_netlist") as s:
-                v = verify_netlist(netlist, spec, named)
-                s["output"] = v
-                s["ok"] = v["ok"]
-                s["summary"] = (f"连接 {v['matched']}/{v['connections']} 一致（按连通关系；核对网络名 {len(named)} 个），"
-                                f"多连 {len(v['unexpected'])}，料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}"
-                                + (f"，重复位号 {v['duplicateParts']}" if v["duplicateParts"] else "")
-                                + (f"；问题 {v['mismatch']}" if v["mismatch"] else ""))
-            report["netlist"] = v
-            run_datasheet(log, report, spec, parts, geom)
-            run_derating(log, report, spec, parts)
-            run_sim(log, report, spec, parts, sym)
-
-            run_pcb(sess, log, report, spec, ids, pcb_mode, route, route_style, signal_width)
+            run_electrical(sess, log, report, spec, ids, parts, geom, sym, named)
+            if stage == "board":
+                run_pcb(sess, log, report, spec, ids, pcb_mode, route, route_style, signal_width)
 
             with log.step("project_tree") as s:
                 v = project_tree(target)
@@ -873,7 +841,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                 s["ok"] = v.get("boards") == expect and v["newBoardPresent"]
                 s["summary"] = (f"磁盘上的工程含 Board {v.get('boards')} 个（应为 {expect}）、原理图 {v.get('schematics')} 个、"
                                 f"PCB {v.get('pcbs')} 个；新板子「{ids['boardName']}」{'已在' if v['newBoardPresent'] else '不在'}工程中")
-            if route and pcb_mode != "autolayout":   # 最后一步：导出下单文件并核对（布线完成、过孔打完之后）
+            if stage == "board" and route and pcb_mode != "autolayout":   # 最后一步：导出下单文件并核对（布线完成、过孔打完之后）
                 run_release(sess, log, report, spec, ids, parts)
             report["ok"] = True
     except (EdaError, StepFailed) as e:
@@ -934,7 +902,7 @@ def project_tree(project_dir: Path | None) -> dict:
 
 
 def render_markdown(r: dict) -> str:
-    lines = [f"# 设计闭环运行报告：{r['project']}", "",
+    lines = [f"# {r['project']} · {r.get('stage', 'board')} 运行报告", "",
              f"结果：{'通过' if r.get('ok') else '未完成'}" + (f"（{r['error']}）" if r.get("error") else ""), "",
              "| # | 步骤 | 结果 | 耗时 (s) | 说明 |", "| --- | --- | --- | --- | --- |"]
     for i, s in enumerate(r.get("steps", []), 1):
@@ -948,14 +916,202 @@ def render_markdown(r: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def check_symbol_names(log, report, spec, geom):
+    # 按手册核对符号引脚名（符号几何里已有引脚名，画图前即可核对）
+    with log.step("pin_names", spec.pin_names) as s:
+        checks = []
+        for ref, names in spec.pin_names.items():
+            by_num = {str(q["pinNumber"]): q["pinName"] for q in geom[ref]["pins"]}
+            for num, want in names.items():
+                got = by_num.get(str(num), "")
+                checks.append({"pin": f"{ref}.{num}", "datasheet": want, "symbol": got,
+                               "ok": pin_name_matches(got, want)})
+        bad = [c for c in checks if not c["ok"]]
+        s["output"] = checks
+        s["ok"] = not bad
+        # pinNames 是设计者（模型）照手册填写的，这里只比对它与符号，不是机器读手册的证据（那在 datasheet_pins）
+        s["summary"] = (f"符号引脚名与规格 pinNames 一致 {len(checks) - len(bad)}/{len(checks)}" + (f"；不一致 {bad}" if bad else "")
+                        + "（pinNames 由设计者填写，手册证据见 datasheet_pins）")
+    report["pinNameCheck"] = {"checked": len(checks), "mismatch": bad}
+
+
+def run_electrical(sess, log, report, spec, ids, parts, geom, sym, named):
+    """所有阶段从原理图实读网表，复用同一套电气核对与仿真。"""
+    with log.step("schematic_check") as s:
+        r = schematic_check(sess, log.dir, ids["pageUuid"], spec.name)
+        raw = r.pop("netlistText")
+        if not raw:
+            raise EdaError("SCHEMATIC_EXPORT", "原理图网表为空")
+        netlist = json.loads(raw)
+        log.save("netlist.enet", netlist)
+        r["drcSummary"] = summarize_sch_drc(r.pop("drc"))
+        s["output"] = r
+        s["ok"] = bool(netlist) and r["consistent"]["ok"]
+        drc = r["drcSummary"]
+        if "raw" in drc:
+            s["advisory"] = True
+            s["summary"] = f"原理图 DRC 未返回明细 {drc['raw']}"
+        else:
+            s["advisory"] = drc["errors"] > 0
+            s["summary"] = f"网表已导出，原理图 DRC {drc['byTypeRule']}"
+    report["schematicDrc"] = r["drcSummary"]
+
+    with log.step("verify_netlist") as s:
+        v = verify_netlist(netlist, spec, named)
+        s["output"] = v
+        s["ok"] = v["ok"]
+        s["summary"] = (f"连接 {v['matched']}/{v['connections']} 一致（按连通关系；核对网络名 {len(named)} 个），"
+                        f"多连 {len(v['unexpected'])}，料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}"
+                        + (f"，重复位号 {v['duplicateParts']}" if v["duplicateParts"] else "")
+                        + (f"；问题 {v['mismatch']}" if v["mismatch"] else ""))
+    report["netlist"] = v
+    run_datasheet(log, report, spec, parts, geom)
+    run_derating(log, report, spec, parts)
+    run_sim(log, report, spec, parts, sym)
+    return netlist
+
+
+def pcb_mismatches(pcb, netlist):
+    """布线前逐个核对实际料号和每个接网焊盘，包含编辑器局部网络名。"""
+    pins, parts = netlist_pins(netlist)
+    errors = []
+    for ref in sorted(set(pcb["pads"]) ^ set(parts)):
+        errors.append(f"{ref} 只存在于一侧")
+    for ref in sorted(set(pcb["pads"]) & set(parts)):
+        component = pcb["pads"][ref]
+        if component["lcsc"] != parts[ref]:
+            errors.append(f"{ref} 料号 {component['lcsc']} 与 {parts[ref]} 不符")
+        seen = set()
+        for pad in component["pads"]:
+            num = pad["num"]
+            seen.add(num)
+            if pad["net"] != pins[ref].get(num, ""):
+                errors.append(f"{ref}.{num} 网络 {pad['net']} 与 {pins[ref].get(num)} 不符")
+        for num, net in pins[ref].items():
+            if net and num not in seen:
+                errors.append(f"{ref}.{num} 缺少焊盘")
+    return errors
+
+
+def refresh_schematic(sess, log, report, spec, ids, parts, geom, wanted, created):
+    with log.step("sch_scan") as s:   # 只读：全部图页与每页上的器件
+        scan = sess.invoke("sch_scan", {"schematicUuid": ids["schematicUuid"]}, 240000)["pages"]
+        s["output"] = scan
+        s["summary"] = "；".join(f"{q['name']} {len(q['parts'])} 个器件" for q in scan)
+    with log.step("plan_schematic", {"layout": spec.layout}) as s:
+        if spec.layout == "manual":
+            pos = spec.schematic_positions()
+            plan = {"mode": "manual", "blocks": [], "pages": [{"name": "P1", "zones": [], "wires": [], "flags": [], "parts": [
+                {"ref": q.ref, "x": pos[q.ref][0], "y": pos[q.ref][1], "rotation": q.rotation} for q in spec.parts]}]}
+        else:
+            plan = plan_drawing(spec, geom, spec.layout, spec.blocks or None)
+        actions = plan_page_actions(scan, plan["pages"], single=spec.layout != "pages",
+                                    want_lcsc=wanted, created_parts=created)
+        s["output"] = {"plan": plan, "actions": actions}
+        log.save("schematic_plan.json", plan)
+        log.save("schematic_preview.md", "\n".join(schematic_ascii(q, geom, spec.pins_by_ref()) for q in plan["pages"]))
+        metrics = [q.get("metrics") for q in plan["pages"] if q.get("metrics")]
+        s["summary"] = (f"{plan['mode']}：{len(plan['pages'])} 页；" + summarize_pages(actions)
+                        + (f"；可读性 { {k: metrics[0][k] for k in ('labels', 'flags', 'crossings', 'wiresThroughParts', 'overlaps')} }" if len(metrics) == 1 else ""))
+    report["readability"] = metrics[0] if len(metrics) == 1 else metrics
+    lib = {q.ref: parts[q.lcsc] for q in spec.parts}
+    refresh_in = {"projectId": ids["projectUuid"], "schematicUuid": ids["schematicUuid"], "schematicName": ids["schematicName"],
+                  "pages": actions["pages"], "perPage": actions["perPage"],
+                  "add": [{**q, "libraryUuid": lib[q["ref"]]["libraryUuid"], "name": lib[q["ref"]]["name"],
+                           "lcsc": wanted[q["ref"]]} for q in actions["add"]]}
+    with log.step("sch_refresh", refresh_in) as s:
+        timeout = 300000 + 1500 * len(refresh_in["add"])  # 源数据逐次落盘
+        r = sess.invoke("sch_refresh", refresh_in, timeout)
+        bad = ([q for q in r["placed"] if "error" in q] + [{"ref": d, "error": "器件引用丢失"} for d in r["lostDevice"]]
+               + [q for q in r["pageLog"] if not q.get("ok")] + r["writeErrors"])
+        if not r["persisted"]["ok"]:
+            bad.append({"error": "原理图未完成落盘", "detail": r["persisted"]})
+        kept_name = [f"{q['name']}→{q['actual']}" for q in r["pageLog"] if q.get("ok") and not q.get("renamed")]
+        s["output"], s["ok"] = r, not bad
+        cnt = {k: sum(1 for q in r["placed"] if q.get("action") == k) for k in ("moved", "added", "repaged", "readded", "replaced")}
+        s["summary"] = ("器件 " + "、".join(f"{ {'moved': '就地移动', 'added': '新增', 'repaged': '换页', 'readded': '重放', 'replaced': '换料'}[k]} {v}" for k, v in cnt.items() if v)
+                        + (f"；页面上有但规格中没有、保留不动：{actions['keptNotInSpec']}" if actions["keptNotInSpec"] else "")
+                        + (f"；图页改名未生效、沿用实际名 {kept_name}" if kept_name else "")
+                        + (f"；失败 {bad}" if bad else ""))
+        if cnt["added"] + cnt["repaged"] + cnt["readded"] + cnt["replaced"]:
+            s["summary"] += "；新增 / 换页 / 重放 / 换料的器件在 PCB 中按新器件导入、位置未定，需要时加 --relayout 重新排布"
+    report["pages"] = r["pages"]
+    new_in_pcb = [q["ref"] for q in r["placed"] if q.get("action") in ("added", "repaged", "readded", "replaced") and "error" not in q]
+    name_of = r.get("nameOf") or {}
+    page_uuids = {name_of.get(q["name"], q["name"]): r["uuidOf"].get(q["name"]) or q["uuid"] for q in actions["pages"]}
+    for q in plan["pages"]:            # 改名不生效时按图页实际名继续（功能块名保留在分区框标题上）
+        q["name"] = name_of.get(q["name"], q["name"])
+    zones = [{**z, "pageName": q["name"]} for q in plan["pages"] for z in q.get("zones", [])]
+    if zones:
+        with log.step("draw_zones") as s:
+            z = sess.invoke("draw_zones", {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "zones": zones})
+            s["output"], s["ok"] = z, all(q["ok"] for q in z["zones"])
+            s["summary"] = f"分区框 {len(z['zones'])}"
+    named = set(spec.nets)
+    if spec.layout != "manual":
+        items = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageUuids": page_uuids,
+                 "wires": [{**w, "pageName": q["name"]} for q in plan["pages"] for w in q["wires"]],
+                 "flags": [{**f, "pageName": q["name"]} for q in plan["pages"] for f in q["flags"]]}
+        named = {w["net"] for w in items["wires"] if w.get("net")} | {f["net"] for f in items["flags"]}
+        with log.step("draw_wires") as s:
+            r2 = sess.invoke("draw_items", items, 300000)
+            s["output"], s["ok"] = r2, not r2["wires"]["failed"] and not r2["flags"]["failed"]
+            s["summary"] = f"导线 {r2['wires']['total']}，电源/地符号 {r2['flags']['total']}"
+    else:
+        prim = {q["ref"]: q["primitiveId"] for q in r["placed"] if q.get("primitiveId")}
+        page_of = {q["ref"]: q["pageName"] for q in r["placed"] if q.get("pageName")}
+        pins = spec.pins_by_ref()
+        wire_in = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageName": actions["pages"][0]["name"],
+                   "stub": SCH_STUB, "components": {
+                       ref: {"primitiveId": prim[ref], "pageName": page_of[ref], "pins": pins[ref],
+                             **({"expectNames": spec.pin_names[ref]} if ref in spec.pin_names else {})}
+                       for ref in pins if pins[ref] and ref in prim}}
+        with log.step("wire_nets", wire_in) as s:
+            r2 = sess.invoke("wire_nets", wire_in, 240000)
+            bad = [w for w in r2["wires"] if not w.get("ok")]
+            s["output"], s["ok"] = r2, not bad
+            s["summary"] = f"引出线 {len(r2['wires']) - len(bad)}/{len(r2['wires'])}"
+    return named, new_in_pcb
+
+
+def sync_pcb(sess, log, ids, wanted, retired):
+    with log.step("pcb_import", {"retiredRefs": retired}) as s:
+        r = sess.invoke("pcb_import", {"pcbUuid": ids["pcbUuid"], "schematicUuid": ids["schematicUuid"]}, 180000)
+        actual = {}
+        for part in r["components"]:
+            actual.setdefault(part["ref"], []).append(part["lcsc"])
+        mismatched = [{"ref": ref, "want": lcsc, "got": actual.get(ref, [])}
+                      for ref, lcsc in wanted.items() if actual.get(ref) != [lcsc]]
+        residual = [part for part in r["components"] if part["ref"] in retired]
+        s["output"] = {**r, "mismatched": mismatched, "residual": residual}
+        s["ok"] = r["imported"] and not mismatched and not residual
+        s["summary"] = (f"导入原理图变更 {r['imported']}，规格器件 {len(wanted) - len(mismatched)}/{len(wanted)}"
+                        + (f"；器件不符 {mismatched}" if mismatched else "")
+                        + (f"；仍有旧器件 {residual}" if residual else ""))
+
+
+def clear_pcb(sess, log, ids):
+    with log.step("pcb_clear") as s:
+        r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"])}, 180000)   # 连同去孤岛的禁止覆铜区
+        remember_no_pour(ids["pcbUuid"], [])
+        s["output"], s["summary"] = r, f"删除 {r['removed']}，保留器件 {r['components']} 个"
+
+
 def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, route_style: str | None = None,
-           signal_width: float | None = None, relayout: bool = False, *, route: bool = True) -> dict:
-    """原位修改已有工程中的板子（规格 project.board）：
-    原理图保留器件对象、只更新位置并重画导线 / 符号 / 分区；PCB 只重建覆铜（走线、过孔、器件位置不动）。"""
-    log = RunLog(run_root, spec.name + "-modify")
+           signal_width: float | None = None, relayout: bool = False, *, route: bool = True, stage: str = "board") -> dict:
+    """按阶段原位操作。布局和布线只读原理图，布线沿用编辑器的器件坐标。"""
+    if stage not in ("board", "schematic", "layout", "route"):
+        raise ValueError(f"未知设计阶段 {stage}")
+    if stage == "route":
+        if relayout or not route:
+            raise ValueError("仅布线需要保留布局并启用布线")
+        if route_style is None:
+            route_style = "chamfer45"
+    log = RunLog(run_root, spec.name + ("-modify" if stage == "board" else "-" + stage))
     if spec.input_json:
         log.save("spec.json", spec.input_json)
-    report: dict = {"project": spec.name, "board": spec.board_name, "runDir": str(log.dir), "ok": False, "targetMode": "modify",
+    report: dict = {"stage": stage, "routeRequested": stage == "route" or (stage == "board" and route),
+                    "project": spec.name, "board": spec.board_name, "runDir": str(log.dir), "ok": False, "targetMode": "modify",
                     "specSha256": spec.fingerprint}
     root = default_project_root()
     path = str(root / spec.name / f"{spec.name}.eprj3") if root else None
@@ -979,7 +1135,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 s["output"] = ids
                 s["summary"] = f"{ids['boardName']} = {ids['schematicName']}/{ids['pageName']} + PCB"
             report["ids"] = ids
-            run_stackup(sess, log, report, spec, ids["pcbUuid"], configure=False)
+            if stage in ("board", "route"):
+                run_stackup(sess, log, report, spec, ids["pcbUuid"], configure=False)
             lcsc = sorted({p.lcsc for p in spec.parts})
             with log.step("resolve_parts", {"lcsc": lcsc}) as s:
                 parts = sess.invoke("resolve_parts", {"lcsc": lcsc})
@@ -992,134 +1149,55 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 s["summary"] = "符号几何读取完成"
             geom = {p.ref: sym[p.lcsc] for p in spec.parts}
             run_floating_pins(log, report, spec, geom)
-            with log.step("sch_scan") as s:   # 只读：全部图页与每页上的器件
-                scan = sess.invoke("sch_scan", {"schematicUuid": ids["schematicUuid"]}, 240000)["pages"]
-                s["output"] = scan
-                s["summary"] = "；".join(f"{q['name']} {len(q['parts'])} 个器件" for q in scan)
-            with log.step("plan_schematic", {"layout": spec.layout}) as s:
-                if spec.layout == "manual":
-                    pos = spec.schematic_positions()
-                    plan = {"mode": "manual", "blocks": [], "pages": [{"name": "P1", "zones": [], "wires": [], "flags": [], "parts": [
-                        {"ref": q.ref, "x": pos[q.ref][0], "y": pos[q.ref][1], "rotation": q.rotation} for q in spec.parts]}]}
-                else:
-                    plan = plan_drawing(spec, geom, spec.layout, spec.blocks or None)
-                wanted = {q.ref: q.lcsc for q in spec.parts}
-                created = created_schematic_parts(run_root, ids)
-                retired = sorted({ref for ref, _ in created if ref not in wanted})
-                actions = plan_page_actions(scan, plan["pages"], single=spec.layout != "pages",
-                                            want_lcsc=wanted, created_parts=created)
-                s["output"] = {"plan": plan, "actions": actions}
-                log.save("schematic_plan.json", plan)
-                log.save("schematic_preview.md", "\n".join(schematic_ascii(q, geom, spec.pins_by_ref()) for q in plan["pages"]))
-                metrics = [q.get("metrics") for q in plan["pages"] if q.get("metrics")]
-                s["summary"] = (f"{plan['mode']}：{len(plan['pages'])} 页；" + summarize_pages(actions)
-                                + (f"；可读性 { {k: metrics[0][k] for k in ('labels', 'flags', 'crossings', 'wiresThroughParts', 'overlaps')} }" if len(metrics) == 1 else ""))
-            report["readability"] = metrics[0] if len(metrics) == 1 else metrics
-            lib = {q.ref: parts[q.lcsc] for q in spec.parts}
-            refresh_in = {"projectId": ids["projectUuid"], "schematicUuid": ids["schematicUuid"], "schematicName": ids["schematicName"],
-                          "pages": actions["pages"], "perPage": actions["perPage"],
-                          "add": [{**q, "libraryUuid": lib[q["ref"]]["libraryUuid"], "name": lib[q["ref"]]["name"],
-                                   "lcsc": wanted[q["ref"]]} for q in actions["add"]]}
-            with log.step("sch_refresh", refresh_in) as s:
-                timeout = 300000 + 1500 * len(refresh_in["add"])  # 源数据逐次落盘
-                r = sess.invoke("sch_refresh", refresh_in, timeout)
-                bad = ([q for q in r["placed"] if "error" in q] + [{"ref": d, "error": "器件引用丢失"} for d in r["lostDevice"]]
-                       + [q for q in r["pageLog"] if not q.get("ok")] + r["writeErrors"])
-                if not r["persisted"]["ok"]:
-                    bad.append({"error": "原理图未完成落盘", "detail": r["persisted"]})
-                kept_name = [f"{q['name']}→{q['actual']}" for q in r["pageLog"] if q.get("ok") and not q.get("renamed")]
-                s["output"], s["ok"] = r, not bad
-                cnt = {k: sum(1 for q in r["placed"] if q.get("action") == k) for k in ("moved", "added", "repaged", "readded", "replaced")}
-                s["summary"] = ("器件 " + "、".join(f"{ {'moved': '就地移动', 'added': '新增', 'repaged': '换页', 'readded': '重放', 'replaced': '换料'}[k]} {v}" for k, v in cnt.items() if v)
-                                + (f"；页面上有但规格中没有、保留不动：{actions['keptNotInSpec']}" if actions["keptNotInSpec"] else "")
-                                + (f"；图页改名未生效、沿用实际名 {kept_name}" if kept_name else "")
-                                + (f"；失败 {bad}" if bad else ""))
-                if cnt["added"] + cnt["repaged"] + cnt["readded"] + cnt["replaced"]:
-                    s["summary"] += "；新增 / 换页 / 重放 / 换料的器件在 PCB 中按新器件导入、位置未定，需要时加 --relayout 重新排布"
-            report["pages"] = r["pages"]
-            new_in_pcb = [q["ref"] for q in r["placed"] if q.get("action") in ("added", "repaged", "readded", "replaced") and "error" not in q]
-            name_of = r.get("nameOf") or {}
-            page_uuids = {name_of.get(q["name"], q["name"]): r["uuidOf"].get(q["name"]) or q["uuid"] for q in actions["pages"]}
-            for q in plan["pages"]:            # 改名不生效时按图页实际名继续（功能块名保留在分区框标题上）
-                q["name"] = name_of.get(q["name"], q["name"])
-            zones = [{**z, "pageName": q["name"]} for q in plan["pages"] for z in q.get("zones", [])]
-            if zones:
-                with log.step("draw_zones") as s:
-                    z = sess.invoke("draw_zones", {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "zones": zones})
-                    s["output"], s["ok"] = z, all(q["ok"] for q in z["zones"])
-                    s["summary"] = f"分区框 {len(z['zones'])}"
-            named = set(spec.nets)
-            if spec.layout != "manual":
-                items = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageUuids": page_uuids,
-                         "wires": [{**w, "pageName": q["name"]} for q in plan["pages"] for w in q["wires"]],
-                         "flags": [{**f, "pageName": q["name"]} for q in plan["pages"] for f in q["flags"]]}
-                named = {w["net"] for w in items["wires"] if w.get("net")} | {f["net"] for f in items["flags"]}
-                with log.step("draw_wires") as s:
-                    r2 = sess.invoke("draw_items", items, 300000)
-                    s["output"], s["ok"] = r2, not r2["wires"]["failed"] and not r2["flags"]["failed"]
-                    s["summary"] = f"导线 {r2['wires']['total']}，电源/地符号 {r2['flags']['total']}"
+            check_symbol_names(log, report, spec, geom)
+            wanted = {q.ref: q.lcsc for q in spec.parts}
+            created = created_schematic_parts(run_root, ids) if stage != "route" else set()
+            retired = sorted({ref for ref, _ in created if ref not in wanted})
+            if stage in ("board", "schematic"):
+                named, new_in_pcb = refresh_schematic(sess, log, report, spec, ids, parts, geom, wanted, created)
             else:
-                prim = {q["ref"]: q["primitiveId"] for q in r["placed"] if q.get("primitiveId")}
-                page_of = {q["ref"]: q["pageName"] for q in r["placed"] if q.get("pageName")}
-                pins = spec.pins_by_ref()
-                wire_in = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageName": actions["pages"][0]["name"],
-                           "stub": SCH_STUB, "components": {
-                               ref: {"primitiveId": prim[ref], "pageName": page_of[ref], "pins": pins[ref],
-                                     **({"expectNames": spec.pin_names[ref]} if ref in spec.pin_names else {})}
-                               for ref in pins if pins[ref] and ref in prim}}
-                with log.step("wire_nets", wire_in) as s:
-                    r2 = sess.invoke("wire_nets", wire_in, 240000)
-                    bad = [w for w in r2["wires"] if not w.get("ok")]
-                    s["output"], s["ok"] = r2, not bad
-                    s["summary"] = f"引出线 {len(r2['wires']) - len(bad)}/{len(r2['wires'])}"
-            with log.step("schematic_check") as s:
-                r = schematic_check(sess, log.dir, ids["pageUuid"], spec.board_name)
-                netlist = json.loads(r.pop("netlistText") or "{}")
-                log.save("netlist.enet", netlist)
-                r["drcSummary"] = summarize_sch_drc(r.pop("drc"))
-                s["output"], s["ok"] = r, bool(netlist)
-                s["summary"] = f"原理图 DRC {r['drcSummary'].get('byTypeRule')}；图片 {r['imageFiles']}"
-            with log.step("verify_netlist") as s:
-                v = verify_netlist(netlist, spec, named)
-                s["output"], s["ok"] = v, v["ok"]
-                s["summary"] = (f"连接 {v['matched']}/{v['connections']} 一致，多连 {len(v['unexpected'])}，"
-                                f"料号不符 {len(v['wrongPart'])}，多余器件 {len(v['unexpectedParts'])}"
-                                + (f"，重复位号 {v['duplicateParts']}" if v["duplicateParts"] else ""))
-            run_datasheet(log, report, spec, parts, geom)
-            run_derating(log, report, spec, parts)
-            run_sim(log, report, spec, parts, sym)
-            with log.step("pcb_import", {"retiredRefs": retired}) as s:
-                r = sess.invoke("pcb_import", {"pcbUuid": ids["pcbUuid"], "schematicUuid": ids["schematicUuid"]}, 180000)
-                actual = {}
-                for part in r["components"]:
-                    actual.setdefault(part["ref"], []).append(part["lcsc"])
-                mismatched = [{"ref": ref, "want": lcsc, "got": actual.get(ref, [])}
-                              for ref, lcsc in wanted.items() if actual.get(ref) != [lcsc]]
-                residual = [part for part in r["components"] if part["ref"] in retired]
-                s["output"] = {**r, "mismatched": mismatched, "residual": residual}
-                s["ok"] = r["imported"] and not mismatched and not residual
-                s["summary"] = (f"导入原理图变更 {r['imported']}，规格器件 {len(wanted) - len(mismatched)}/{len(wanted)}"
-                                + (f"；器件不符 {mismatched}" if mismatched else "")
-                                + (f"；仍有旧器件 {residual}" if residual else ""))
-            if relayout:  # 同步并核对器件后，清理工作板上的原有走线、过孔、覆铜与板框，再重排布线
-                with log.step("pcb_clear") as s:
-                    r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"])}, 180000)   # 连同去孤岛的禁止覆铜区
-                    remember_no_pour(ids["pcbUuid"], [])
-                    s["output"], s["summary"] = r, f"删除 {r['removed']}，保留器件 {r['components']} 个"
-                run_pcb(sess, log, report, spec, ids, "rules", route, route_style or "chamfer45", signal_width, import_schematic=False)
+                # 局部短线可用编辑器自动名。参与供电、差分或显式规则的网络须能按名找到。
+                named = spec.differential_nets | set(spec.net_props) | {
+                    net for net in spec.nets if net_kind(net, spec.net_props) in ("ground", "power")}
+            netlist = run_electrical(sess, log, report, spec, ids, parts, geom, sym, named)
+            if stage == "schematic":
                 report["ok"] = True
                 return report
-            if new_in_pcb:   # 新增 / 换页 / 重放的器件在 PCB 中是新器件，没有排布位置；不加 --relayout 时到此为止，给出明确的处理办法
+            if stage == "layout":
+                with log.step("pcb_inventory") as s:
+                    state = sess.invoke("pcb_pads", {"pcbUuid": ids["pcbUuid"], "inventory": True}, 120000)
+                    occupied = bool(state["pads"] or state["outline"] or state["lines"] or state["vias"] or state["graphics"])
+                    s["output"] = {"occupied": occupied, "outline": state["outline"], "parts": len(state["pads"])}
+                    s["ok"] = relayout or not occupied
+                    s["summary"] = ("已有布局，确认允许清除板框、走线、过孔和覆铜后用 --relayout" if not s["ok"]
+                                    else f"已有器件 {len(state['pads'])} 个")
+                run_stackup(sess, log, report, spec, ids["pcbUuid"], configure=not occupied)
+            if stage in ("board", "layout"):
+                sync_pcb(sess, log, ids, wanted, retired)
+                if relayout:
+                    clear_pcb(sess, log, ids)
+                if relayout or stage == "layout":
+                    run_pcb(sess, log, report, spec, ids, "rules", stage == "board" and route,
+                            route_style or "chamfer45", signal_width, import_schematic=False)
+                    report["ok"] = True
+                    return report
+            if stage == "board" and new_in_pcb:   # 新增 / 换页 / 重放的器件在 PCB 中是新器件，没有排布位置；不加 --relayout 时到此为止，给出明确的处理办法
                 with log.step("pcb_new_parts", {"refs": new_in_pcb}) as s:
                     s["ok"] = False
                     s["summary"] = (f"原理图已完成并核对；PCB 中新导入的器件 {new_in_pcb} 还没有排布位置。"
                                     "征得用户同意后加 --relayout 重新排布和布线（会清除工作板上的走线、过孔和覆铜，包含人工绘制的铜），"
                                     "或在编辑器里摆好这些器件后再运行一次 modify")
             with log.step("pcb_pads") as s:
-                pp = sess.invoke("pcb_pads", {"pcbUuid": ids["pcbUuid"]}, 120000)
+                pp = sess.invoke("pcb_pads", {"pcbUuid": ids["pcbUuid"], "inventory": stage == "route"}, 120000)
                 s["output"] = {"outline": pp["outline"], "parts": len(pp["pads"]), "pads": pp["pads"]}
                 s["ok"] = bool(pp["outline"])
                 s["summary"] = f"读回 {len(pp['pads'])} 个器件焊盘，板框 {pp['outline']}"
+                if stage == "route":
+                    problems = pcb_mismatches(pp, netlist)
+                    s["output"]["mismatches"] = problems
+                    if problems:
+                        s["ok"] = False
+                        s["summary"] = f"PCB 与原理图不一致，先同步上游设计 {problems}"
             box = pp["outline"]
             board_mil = (box[2] - box[0], box[3] - box[1])
             report["boardMm"] = [round(v / MM_TO_MIL, 1) for v in board_mil]
@@ -1134,8 +1212,9 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                           "y1": sh(l["x1"], l["y1"])[1]} for l in pp.get("lines", []) if l["net"] == pour]
             old_vias = [{**v, "x": v["x"] - box[0], "y": v["y"] - box[1]} for v in pp.get("vias", []) if v["net"] == pour]
             slots = run_fp_slots(sess, log, ids["pcbUuid"], pads)   # 槽孔换算到板框坐标系（pads 已平移到板框原点）
+            first_ground = stage == "route" and not old_lines and not old_vias
             with log.step("plan_routing", {"style": route_style, "keptGround": {"lines": len(old_lines), "vias": len(old_vias)}}) as s:
-                rp = plan_routing(spec, pads, board_mil, route_style or "chamfer45", signal_width, make_ground=False, slots=slots,
+                rp = plan_routing(spec, pads, board_mil, route_style or "chamfer45", signal_width, make_ground=first_ground, slots=slots,
                                   existing_lines=old_lines, existing_vias=old_vias)
                 for q in rp["pours"]["pours"]:  # 规划在板框坐标系内完成，写回时平移到编辑器坐标
                     q["rect"] = [q["rect"][0] + box[0], q["rect"][1] + box[1], q["rect"][2] + box[0], q["rect"][3] + box[1]]
@@ -1143,7 +1222,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 log.save("routing_plan.json", rp)
                 log.save("pcb_rules.json", {"netProps": rp["netProps"], "widthClasses": rp["widthClasses"], "pours": rp["pours"]})
                 s["output"] = {"direct": rp["direct"]["stats"], "left": rp["direct"]["left"]}
-                s["summary"] = route_summary(rp) + "（保留已有地过孔）"
+                s["summary"] = route_summary(rp) + ("（首次布地）" if first_ground else "（保留已有地过孔）")
             pplan = rp["pours"]
             with log.step("pcb_repour", pplan) as s:
                 r = sess.invoke("pcb_repour", {"pours": pplan["pours"]}, 240000)
@@ -1157,9 +1236,13 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
             if route_style:  # 按固定方案重布信号线：先直连，再由引擎布剩余连接；地过孔、器件位置不动
                 classes = rp["widthClasses"]
                 tracks = [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]]
+                gv = rp["groundVias"]
+                ground = [{**v, "x": v["x"] + box[0], "fromX": v["fromX"] + box[0],
+                           "y": v["y"] + box[1], "fromY": v["fromY"] + box[1]} for v in gv["vias"]] if first_ground else []
                 with log.step("pcb_reroute", {"style": route_style, "classes": classes, "tracks": tracks}) as s:
                     per_job, request_ms = route_job_budgets(spec.copper_layers, 2 if rp["fallbackEngine"] else 1, spec.routing.get("engineTimeoutSeconds"))
                     r = sess.invoke("pcb_route", {"timeoutMs":per_job, "slotExclusions": routing_exclusions(slots, box[:2]), "pourNet": pour, "createGround": False, "clearSignal": True,
+                                                  "vias": ground, "trackMil": gv.get("trackMil"),
                                                   "engine": rp["engine"], "fallbackEngine": rp["fallbackEngine"], "layerStack": rp["layerStack"], "tracks": tracks,
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],

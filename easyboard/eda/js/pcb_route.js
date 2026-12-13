@@ -97,12 +97,15 @@ if (a.createGround !== false) {
     });
     pourIds.push({ id, net: q.net, layer: q.layer, role: q.role, priority: pri });
   }
+}
+// 独立布线已由 pcb_repour 创建并核对参考面。初次从布局布线仍需要地引线和过孔。
+if (a.vias?.length) {
   await step('groundVias', async () => {
-    for (const v of a.vias || []) {
+    for (const v of a.vias) {
       await eda.pcb_PrimitiveVia.create(a.pourNet, v.x, v.y, a.holeMil, a.diameterMil);
       await eda.pcb_PrimitiveLine.create(a.pourNet, 1, v.fromX, v.fromY, v.x, v.y, Object.hasOwn(v, "widthMil") ? v.widthMil : a.trackMil);
     }
-    return (a.vias || []).length;
+    return a.vias.length;
   });
 }
 if ((a.tracks || []).length) {

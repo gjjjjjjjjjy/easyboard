@@ -637,6 +637,19 @@ def cmd_build(a) -> int:
     spec = DesignSpec.load(a.spec, project_name=a.project, power_pour=getattr(a, "power_pour", None))
     root = default_project_root()
     exists = bool(root and (root / spec.name / f"{spec.name}.eprj3").exists())
+    if a.stage in ("route", "schematic") and a.relayout:
+        print("--relayout 只适用于整板和布局", file=sys.stderr)
+        return 2
+    if a.stage == "route" and a.no_route:
+        print("布线阶段与 --no-route 冲突", file=sys.stderr)
+        return 2
+    if a.stage in ("layout", "route") or (a.stage == "schematic" and exists):
+        if a.target not in (None, "modify") or not exists or not spec.board_name:
+            print("请指定已有工程的 project.name 和 project.board，单阶段操作原位执行", file=sys.stderr)
+            return 2
+        a.target = "modify"
+    if a.stage in ("schematic", "layout"):
+        a.no_route = True
     ch = resolve_choices(a, spec, exists)
     if isinstance(ch, int):
         return ch
@@ -645,10 +658,10 @@ def cmd_build(a) -> int:
     if ch["target"] == "modify":  # 原位修改：原理图重画、PCB 重建覆铜并按新线宽重布信号线
         from .pipeline import modify
         report = modify(spec, EdaCli.find(a.cli), Path(a.runs), show=a.show, route_style=ch["style"], signal_width=ch["width"],
-                        relayout=a.relayout, route=not a.no_route)
+                        relayout=a.relayout, route=not a.no_route, stage=a.stage)
     else:
         report = build(spec, EdaCli.find(a.cli), Path(a.runs), show=a.show, keep_open=a.keep_open, pcb_mode=a.pcb,
-                       route=not a.no_route, target_mode=ch["target"], route_style=ch["style"] or DEFAULTS["route_style"],
+                       route=not a.no_route, stage=a.stage, target_mode=ch["target"], route_style=ch["style"] or DEFAULTS["route_style"],
                        signal_width=ch["width"])
     from .digest import digest
     print("\n" + digest(Path(report["runDir"])))
@@ -1086,6 +1099,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--project", help="覆盖规格中的工程名（只能包含字母、数字和中划线）")
     p.add_argument("--runs", default="runs", help="运行记录目录")
     p.add_argument("--pcb", choices=["rules", "autolayout"], default="rules", help="PCB 排布：规则排布（默认）或编辑器自动布局（对照）")
+    p.add_argument("--stage", choices=("board", "schematic", "layout", "route"), default="board",
+                   help="整板（默认）、仅原理图、仅布局、仅布线。单阶段均核对电气，保留上游设计，不自动发版")
     p.add_argument("--no-route", action="store_true", help="不做覆铜与自动布线")
     p.add_argument("--route-style", help="布线风格：chamfer45 / orthogonal / free45 / free90（不指定时按 --decide 决定）")
     p.add_argument("--signal-width", type=float, help="信号线宽 mil，可选 8 或 10 等，最低 8（默认 8 或规格 pcb.routing.signalWidthMil）")

@@ -584,11 +584,18 @@ def provenance(run_dir: Path, report: dict, pcb_uuid: str, board: str, spec_sha:
             if (r.get("targetMode")=="modify" and history and
                     all(step["name"] in {"lint","environment","claim_session","find_board"} for step in history)):
                 continue
+            if r.get("stage") == "schematic":
+                continue
+            if r.get("stage") in ("layout", "route"):
+                writes = {"pcb_import", "pcb_clear", "pcb_apply", "pcb_repour", "pcb_reroute"}
+                if not any(step["name"] in writes for step in history):
+                    continue
             ids = r.get("ids") or {}
             if ids.get("pcbUuid") == pcb_uuid or (not ids and r.get("targetMode") == "modify" and r.get("board") == board
                                                    and r.get("project") == report.get("project")):
                 found = r
-                info.update(buildRun=str(d), buildOk=bool(r.get("ok")))
+                complete = r.get("stage") != "layout" and r.get("routeRequested") is not False
+                info.update(buildRun=str(d), buildOk=bool(r.get("ok")) and complete)
                 break
     if found is None:
         items.append(err("warn", "R91", f"运行记录目录 {run_dir.parent} 里找不到改过板子「{board}」的 build / modify 记录，"

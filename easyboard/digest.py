@@ -143,6 +143,9 @@ def digest(run: Path) -> str:
     board = r.get("board") or (r.get("ids") or {}).get("boardName")
     sim=r.get("simulation")
     verdict="✓ 流程完成" if r.get("ok") else "✗ 流程未完成"
+    if r.get("stage") in ("schematic", "layout", "route"):
+        label = {"schematic": "原理图", "layout": "布局", "route": "布线"}[r["stage"]]
+        verdict = f"仅{label}（未发版） · " + verdict
     if sim and sim["ok"] is False:
         verdict += "，仿真有未通过项" if sim["failed"] else "，仿真未取得验证结果"
     lines=[f"{verdict}  工程 {r.get('project')}  板子 {board}  运行目录 {run}"]
@@ -165,6 +168,12 @@ def digest(run: Path) -> str:
                  "differential_check", "pcb_silk", "via_in_pad", "release"):
         if name in key and key[name].get("ok"):
             lines.append(f"  {name}: {_cut(key[name].get('summary', ''))}")
+    if "schematicDrc" in r:
+        drc = r["schematicDrc"]
+        if "raw" in drc:
+            lines.append(f"  原理图 DRC 待核 {drc['raw']}")
+        elif drc["errors"]:
+            lines.append(f"  原理图 DRC 有 {drc['errors']} 处错误 {drc['byTypeRule']}")
     if r.get("pcbDrc") is not None:
         cats = r["pcbDrc"].get("byCategory")
         if isinstance(cats,dict):
@@ -175,5 +184,7 @@ def digest(run: Path) -> str:
         lines.append(f"失败步骤 {s['name']}：")
         lines += _details(run, s)
         lines.append(f"  详情：{_step_file(run, s['name'])}")
-    lines.append("文件：report.md（全部步骤）、routing.md（布线文字版）、sim/sim.md（仿真）、pcb_routed.png / schematic.png 或 schematic_png/（多页原理图）（图）")
+    files = ["report.md", "netlist.enet", "schematic.png", "schematic_png/", "sim/sim.md",
+             "pcb_preview.md", "routing.md", "pcb_routed.png", "release/"]
+    lines.append("文件：" + "、".join(name for name in files if (run / name).exists()))
     return "\n".join(lines)

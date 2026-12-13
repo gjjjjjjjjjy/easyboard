@@ -91,7 +91,7 @@ def validate(skill_dir: Path) -> list[str]:
 
 
 def bundled(include_third_party: bool = True) -> list[dict]:
-    dirs = [SKILLS_DIR / "easyboard"]
+    dirs = [SKILLS_DIR / name for name in ("easyboard", "easyboard-schematic", "easyboard-layout", "easyboard-route")]
     if include_third_party:
         dirs += sorted(d for d in (SKILLS_DIR / "third_party").iterdir() if (d / "SKILL.md").exists())
     return [{"name": read_frontmatter(d / "SKILL.md").get("name", d.name), "source": d,

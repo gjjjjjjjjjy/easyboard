@@ -20,7 +20,7 @@ def _names(value: str) -> set[str]:
     names=set()
     for term in terms:
         term=term.strip()
-        gpio=re.fullmatch(r"(P[A-Z][0-9]+)-([A-Z][A-Z0-9_#]+)",term)
+        gpio=re.fullmatch(r"(P[A-Z][0-9]+)-([A-Z][A-Z0-9_#]+(?:-[A-Z][A-Z0-9_#]*)*)",term)
         for name in (gpio.groups() if gpio else (term,)):
             if name and name != "-":
                 if re.fullmatch(r"#[A-Z][A-Z0-9_]*", name):
