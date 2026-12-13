@@ -1,0 +1,289 @@
+{
+ "provenance": {
+  "board": "BoardRevC",
+  "pcbUuid": "8173bdc99a063be2",
+  "specSha256": "4e3347a8517567a7",
+  "buildRun": "runs/20261212-212414-demo5-bus-workbench-4l-r3-modify",
+  "buildOk": true,
+  "buildSpecSha256": "4e3347a8517567a7",
+  "specMatchesBuild": true
+ },
+ "stats": {
+  "topRoutes": {
+   "OSC_IN": {
+    "pcbNet": "OSC_IN",
+    "layers": [
+     1
+    ],
+    "vias": 0
+   },
+   "OSC_OUT": {
+    "pcbNet": "OSC_OUT",
+    "layers": [
+     1
+    ],
+    "vias": 0
+   },
+   "MCP_OSC_IN": {
+    "pcbNet": "MCP_OSC_IN",
+    "layers": [
+     1
+    ],
+    "vias": 0
+   },
+   "MCP_OSC_OUT": {
+    "pcbNet": "MCP_OSC_OUT",
+    "layers": [
+     1
+    ],
+    "vias": 0
+   }
+  },
+  "gerber": {
+   "files": [
+    {
+     "name": "Gerber_TopLayer.GTL",
+     "role": "顶层铜",
+     "size": 263739
+    },
+    {
+     "name": "Gerber_BottomLayer.GBL",
+     "role": "底层铜",
+     "size": 153114
+    },
+    {
+     "name": "Gerber_TopSilkscreenLayer.GTO",
+     "role": "顶层丝印",
+     "size": 127455
+    },
+    {
+     "name": "Gerber_BottomSilkscreenLayer.GBO",
+     "role": "底层丝印",
+     "size": 637
+    },
+    {
+     "name": "Gerber_TopSolderMaskLayer.GTS",
+     "role": "顶层阻焊",
+     "size": 11565
+    },
+    {
+     "name": "Gerber_BottomSolderMaskLayer.GBS",
+     "role": "底层阻焊",
+     "size": 2233
+    },
+    {
+     "name": "Gerber_TopPasteMaskLayer.GTP",
+     "role": "顶层锡膏",
+     "size": 42427
+    },
+    {
+     "name": "Gerber_BoardOutlineLayer.GKO",
+     "role": "板框",
+     "size": 742
+    },
+    {
+     "name": "Gerber_InnerLayer1.G1",
+     "role": "内层铜",
+     "size": 193238
+    },
+    {
+     "name": "Gerber_InnerLayer2.G2",
+     "role": "内层铜",
+     "size": 192436
+    },
+    {
+     "name": "Drill_PTH_Through.DRL",
+     "role": "钻孔",
+     "size": 8710
+    },
+    {
+     "name": "Drill_NPTH_Through.DRL",
+     "role": "钻孔",
+     "size": 238
+    },
+    {
+     "name": "Drill_PTH_Through_Via.DRL",
+     "role": "钻孔",
+     "size": 7794
+    }
+   ],
+   "copperLayers": [
+    "GTL",
+    "G1",
+    "G2",
+    "GBL"
+   ],
+   "drillHoles": 861,
+   "outline": {
+    "minX": 0.0,
+    "minY": 0.0,
+    "maxX": 57.9882,
+    "maxY": 62.0014,
+    "width": 57.9882,
+    "height": 62.0014,
+    "closed": true
+   },
+   "zipEntries": 17
+  },
+  "bom": {
+   "rows": 38,
+   "parts": 115,
+   "refs": [
+    "C1",
+    "C10",
+    "C11",
+    "C12",
+    "C13",
+    "C14",
+    "C15",
+    "C16",
+    "C17",
+    "C18",
+    "C19",
+    "C2",
+    "C20",
+    "C21",
+    "C22",
+    "C23",
+    "C24",
+    "C25",
+    "C26",
+    "C27",
+    "C28",
+    "C29",
+    "C3",
+    "C30",
+    "C31",
+    "C32",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "C8",
+    "C9",
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6",
+    "D7",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "J1",
+    "J2",
+    "J3",
+    "J4",
+    "J5",
+    "J6",
+    "J7",
+    "JP1",
+    "JP2",
+    "JP3",
+    "JP4",
+    "JP5",
+    "KEY1",
+    "KEY2",
+    "KEY3",
+    "L1",
+    "LED1",
+    "LED2",
+    "LED3",
+    "LED4",
+    "LED5",
+    "LED6",
+    "LED7",
+    "LED8",
+    "R1",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "R19",
+    "R2",
+    "R20",
+    "R21",
+    "R22",
+    "R24",
+    "R25",
+    "R26",
+    "R27",
+    "R28",
+    "R29",
+    "R3",
+    "R30",
+    "R31",
+    "R32",
+    "R33",
+    "R34",
+    "R4",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "TP1",
+    "TP2",
+    "TP3",
+    "TP4",
+    "U1",
+    "U3",
+    "U4",
+    "U5",
+    "U6",
+    "U7",
+    "U8",
+    "Y1",
+    "Y2"
+   ]
+  },
+  "cpl": {
+   "rows": 115,
+   "tht": [
+    "J1",
+    "J2",
+    "J3",
+    "J4",
+    "J5",
+    "J6",
+    "J7",
+    "JP1",
+    "JP2",
+    "JP3",
+    "JP4",
+    "JP5",
+    "TP1",
+    "TP2",
+    "TP3",
+    "TP4"
+   ]
+  },
+  "ipc": {
+   "pins": 356,
+   "nets": 77,
+   "namedNets": 76,
+   "compared": true,
+   "problems": []
+  },
+  "viaInPad": {
+   "vias": 410,
+   "overlaps": 0,
+   "thermal": 0
+  }
+ },
+ "releaseRun": "20261213-123609-BoardRevC-release",
+ "changes": "发版前由 DSH 原位修线，最终数据来自本次原生回读和下单包。",
+ "drc": {
+  "total": 0,
+  "groups": []
+ }
+}

@@ -1,14 +1,14 @@
 {
- "gerber": "runs/20261211-231916-BoardRevC-release/release/BoardRevC_gerber.zip",
+ "gerber": "runs/20261213-123609-BoardRevC-release/release/BoardRevC_gerber.zip",
  "singlePoint": {
   "cli": "--local G1 15.4229 29.6672 --vss GTL 26.2484 33.2511 --main G2 10.16 38.1 --cut GTL 26.114 32.501 26.383 34.002",
   "componentsBeforeCut": {
-   "C7": 111,
-   "C8": 111,
-   "C4.2": 111,
-   "U1.8": 111,
-   "C5.2": 111,
-   "main": 111
+   "C7": 227,
+   "C8": 227,
+   "C4.2": 227,
+   "U1.8": 227,
+   "C5.2": 227,
+   "main": 227
   },
   "allOnePieceBeforeCut": true,
   "witnessC7ToMain": {
@@ -34,10 +34,10 @@
    ]
   },
   "componentsAfterCut": {
-   "C7": 111,
-   "C8": 111,
-   "C4.2": 111,
-   "main": 177
+   "C7": 115,
+   "C8": 115,
+   "C4.2": 115,
+   "main": 228
   },
   "isolatedAfterCut": true,
   "c7AndC8Together": true,
