@@ -237,7 +237,7 @@ def pad_exits(data, net, pins):
             "scope":"所选焊盘的直线中心线出口。并行分流、覆铜、焊盘铜皮侧面相接和过孔载流需从 CAM 与负载工况另行核对。"}
 
 def run_readback(directory):
-    """Read one native build's pad geometry, actual layer order and routed tracks at pcb_route."""
+    """Read one native build's pad geometry, actual layer order and routed tracks at pcb_route or pcb_reroute."""
     steps=Path(directory)/"steps"
     def output(name):
         found=list(steps.glob(f"*_{name}.json"))
@@ -245,18 +245,32 @@ def run_readback(directory):
             raise ValueError(f"{directory} 中应有唯一的原生 {name} 步骤，实际 {len(found)} 项。请选择一份完整的布线运行。")
         return json.loads(found[0].read_text(encoding="utf-8"))["output"]
     copper=output("pcb_stackup")["copper"]
-    footprints=output("pcb_prepare")["footprints"]
-    pads=output("pcb_apply")["pads"]
-    routed=output("pcb_route")
-    for ref, part in pads.items():
-        geometries=defaultdict(set)
-        for native in footprints[ref]["pads"]:
-            geometries[str(native["num"])].add(native["shape"])
-        for pad in part["pads"]:
-            shapes=geometries[str(pad["num"])]
-            if len(shapes)!=1:
-                raise ValueError(f"{ref}.{pad['num']} 在原生封装中有 {len(shapes)} 种形状；请复核原生铜盘。")
-            pad["shape"],=shapes
+    first=list(steps.glob("*_pcb_route.json"))
+    repeat=list(steps.glob("*_pcb_reroute.json"))
+    if len(first)+len(repeat)!=1:
+        raise ValueError(f"{directory} 中应有唯一的 pcb_route 或 pcb_reroute，实际 {len(first)+len(repeat)} 项")
+    if repeat:
+        # 原位布线的焊盘自带形状，和回读走线使用同一编辑器绝对坐标。
+        pads=output("pcb_pads")["pads"]
+        routed=output("pcb_reroute")
+        routed={**routed, "fills":output("pcb_repour")["fills"]}
+        for ref,part in pads.items():
+            for pad in part["pads"]:
+                if not pad.get("shape"):
+                    raise ValueError(f"{ref}.{pad['num']} 缺少原生焊盘形状")
+    else:
+        footprints=output("pcb_prepare")["footprints"]
+        pads=output("pcb_apply")["pads"]
+        routed=output("pcb_route")
+        for ref, part in pads.items():
+            geometries=defaultdict(set)
+            for native in footprints[ref]["pads"]:
+                geometries[str(native["num"])].add(native["shape"])
+            for pad in part["pads"]:
+                shapes=geometries[str(pad["num"])]
+                if len(shapes)!=1:
+                    raise ValueError(f"{ref}.{pad['num']} 在原生封装中有 {len(shapes)} 种形状；请复核原生铜盘。")
+                pad["shape"],=shapes
     shape=routed["routed"]
     return {"pads":pads,"fills":routed["fills"],"copper":copper,"arcNets":sorted({a["net"] for a in shape["arcs"]}),
             "lines":shape["lines"],"vias":shape["vias"]}

@@ -199,3 +199,22 @@ class StageTests(unittest.TestCase):
         self.assertFalse(pin_name_matches(symbol, "PC13-TAMPER"))
         self.assertFalse(pin_name_matches(symbol, "PC14"))
         self.assertFalse(pin_name_matches("D-", "D+"))
+
+    def test_trace_span_uses_absolute_pads_on_reroute(self):
+        from easyboard.skills.easyboard.scripts.trace_span import run_readback, measure
+        steps = self.root / "steps"
+        steps.mkdir()
+        pads = [{"num": num, "shape": "RECT", "net": "wire", "x": x, "y": -90,
+                 "rot": 0, "w": 10, "h": 10, "layer": 1, "tht": False} for num, x in [("1", 230), ("2", 330)]]
+        lines = [{"net": "wire", "layer": 1, "x0": 230, "y0": -90, "x1": 330, "y1": -90, "width": 5}]
+        data = {"pcb_stackup": {"copper": [1, 2]}, "pcb_pads": {"pads": {"U1": {"pads": pads}}},
+                "pcb_repour": {"fills": [{"net": "GND", "layer": 1}]},
+                "pcb_reroute": {"routed": {"lines": lines, "arcs": [], "vias": []}}}
+        for i, (step, output) in enumerate(data.items()):
+            (steps / f"{i}_{step}.json").write_text(json.dumps({"output": output}))
+        pcb = run_readback(self.root)
+        self.assertAlmostEqual(measure(pcb, "wire", "U1.1", "U1.2")["landEdgeToEdgeMm"], 2.286)
+        self.assertEqual(pcb["fills"], data["pcb_repour"]["fills"])
+        (steps / "5_pcb_route.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "唯一"):
+            run_readback(self.root)
