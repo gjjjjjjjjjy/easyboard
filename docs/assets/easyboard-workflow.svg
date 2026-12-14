@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="356" viewBox="0 0 1120 356" role="img" aria-labelledby="name note">
+  <title id="name">EasyBoard 硬件设计与复审流程</title>
+  <desc id="note">从方案选型与电气预审到绘图布线，再回读复审。发现问题回到原工程修改，核对通过后交付工程和制造文件。</desc>
+  <defs>
+    <linearGradient id="mask" x1="0%" y1="0%" x2="90%" y2="100%">
+      <stop stop-color="#123e36"/><stop offset="1" stop-color="#071f22"/>
+    </linearGradient>
+    <pattern id="vias" patternUnits="userSpaceOnUse" width="22" height="22">
+      <circle cx="11" cy="11" r="1.3" fill="#70d2ac" opacity=".2"/>
+    </pattern>
+  </defs>
+  <rect width="1120" height="356" rx="24" fill="url(#mask)"/>
+  <rect width="1120" height="356" rx="24" fill="url(#vias)"/>
+  <g stroke="#518475" fill="#0b2726" stroke-width="3">
+    <circle cx="26" cy="26" r="7"/><circle cx="1094" cy="26" r="7"/>
+    <circle cx="26" cy="330" r="7"/><circle cx="1094" cy="330" r="7"/>
+  </g>
+  <!-- Forward path. Each symbol is centered on the signal chain. -->
+  <g fill="none" stroke="#63e6b8" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
+    <path d="M212 94H356M484 94H628M756 94H900"/>
+    <path d="M333 81l13 13-13 13M605 81l13 13-13 13M877 81l13 13-13 13"/>
+    <g fill="#103c33" stroke-width="3">
+      <circle cx="148" cy="94" r="60"/><circle cx="420" cy="94" r="60"/>
+      <circle cx="692" cy="94" r="60"/><circle cx="964" cy="94" r="60"/>
+    </g>
+    <g stroke="#dcfff0" stroke-width="4">
+      <g>
+        <rect x="125" y="71" width="46" height="46" rx="6"/>
+        <path d="M136 62v9M148 62v9M160 62v9M136 117v9M148 117v9M160 117v9M116 82h9M116 94h9M116 106h9M171 82h9M171 94h9M171 106h9"/>
+        <rect x="138" y="84" width="20" height="20" rx="2" fill="#66eab1" stroke="none"/>
+      </g>
+      <g>
+        <rect x="390" y="66" width="60" height="56" rx="5"/>
+        <path d="M390 102h10l12-12v-10M408 122v-8L426 96h10M426 66v9h24M425 122v-8l6-6h19"/>
+        <circle cx="412" cy="80" r="5" fill="#65e7ae" stroke="none"/>
+        <circle cx="436" cy="96" r="5" fill="#65e7ae" stroke="none"/>
+      </g>
+      <g>
+        <circle cx="687" cy="89" r="24"/>
+        <path d="M704 106l18 18" stroke-width="7"/>
+        <path d="M675 89l8 8L699 81" stroke="#65e7ae" stroke-width="5"/>
+      </g>
+      <g>
+        <path d="M935 78L964 64l29 14v32L964 125l-29-15zM935 78L964 93l29-15M964 93v32"/>
+        <path d="M950 71L979 85V97" stroke="#65e7ae"/>
+      </g>
+    </g>
+  </g>
+  <g font-family="Source Han Sans SC, Noto Sans CJK SC, Noto Sans SC, sans-serif" text-anchor="middle">
+    <g fill="#f3fff8" font-size="40" font-weight="700">
+      <text x="148" y="211">方案选型</text>
+      <text x="420" y="211">绘图布线</text>
+      <text x="692" y="211">回读复审</text>
+      <text x="964" y="211">工程交付</text>
+    </g>
+    <g fill="#bfe3d6" font-size="29">
+      <text x="148" y="254">电气预审</text>
+      <text x="420" y="254">原理图与 PCB</text>
+      <text x="692" y="254">仿真与 DRC</text>
+      <text x="964" y="254">工程与下单包</text>
+    </g>
+    <g stroke="#ffd478" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M692 278v15l-17 17h-87M252 310h-87l-17-17v-17m-10 10 10-10 10 10"/>
+      <circle cx="692" cy="278" r="5" fill="#ffd478"/>
+    </g>
+    <text x="420" y="321" font-size="31" font-weight="600" fill="#ffd478">发现问题，原板修改</text>
+  </g>
+</svg>
