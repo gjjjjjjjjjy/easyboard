@@ -20,8 +20,10 @@ await del('arcs', eda.pcb_PrimitiveArc);
 await del('vias', eda.pcb_PrimitiveVia);
 await del('teardrops', eda.pcb_PrimitiveFill, (p) => [1, 2].includes(st(p, 'Layer')) && !!st(p, 'Net'));
 await del('boardOutline', eda.pcb_PrimitivePolyline, (p) => st(p, 'Layer') === 11);
-// 去孤岛的禁止覆铜区：按记录的图元 ID 或名称识别，用户自己画的区域不动
-const known = new Set(__CLI__.args.noPourIds || []);
+// 去孤岛的禁止覆铜区：按同板创建记录和实际规则识别，用户自己画的区域不动
+const known = new Set(__CLI__.args.noPourIds);
 await del('noPourRegions', eda.pcb_PrimitiveRegion,
-  (p) => known.has(st(p, 'PrimitiveId')) || (!!__CLI__.args.noPourName && st(p, 'RegionName') === __CLI__.args.noPourName));
+  (p) => known.has(st(p, 'PrimitiveId')) && st(p, 'Layer') === 1 && JSON.stringify(st(p, 'RuleType')) === '[7]');
+const pending = (await eda.pcb_PrimitiveRegion.getAll()).filter(p => known.has(st(p, 'PrimitiveId')));
+if (pending.length) throw new Error('旧孤岛区已改规则或删除失败，请核对 ' + pending.map(p => st(p, 'PrimitiveId')).join(','));
 return { removed, components: (await eda.pcb_PrimitiveComponent.getAll()).length };

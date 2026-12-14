@@ -44,14 +44,20 @@ EDGE_LABEL = {"connector": "连接器", "operator": "开关 / 按键", "antenna"
 def edge_kind(ref: str, fp: dict, hint: dict | None = None) -> str | None:
     """P2 要放到板边的器件及原因：connector（位号以 J / H / P / CN / CON / USB 开头，或焊盘全是通孔）、
     operator（开关、按键）、antenna（天线）、hint（规格里写了 edge 的任何器件）。其余返回 None。"""
+    if hint and hint.get("role") in ("center", "interior"):
+        return None
     letters = re.match(r"[A-Za-z]*", ref).group().upper()
+    if letters in {"BZ","BUZ","BUZZER","SPK","LS","BT","BAT"}:
+        if hint and ("edge" in hint or hint.get("role") == "edge"):
+            return "hint"
+        return None
     if letters in OPERATOR_PREFIX:
         return "operator"
     if letters in ANTENNA_PREFIX:
         return "antenna"
     if ref.upper().startswith(CONNECTOR_PREFIX) or all(p.get("tht") for p in fp["pads"]):
         return "connector"
-    if "edge" in (hint or {}):
+    if hint and ("edge" in hint or hint.get("role") == "edge"):
         return "hint"
     return None
 ALIGN_BACKOFF = 3 * MIL     # P7 对齐时沿外法向最多后退 3 mm
@@ -112,6 +118,38 @@ class Board:
         # 有焊盘在同一电源网络上的器件（如正对 VBUS 脚的输入电容）可以，它本身就是入口的下一段
         self.keep: dict[str, tuple[tuple[float, float, float, float], str]] = {}
         self.nets = nets or {}
+
+    def nearest_site(self, ref, b, x, y):
+        """在板框与所有障碍边界求最近的合法坐标，按编辑器 0.1 mil 网格向外取整。"""
+        left,bottom,right,top = self.limits
+        obstacles = [o for k,o in self.rects.items() if k != ref]
+        obstacles.extend(o for k,(o,n) in self.keep.items()
+                         if not k.startswith(ref+".") and n not in self.nets.get(ref,set()))
+        floor = lambda v: math.floor(v*10)/10
+        ceil = lambda v: math.ceil(v*10)/10
+        xs = {round(x,1),ceil(left-b[0]),floor(right-b[2])}
+        for o in obstacles:
+            xs.update((floor(o[0]-CLEAR-b[2]),ceil(o[2]+CLEAR-b[0])))
+        best = None
+        for cx in sorted(xs,key=lambda v:(abs(v-x),v)):
+            if best is not None and abs(cx-x)>best[0]:
+                break
+            if cx+b[0]<left or cx+b[2]>right:
+                continue
+            ys = {round(y,1),ceil(bottom-b[1]),floor(top-b[3])}
+            for o in obstacles:
+                if cx+b[0] < o[2]+CLEAR and cx+b[2]+CLEAR > o[0]:
+                    ys.update((floor(o[1]-CLEAR-b[3]),ceil(o[3]+CLEAR-b[1])))
+            for cy in sorted(ys,key=lambda v:(abs(v-y),v)):
+                cost = math.hypot(cx-x,cy-y)
+                if best is not None and cost>=best[0]:
+                    break
+                if self.fits(ref,(cx+b[0],cy+b[1],cx+b[2],cy+b[3])):
+                    best = cost,cx,cy
+                    break
+        if best is None:
+            raise SpecError([f"{ref} 没有满足装配框、间距与走廊的位置，调整功能组或板框"])
+        return best[1],best[2]
 
     def fits(self, ref: str, r: tuple[float, float, float, float]) -> bool:
         left, bottom, right, top = self.limits
@@ -174,16 +212,25 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
     place: dict[str, dict] = {}
     notes: list[str] = []
 
+    from .assembly import envelope
+    bodies = {ref: fp["body"] for ref, fp in fps.items() if "body" in fp}
+
+    def occupied(ref, angle, ps):
+        land = bbox(ps)
+        if ref not in bodies:
+            return land
+        return envelope(land, bodies[ref], angle, direction)
+
     def commit(ref: str, x: float, y: float, r: int, rule: str) -> None:
         ps = rotated_pads(fps[ref], r, direction)
-        b = bbox(ps)
+        b = occupied(ref, r, ps)
         place[ref] = {"ref": ref, "primitiveId": fps[ref]["primitiveId"], "x": round(x, 1), "y": round(y, 1),
                       "rotation": r, "rule": rule}
         board.rects[ref] = (x + b[0], y + b[1], x + b[2], y + b[3])
 
     def try_align(ref: str, x: float, y: float, r: int, normal: tuple[float, float], rule: str) -> bool:
         """只沿外法向后退（≤ ALIGN_BACKOFF），保持连接焊盘与目标焊盘在同一水平 / 竖直线上。"""
-        b = bbox(rotated_pads(fps[ref], r, direction))
+        b = occupied(ref, r, rotated_pads(fps[ref], r, direction))
         for k in range(0, int(ALIGN_BACKOFF / 5) + 1):
             cx, cy = x + normal[0] * k * 5, y + normal[1] * k * 5
             if board.fits(ref, (cx + b[0], cy + b[1], cx + b[2], cy + b[3])):
@@ -194,9 +241,13 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
     def search(ref: str, x: float, y: float, r: int, normal: tuple[float, float], rule: str, align: bool = False) -> None:
         """从目标点出发，先沿外法向、再沿切向搜索，找到不重叠且在板内的位置。
         align：P7 直连对齐——先只沿外法向后退（≤ 2 mm），保持连接焊盘与目标焊盘在同一水平 / 竖直线上，放不下再左右挪。"""
-        b = bbox(rotated_pads(fps[ref], r, direction))
+        b = occupied(ref, r, rotated_pads(fps[ref], r, direction))
         tx, ty = -normal[1], normal[0]
         if align and try_align(ref, x, y, r, normal, rule):
+            return
+        if ref in bodies or not auto:
+            cx,cy = board.nearest_site(ref,b,x,y)
+            commit(ref,cx,cy,r,rule)
             return
         for k in range(0, 60):
             for t in (0, 1, -1, 2, -2, 3, -3):
@@ -205,12 +256,19 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                 if board.fits(ref, (cx + b[0], cy + b[1], cx + b[2], cy + b[3])):
                     commit(ref, cx, cy, r, rule)
                     return
-        notes.append(f"{ref} 未找到合适位置，暂放在目标点")
-        commit(ref, x, y, r, rule + "（冲突）")
+        raise SpecError([f"{ref} 目标区域无可用位置，调整器件组或板框"])
 
     refs = list(fps)
+    from .critical import critical_paths
+    clocks = critical_paths(spec)["clocks"]
+    crystals = {c["ref"] for c in clocks}
+    clock_members = crystals | {ep.split(".")[0] for c in clocks for leg in c["legs"].values() for ep in leg["loads"]}
     kind = {r: edge_kind(r, fps[r], hints.get(r)) for r in refs}
-    main = max(refs, key=lambda r: (kind[r] is None, len(fps[r]["pads"]), r))
+    for ref in crystals:
+        hint = hints.get(ref, {})
+        if "edge" not in hint and hint.get("role") != "edge":
+            kind[ref] = None
+    main = max(refs, key=lambda r: (hints.get(r, {}).get("role") == "center", kind[r] is None, len(fps[r]["pads"]), r))
     h = hints.get(main, {})
     mcx, mcy = board.w / 2, board.h / 2
     if "atMm" in h:
@@ -231,6 +289,11 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             place[ref]["edge"] = hh["edge"]
 
     connectors = [r for r in refs if kind[r] is not None]
+    for ref in connectors:
+        if ref in place and "edge" not in place[ref]:
+            left, bottom, right, top = board.rects[ref]
+            distances = {"left": left, "bottom": bottom, "right": board.w-right, "top": board.h-top}
+            place[ref]["edge"] = min(distances, key=distances.get)
     two_pad = [r for r in refs if r != main and r not in connectors and len(fps[r]["pads"]) == 2]
     from ..library import parts as catalog_parts
     types = {p["lcsc"]:p["kind"] for p in catalog_parts()}
@@ -238,12 +301,19 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                   or (p.lcsc not in types and re.match(r"^(?:C|CAP|EC)(?:[0-9]|_)", p.ref, re.I))}
     all_decaps = [r for r in two_pad if r in capacitors
                   and {net_kind(n, spec.net_props) for n in pins[r].values()} == {"power","ground"}]
-    hubs = [r for r in refs if r != main and r not in connectors and len(fps[r]["pads"]) >= 3]  # 次级芯片，如稳压器
+    hubs = [r for r in refs if r != main and r not in connectors and r not in crystals and len(fps[r]["pads"]) >= 3]  # 次级芯片，如稳压器
     block_of = {r: name for name, rs in spec.blocks for r in rs}
 
     def owner_of(cap: str) -> str:
         """滤波电容的服务对象：同一功能块内、在该电源网络上有引脚的芯片优先，其次引脚最多的芯片。"""
         pnet = next(v for v in pins[cap].values() if is_power(v))
+        if "near" in hints.get(cap,{}):
+            target = hints[cap]["near"]
+            owner, pin = target.split(".",1)
+            if owner in [main] + hubs + connectors:
+                if pins[owner].get(pin) != pnet:
+                    raise SpecError([f"{cap}.near={target} 应为所服务的电源 {pnet} 引脚"])
+                return owner
         cands = [r for r in [main] + hubs + connectors if any(v == pnet for v in pins.get(r, {}).values())]
         if not cands:
             return main
@@ -290,7 +360,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         for side in EDGE_NORMAL:
             peers=[ref for ref in connectors if hints.get(ref,{}).get("edge")==side]
             if len(peers)>1:
-                ext=[bbox(rotated_pads(fps[ref],0,direction)) for ref in peers]
+                ext=[occupied(ref, 0, rotated_pads(fps[ref],0,direction)) for ref in peers]
                 sizes={ref:max(b[2]-b[0],b[3]-b[1]) for ref,b in zip(peers,ext)}
                 sequence=peers[1::2][::-1]+peers[::2]
                 minimum[side]=sum(sizes.values())+(len(peers)-1)*(CLEAR+0.1)
@@ -321,9 +391,13 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                 edge = next((k for k in ("left", "right", "top", "bottom") if k not in used), "left")
             nv = EDGE_NORMAL[edge]
             best = None
-            for r in (0, 90, 180, 270):
+            orientations = [hint["rotation"]] if "rotation" in hint else (0,90,180,270)
+            for r in orientations:
                 ps = rotated_pads(fps[ref], r, direction)
-                b = bbox(ps)
+                b = occupied(ref, r, ps)
+                # 插口伸出板边的外壳保留侧向宽度和板内深度。板边定位按焊盘安全框。
+                face = {"left":0, "bottom":1, "right":2, "top":3}[edge]
+                b = tuple(bbox(ps)[i] if i == face else v for i,v in enumerate(b))
                 along = (b[3] - b[1]) if edge in ("left", "right") else (b[2] - b[0])
                 if kind[ref] == "connector":
                     # 连接器：长边贴板边；触点（贴片信号 / 电源焊盘）朝板内，其中心离板边越远越好（外壳脚、通孔脚不计）
@@ -342,7 +416,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                 # 连接器与器件群之间留出挂在它上面的小器件（如 CC 下拉电阻、VBUS 电容）的位置，使它们能放在连接器内侧并对齐直连
                 hung = [h for h in two_pad if h not in place and
                         all(v in mine for v in pins.get(h, {}).values() if not is_ground(v))]
-                room = max((max(bb[2] - bb[0], bb[3] - bb[1]) for bb in (bbox(rotated_pads(fps[h], 0, direction)) for h in hung)), default=0)
+                room = max((max(bb[2] - bb[0], bb[3] - bb[1]) for bb in (occupied(h, 0, rotated_pads(fps[h], 0, direction)) for h in hung)), default=0)
                 gap = max(CONNECTOR_GAP, room + 2 * CLEAR + 0.5 * MIL) if hung else CONNECTOR_GAP  # 小器件占用即布线通道
                 x = {"left": cb[0] - gap - b[2], "right": cb[2] + gap - b[0]}.get(edge, ax - (b[0] + b[2]) / 2)
                 y = {"bottom": cb[1] - gap - b[3], "top": cb[3] + gap - b[1]}.get(edge, ay - (b[1] + b[3]) / 2)
@@ -373,6 +447,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                         y=mcy+centered[ref]-(b[1]+b[3])/2
             x, y = _edge_site(board, ref, x, y, b, edge)
             commit(ref, x, y, r, f"P2 {EDGE_LABEL[kind[ref]]}靠{edge}板边")
+            board.rects[ref] = (x+b[0], y+b[1], x+b[2], y+b[3])
             if auto:
                 board.limits[face] = board.rects[ref][face]
             place[ref]["edge"] = edge
@@ -416,7 +491,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         tangent=(vx/dist,vy/dist)
         centre=((pp["ax"]+pn["ax"])/2,(pp["ay"]+pn["ay"])/2)
         rot=[_rot_aligning(fps[ref],pin,other,nv,direction) for ref,pin,other,_,_ in sides]
-        boxes=[bbox(rotated_pads(fps[m[0]],k,direction)) for m,k in zip(sides,rot)]
+        boxes=[occupied(m[0], k, rotated_pads(fps[m[0]],k,direction)) for m,k in zip(sides,rot)]
         along=lambda pt,axis:pt[0]*axis[0]+pt[1]*axis[1]
         def extrem(box,axis,fn):
             return fn(along((x,y),axis) for x in (box[0],box[2]) for y in (box[1],box[3]))
@@ -500,7 +575,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         gnd = next(k for k, v in pins[ref].items() if is_ground(v))
         t = ((gp["ax"] - vp["ax"], gp["ay"] - vp["ay"]) if gp else (-n[1], n[0]))
         r = _rot_aligning(fps[ref], pwr, gnd, t, direction)
-        b = bbox(rotated_pads(fps[ref], r, direction))
+        b = occupied(ref, r, rotated_pads(fps[ref], r, direction))
         half_n = -(b[0] if n[0] > 0 else b[2]) if n[0] else -(b[1] if n[1] > 0 else b[3])
         reach = (vp["pw"] if n[0] else vp["ph"]) / 2
         mx = (vp["ax"] + (gp["ax"] if gp else vp["ax"])) / 2
@@ -518,7 +593,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         for ang in (r,(r+90)%360,(r+270)%360,(r+180)%360):
             rp=rotated_pads(fps[ref],ang,direction)
             pin=next(p for p in rp if p["num"]==pwr)
-            b=bbox(rp)
+            b=occupied(ref, ang, rp)
             ox,oy=vx-pin["dx"],vy-pin["dy"]
             def permitted(x,y):
                 key=(round(x,1),round(y,1),ang)
@@ -556,7 +631,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
     for ref, _, _, angle, _, power_pin, _, _, _ in requests:
         ps = rotated_pads(fps[ref], angle, direction)
         pwr = next(p for p in ps if p["num"] == power_pin)
-        x0,y0,x1,y1 = bbox(ps)
+        x0,y0,x1,y1 = occupied(ref, angle, ps)
         reach_by_ref[ref] = 3*MIL + math.hypot(max(abs(x0-pwr["dx"]),abs(x1-pwr["dx"])),
                                                 max(abs(y0-pwr["dy"]),abs(y1-pwr["dy"])))
     def interacts(req, other):
@@ -567,7 +642,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         choices={}
         for req in group:
             ref=req[0]
-            bounds={ang:bbox(rotated_pads(fps[ref],ang,direction)) for ang in (0,90,180,270)}
+            bounds={ang:occupied(ref, ang, rotated_pads(fps[ref],ang,direction)) for ang in (0,90,180,270)}
             sites={}
             for x,y,a,label in cap_sites(req):
                 b=bounds[a]
@@ -607,10 +682,64 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
 
     edge_chains: set[str] = set()
 
+    def place_clocks() -> None:
+        """P10 在其他外围件前安排反馈回路。按两个芯片焊盘同时优化，保留显式位置。"""
+        for group in clocks:
+            owner = group["owner"]
+            if owner not in place:
+                continue
+            origin = place[owner]
+            origin_xy = (origin["x"], origin["y"])
+            host = {p["num"]: (origin["x"] + p["dx"], origin["y"] + p["dy"])
+                    for p in rotated_pads(fps[owner], origin["rotation"], direction)}
+            sites = {}
+            crystal = group["ref"]
+            for leg in group["legs"].values():
+                point = host[leg["host"].split(".")[1]]
+                for endpoint in leg["loads"] + [leg["crystal"]]:
+                    ref, number = endpoint.split(".")
+                    sites.setdefault(ref, {})[number] = point
+            for ref in sorted(sites, key=lambda r: (r == crystal, r)):
+                if ref in place or ref in connectors or "near" in hints.get(ref, {}):
+                    continue
+                targets = sites[ref]
+                hint = hints.get(ref, {})
+                rotations = [int(hint["rotation"])] if "rotation" in hint else [0, 90, 180, 270]
+                best = None
+                for angle in rotations:
+                    ps = rotated_pads(fps[ref], angle, direction)
+                    local = {p["num"]: (p["dx"], p["dy"]) for p in ps}
+                    b = occupied(ref, angle, ps)
+                    center = [sum(t[i] - local[k][i] for k, t in targets.items()) / len(targets) for i in range(2)]
+                    axes = []
+                    for i, target in enumerate(center):
+                        # 合法矩形在障碍外扩后的边界上或目标投影处取得最近位置。
+                        values = {round(target, 1)}
+                        for obstacle in board.rects.values():
+                            values.add(math.floor((obstacle[i] - CLEAR - b[i+2] - .1)*10)/10)
+                            values.add(math.ceil((obstacle[i+2] + CLEAR - b[i] + .1)*10)/10)
+                        axes.append(sorted(values, key=lambda v: (abs(v-target), v)))
+                    for x in axes[0]:
+                        if best and abs(x-center[0]) > best[0]:
+                            break
+                        for y in axes[1]:
+                            if best and abs(y-center[1]) > best[0]:
+                                break
+                            if board.fits(ref, (x+b[0], y+b[1], x+b[2], y+b[3])):
+                                dist = [math.dist(t, (x+local[k][0], y+local[k][1])) for k,t in targets.items()]
+                                score = (max(dist), sum(dist), math.dist(origin_xy, (x, y)), angle, x, y)
+                                if best is None or score < best:
+                                    best = score
+                if best is None:
+                    raise SpecError([f"{ref} 的振荡回路没有合法布局，请调整 {owner} 及周边器件或指定局部位置"])
+                _, _, _, angle, x, y = best
+                commit(ref, x, y, angle, f"P10 晶振回路 {owner}." + "/".join(k["host"].split(".")[1] for k in group["legs"].values()))
+
     def place_others(final: bool = False) -> list[str]:
         """P4 / P5 其余器件：沿信号网络由近到远；返回仍未放置的位号。
         final：最后一轮。没有信号网络可依附的器件（如电源指示灯）改依附它的电源网络：同功能块的器件优先，其次连接器。"""
-        pending = [r for r in refs if r not in place and r not in connectors]
+        pending = [r for r in refs if r not in place and r not in connectors
+                   and (final or r not in clock_members or "near" in hints.get(r, {}))]
         for _ in range(len(pending) + 1):
             progressed = False
             for ref in list(pending):
@@ -699,7 +828,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
                     a_in, a_out = d(in_nets), d(out_nets)
                     return (sum(a_in) / len(a_in) if a_in else 0) - (sum(a_out) / len(a_out) if a_out else 0)
                 r = max((0, 90, 180, 270), key=score)
-                b = bbox(rotated_pads(fps[hub], r, direction))
+                b = occupied(hub, r, rotated_pads(fps[hub], r, direction))
                 cb = (min(q[0] for q in board.rects.values()), min(q[1] for q in board.rects.values()),
                       max(q[2] for q in board.rects.values()), max(q[3] for q in board.rects.values()))
                 gap = 3 * MIL
@@ -715,7 +844,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             ax, ay = (ob["x"] + opad["dx"], ob["y"] + opad["dy"]) if opad else (mcx, mcy)
             n = (ax - mcx, ay - mcy)
             n = max([(1, 0), (-1, 0), (0, 1), (0, -1)], key=lambda v: v[0] * n[0] + v[1] * n[1]) if any(n) else (-1, 0)
-            b = bbox(rotated_pads(fps[hub], 0, direction))
+            b = occupied(hub, 0, rotated_pads(fps[hub], 0, direction))
             edge = {(1, 0): mb[2] - ax - b[0], (-1, 0): mb[0] - ax - b[2], (0, 1): mb[3] - ay - b[1], (0, -1): mb[1] - ay - b[3]}[n]
             gap = 3 * MIL
             x = ax + (edge + n[0] * gap if n[0] else 0)
@@ -734,6 +863,11 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             # 同一网络有多个焊盘时（如稳压器 VOUT 引脚与散热片）：输出电容（该网络也给主芯片供电）取离主芯片最近的焊盘，
             # 输入电容取最远的焊盘，使电容落在各自的电源域一侧
             cands = [q for q in rotated_pads(fps[owner], o["rotation"], direction) if q["net"] == pnet]
+            if "near" in hints.get(cap,{}):
+                target = hints[cap]["near"]
+                cands = [p for p in cands if f"{owner}.{p['num']}" == target]
+                if not cands:
+                    raise SpecError([f"{cap}.near={target} 在服务器件 {owner} 上缺少对应电源焊盘"])
             feeds_main = owner != main and any(v == pnet for v in pins.get(main, {}).values())
             dist = lambda q: math.hypot(o["x"] + q["dx"] - mcx, o["y"] + q["dy"] - mcy)
             opad = (min if feeds_main else max)(cands, key=dist)
@@ -835,7 +969,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             return vx, vy
 
         def rect_of(m: str, x: float, y: float, r: int):
-            b = bbox(rp(m, r))
+            b = occupied(m, r, rp(m, r))
             return (x + b[0], y + b[1], x + b[2], y + b[3])
 
         net_pads: dict[str, list] = {}
@@ -1004,15 +1138,18 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             pl["x"], pl["y"], pl["rotation"] = round(x, 1), round(y, 1), r
             pl["rule"] += note
 
+    place_clocks()
     if auto:  # 先放主芯片周围的器件，再放稳压器等次级芯片，再按器件群放连接器，最后放挂在连接器上的器件
         place_others()
         place_hubs()
+        place_clocks()
         place_connectors()
         place_caps()
         place_others()
         pending = place_others(final=True)
     else:
         place_hubs()
+        place_clocks()
         place_connectors()
         place_caps()
         place_others()
@@ -1042,6 +1179,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         notes.append(f"自动板框 {w / MIL:.1f}×{h / MIL:.1f} mm（器件占用 {(x1 - x0) / MIL:.1f}×{(y1 - y0) / MIL:.1f} mm，四周留边 {spec.board_margin} mm）")
 
     return {"placements": list(place.values()), "decapPairs": decap_pairs, "main": main, "notes": notes,
+            **({"bodies": bodies} if bodies else {}),
             "rotationDirection": direction, "boardMil": list(board_mil), "autoBoard": auto,
             "entryKeep": sorted(board.keep)}
 
@@ -1160,12 +1298,21 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
     refs = sorted(rect)
     need = CLEAR + 2 * COURTYARD
     close = []
+    shapes = plan["bodies"] if plan and "bodies" in plan else {}
     for i, a in enumerate(refs):
         for b in refs[i + 1:]:
+            if a in shapes and b in shapes and shapes[a]["layer"] != shapes[b]["layer"]:
+                if not any(p["tht"] for ref in (a,b) for p in pads[ref]["pads"]):
+                    continue
             g = _rect_gap(rect[a], rect[b])
             if g < need - 0.5:
                 close.append(f"{a}–{b} 焊盘相距 {g / MIL:.2f} mm")
-    rules.append({"id": "P6b", "rule": f"器件之间留空（外框外扩 {COURTYARD / MIL:.1f} mm、外框间 ≥ {CLEAR / MIL:g} mm，即焊盘相距 ≥ {need / MIL:.1f} mm）",
+    assembly = {}
+    if plan and "bodies" in plan:
+        from .assembly import evaluate, messages
+        assembly = evaluate(pads, plan["bodies"], plan["rotationDirection"])
+        close.extend(messages({**assembly, "missing": [], "missingSilk": [], "overlaps": [o for o in assembly["overlaps"] if o["geometry"] == "多边形"]}))
+    rules.append({"id": "P6b", "rule": (f"本体、丝印及焊盘安全框之间 ≥ {CLEAR / MIL:g} mm" if assembly else f"器件之间留空（外框外扩 {COURTYARD / MIL:.1f} mm、外框间 ≥ {CLEAR / MIL:g} mm，即焊盘相距 ≥ {need / MIL:.1f} mm）"),
                   "ok": not close, "detail": close})
     by = {r: {p["num"]: p for p in c["pads"]} for r, c in pads.items()}
     pins = spec.pins_by_ref()
@@ -1216,7 +1363,7 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
             if p["net"]:
                 nets.setdefault(p["net"], []).append((p["x"], p["y"]))
     rats = {n: _mst(pts) for n, pts in nets.items()}
-    return {"ok": all(r["ok"] for r in rules), "rules": rules,
+    return {**({"assembly": assembly} if assembly else {}), "ok": all(r["ok"] for r in rules), "rules": rules,
             "ratsnestMm": round(sum(v[0] for v in rats.values()) / MIL, 1),
             "ratsnestByNet": {n: round(v[0] / MIL, 1) for n, v in rats.items()}, "rects": rect,
             "ratsEdges": {n: v[1] for n, v in rats.items()}}

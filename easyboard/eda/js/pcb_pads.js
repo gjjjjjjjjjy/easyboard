@@ -49,6 +49,12 @@ if (__CLI__.args.readArcLayers) {
 }
 if (__CLI__.args.signalIntegrity) {
   result.physicalStackup = await eda.pcb_Layer.getStackup();
+}
+if ([__CLI__.args.signalIntegrity, __CLI__.args.critical].includes(true)) {
+  result.regions = (await eda.pcb_PrimitiveRegion.getAll()).map(r => ({
+    id: st(r, 'PrimitiveId'), layer: st(r, 'Layer'), name: st(r, 'RegionName'),
+    rules: st(r, 'RuleType'), path: st(r, 'Polygon')?.getSource()
+  }));
   const owners = new Map((await eda.pcb_PrimitivePour.getAll()).map(p =>
     [st(p, 'PrimitiveId'), { net: st(p, 'Net'), layer: st(p, 'Layer') }]));
   result.fills = [];

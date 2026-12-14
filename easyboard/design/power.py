@@ -164,21 +164,24 @@ def power_needs(spec: DesignSpec, props: dict, pads: dict) -> dict:
             continue
         spec_net = p["specNet"] if p.get("specNet") else n
         settings = spec_props.get(spec_net,{})
-        if "pourAnchors" in settings:
+        if "pourGroups" in settings:
+            groups = settings["pourGroups"]
+        elif "pourAnchors" in settings:
+            groups = [settings["pourAnchors"]]
+        else:
+            groups = [[f"{r}.{q['num']}" for r,c in pads.items() for q in c["pads"] if q["net"]==n]]
+        for group in groups:
             anchor = []
-            for terminal in settings["pourAnchors"]:
-                ref,num = terminal.split(".")
-                if ref not in pads or not any(q["num"]==num and q["net"]==n for q in pads[ref]["pads"]):
+            for terminal in group:
+                ref,num = terminal.split(".",1)
+                if ref not in pads or not any(str(q["num"])==num and q["net"]==n for q in pads[ref]["pads"]):
                     raise ValueError(f"{spec_net} 局部铺铜锚点 {terminal} 与 PCB 网络 {n} 的实际焊盘不符")
                 anchor.append((ref,num))
-        else:
-            anchor = [(r,q["num"]) for r,c in pads.items() for q in c["pads"] if q["net"]==n]
-        if cur >= CURRENT_POUR_MA:
-            needs.append({"net": n, "rule": "E2", "anchor": anchor,
-                          "reason": f"大电流：{cur:.0f} mA ≥ {CURRENT_POUR_MA:.0f} mA"})
-        elif settings.get("pour") or "pourAnchors" in settings:
-            needs.append({"net": n, "rule": "E3", "anchor": anchor,
-                          "reason": "规格指定铺铜"})
+            if cur >= CURRENT_POUR_MA:
+                needs.append({"net": n, "rule": "E2", "anchor": anchor,
+                              "reason": f"大电流：{cur:.0f} mA ≥ {CURRENT_POUR_MA:.0f} mA"})
+            elif settings.get("pour") or "pourAnchors" in settings or "pourGroups" in settings:
+                needs.append({"net": n, "rule": "E3", "anchor": anchor, "reason": "规格指定铺铜"})
     return {"needs": needs, "thermal": thermal, "notes": notes,
             "rules": {"mode": mode, "ambientC": ta, "tjLimitC": tj_limit, "currentPourMa": CURRENT_POUR_MA,
                       "smallPatchMm2": SMALL_PATCH_MM2, "thetaTable": THETA_SOT223}}

@@ -39,26 +39,35 @@ def plan_pours(props: dict[str, dict], pads: dict, board_mil: tuple[float, float
                   if p["net"] == reg["net"] and rr[0] <= p["x"] <= rr[2] and rr[1] <= p["y"] <= rr[3]]
         outside = [f"{ref}.{p['num']}" for ref, c in pads.items() for p in c["pads"]
                    if p["net"] == reg["net"] and f"{ref}.{p['num']}" not in inside]
-        out_regions[reg["net"]] = {"rect": rr, "rule": reg["rule"], "reason": reg["reason"], "areaMm2": reg.get("areaMm2Actual"),
+        record = {"rect": rr, "rule": reg["rule"], "reason": reg["reason"], "areaMm2": reg.get("areaMm2Actual"),
                                    "padsInside": inside, "padsOutside": outside}
+        net = reg["net"]
+        if net in out_regions:
+            previous = out_regions[net]
+            if "groups" not in previous:
+                out_regions[net] = {"groups": [previous]}
+            out_regions[net]["groups"].append(record)
+        else:
+            out_regions[net] = record
         pours.append({"net": reg["net"], "layer": TOP, "rect": rr, "priority": 1 + i,
                       "role": f"局部电源铜皮 {reg['net']}（{reg['rule']}：{reg['reason']}）"})
         notes.append(f"{reg['net']} 局部铺铜约 {reg.get('areaMm2Actual')} mm²（{reg['reason']}）；区域外的焊盘 {outside} 走线连接" if outside
                      else f"{reg['net']} 局部铺铜约 {reg.get('areaMm2Actual')} mm²（{reg['reason']}）")
+    ground_priority = max(9, len(pours) + 1)
     if main_ground:
         if outer_ground:
-            pours.append({"net": main_ground, "layer": BOTTOM, "rect": full, "priority": 9, "role": "主地平面（底层整板）"})
-            pours.append({"net": main_ground, "layer": TOP, "rect": full, "priority": 9, "role": "顶层空余处铺地"})
+            pours.append({"net": main_ground, "layer": BOTTOM, "rect": full, "priority": ground_priority, "role": "主地平面（底层整板）"})
+            pours.append({"net": main_ground, "layer": TOP, "rect": full, "priority": ground_priority, "role": "顶层空余处铺地"})
         else:
             notes.append("差分线使用外层非共面微带，主地整板覆铜位于内层")
         for layer in reference_layers:
-            pours.append({"net": main_ground, "layer": layer, "rect": full, "priority": 9, "role": "内层整板参考地"})
+            pours.append({"net": main_ground, "layer": layer, "rect": full, "priority": ground_priority, "role": "内层整板参考地"})
     for net, p in props.items():
         if p["kind"] == "ground" and net != main_ground:
             r = _region(pads, net, board_mil, margin, inset)
             if r:
                 pours.append({"net": net, "layer": BOTTOM, "rect": r, "priority": 1, "role": f"独立地域（{p.get('domain') or '分区'}）"})
-                notes.append(f"{net} 与 {main_ground} 分区铺铜，两者须在原理图中单点相连（如 0 Ω 电阻或网络短接），连接点放在回流点附近")
+                notes.append(f"{net} 与 {main_ground} 分区铺铜，按隔离要求和原理图核对回流边界与连接点")
     if not regions:
         notes.append("没有电源需要铺铜（无散热、无 ≥ 1 A 大电流、规格未指定），电源全部走线")
     return {"pours": pours, "regions": out_regions, "notes": notes, "splitPower": False, "domains": {}}

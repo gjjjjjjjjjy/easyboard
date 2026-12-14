@@ -152,6 +152,17 @@ def digest(run: Path) -> str:
     if sim and sim["ok"] is False:
         lines.extend("  "+message for message in sim["failed"])
         if sim.get("error"):lines.append("  仿真执行异常 "+str(sim["error"]))
+    if "critical" in r:
+        pending = r["critical"]["pending"]
+        lines.append(f"  专项待核 {len(pending)} 项")
+        lines.extend("  专项待核 · " + issue for issue in pending[:3])
+        lines.append("  实际铜线与装配候选见 critical.json，原生回读见 critical-copper.json")
+    uuid = r.get("ids", {}).get("pcbUuid")
+    if uuid:
+        lines.insert(1, f"  恢复未修项与同板复测记录  easyboard review {run} --brief")
+        from .review import review_history
+        for key, issue in review_history(run.resolve(), uuid).items():
+            lines.append(f"  {issue['state']} · {key} · {issue['issue']}")
     failed = [s for s in r.get("steps", []) if not s.get("ok")]
     done = [s["name"] for s in r.get("steps", []) if s.get("ok")]
     lines.append(f"步骤 {len(done)}/{len(r.get('steps', []))} 通过" + (f"；失败：{failed[0]['name']}" if failed else ""))

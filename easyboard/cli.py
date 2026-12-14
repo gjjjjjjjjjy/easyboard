@@ -432,6 +432,21 @@ def cmd_review(a) -> int:
     symbol_reader = read_symbols if a.read_symbols or a.symbols else None
     try:
         result = review_context(a.spec, a.run, a.release, a.pins, symbol_reader)
+        if a.finding or a.resolve:
+            from .review import record_findings
+            result["findings"] = record_findings(result, a.finding, a.resolve)
+            from .iteration import save_handoff
+            save_handoff(a.run)
+        if a.brief:
+            if a.run is None or a.compare_routing:
+                raise ValueError("--brief 需要运行目录，布线对比请单独执行")
+            from .iteration import handoff, render_handoff
+            short = handoff(result, a.page)
+            if a.json:
+                _print(short)
+            else:
+                print(render_handoff(short))
+            return 0
         if a.compare_routing:
             if a.run is None:
                 raise ValueError("--compare-routing 需要指定本次构建运行")
@@ -763,7 +778,7 @@ def cmd_plan(a) -> int:
     import json
     from .design.route_plan import load_footprints, plan_offline
     spec = DesignSpec.load(a.spec)
-    fps, direction = load_footprints(a.footprints)
+    fps, direction = load_footprints(a.footprints,a.pcb_source)
     if a.stage == "placement":
         from .design.pcb_place import MIL, plan_pcb, pads_from_plan, check_pcb
         from .design.route_plan import spec_footprints
@@ -774,13 +789,28 @@ def cmd_plan(a) -> int:
         result={"stage":"placement","placement":layout,"rules":verified["rules"],"ok":verified["ok"],
                 "boardMm":[round(n/MIL,3) for n in layout["boardMil"]],
                 "scope":"基于输入封装的离线排布。更换料号后须重新读取实际封装。布线、外壳干涉及原生 DRC 另验。"}
+        if "assembly" in verified:
+            from .design.layout_quality import layout_quality
+            result["assembly"] = verified["assembly"]
+            result["quality"] = layout_quality(spec,layout,pads,verified["assembly"])
+        else:
+            result["scope"] += " 输入缺外形与丝印，当前只量焊盘框。"
         if a.with_pads: result["pads"]=pads
         text=json.dumps(result,ensure_ascii=False,indent=1)
         if a.out:
             Path(a.out).write_text(text+"\n",encoding="utf-8")
             print(f"离线排布写入 {a.out}，板框 {result['boardMm']} mm")
+            if "quality" in result:
+                quality = result["quality"]
+                print("装配冲突组",len(result["assembly"]["groups"]),"最大连续空区",quality["largestSpace"],
+                      "关键网焊盘跨度（非铜长）",quality["criticalSpans"])
             for row in result["rules"]:
-                if not row["ok"]: print(row["id"],row["rule"],row["detail"])
+                if not row["ok"]:
+                    detail = row["detail"]
+                    if isinstance(detail,list) and len(detail)>6:
+                        print(row["id"],row["rule"],len(detail),"条，完整明细见输出文件。前 6 条",detail[:6])
+                    else:
+                        print(row["id"],row["rule"],detail)
         else:
             print(text)
         return 0 if result["ok"] else 1
@@ -952,12 +982,20 @@ def cmd_reroute(a) -> int:
         if a.spec:
             clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
         si = None
-        if spec_for.differential_pairs:
-            pcb = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"], "signalIntegrity": True}, 120000)
-            si = check_board(spec_for, pcb)
+        if a.spec:
+            from .design.critical import inspect_copper
+            pcb = sess.invoke("pcb_pads", {"pcbUuid": info["pcbUuid"], "critical": True,
+                                          "signalIntegrity": bool(spec_for.differential_pairs)}, 120000)
+            from .design.assembly import body_boxes
+            pcb["bodies"] = body_boxes(sess.invoke("fp_slots", {"pcbUuid": info["pcbUuid"]}, 180000))
+            physical = inspect_copper(spec_for, pcb)
+            if spec_for.differential_pairs:
+                si = check_board(spec_for, pcb)
     drc = summarize_pcb_drc(r.get("drc"))
     result = {"board": info, "style": style, "steps": [{k: x.get(k) for k in ("name", "ok", "ms", "error")} for x in r["steps"]],
               "direct": plan_stats, "stats": r.get("stats"), "drc": drc, "saved": r.get("saved")}
+    if a.spec:
+        result["critical"] = physical
     if si is not None:
         result["signalIntegrity"] = si
     if "shape" in r:
@@ -1076,7 +1114,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--runs", default="runs")
     p.set_defaults(fn=cmd_summary)
 
-    p = sub.add_parser("review", help="只读整理独立评审的规格、网表引脚和同版发版证据")
+    p = sub.add_parser("review", help="整理独立评审的规格、网表引脚和同版发版证据，按需记录问题")
     p.add_argument("run", nargs="?", type=Path, help="本次构建运行目录；省略时读取规格草案")
     p.add_argument("--spec", type=Path, help="设计规格")
     p.add_argument("--release", type=Path, help="单独导出的 release 目录")
@@ -1086,6 +1124,10 @@ def main(argv: list[str] | None = None) -> int:
     symbols.add_argument("--read-symbols", action="store_true", help="草案阶段从编辑器只读获取本批料号的符号")
     symbols.add_argument("--symbols", nargs="+", type=Path, metavar="步骤 JSON", help="草案阶段使用已有 symbol_geometry 记录")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--brief", action="store_true", help="只读接续同一 PCB 的故障、未复测项与本版专项检查")
+    p.add_argument("--page", type=int, default=1, help="短评审页码，每页 6 条")
+    p.add_argument("--finding", nargs=2, metavar=("KEY", "问题"), action="append", default=[], help="记录本次独立评审发现")
+    p.add_argument("--resolve", nargs=2, metavar=("KEY", "证据"), action="append", default=[], help="记录本版复测依据，后续改版重新复核")
     p.set_defaults(fn=cmd_review)
 
     sub.add_parser("selftest", help="不连接编辑器的自检：测试 + 示例规格检查").set_defaults(fn=cmd_selftest)
@@ -1134,6 +1176,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("plan", help="离线算出排布与布线计划（不连接编辑器），同样输入得到同样结果")
     p.add_argument("spec")
+    p.add_argument("--pcb-source", type=Path, help="只读同板 .epcb2 的内嵌外形和丝印，与原生 pcb_prepare 同用")
     p.add_argument("--footprints", required=True, help="封装焊盘：tests/fixtures/*.footprints.json 或运行目录 steps/*_pcb_prepare.json")
     p.add_argument("--stage", choices=("all","placement"), default="all", help="仅比较摆位用 placement；默认包括完整布线计划")
     p.add_argument("--route-style", default="chamfer45")

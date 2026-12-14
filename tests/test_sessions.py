@@ -156,15 +156,15 @@ class NoPourRecordTest(unittest.TestCase):
     def test_remember_replace_and_clear(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d, mock.patch.object(ecli, "state_dir", lambda: Path(d)):
-            self.assertEqual(ecli.no_pour_ids("pcbA"), [])
-            ecli.remember_no_pour("pcbA", ["r1", "r2"])
-            ecli.remember_no_pour("pcbB", ["r9"])
-            self.assertEqual(ecli.no_pour_ids("pcbA"), ["r1", "r2"])
-            ecli.remember_no_pour("pcbA", ["r3"])                 # 新一轮替换旧记录
-            self.assertEqual(ecli.no_pour_ids("pcbA"), ["r3"])
-            ecli.remember_no_pour("pcbA", [])                     # 清掉
-            self.assertEqual(ecli.no_pour_ids("pcbA"), [])
-            self.assertEqual(ecli.no_pour_ids("pcbB"), ["r9"])    # 别的板不受影响
+            self.assertEqual(ecli.no_pour_ids("pcbA", Path(d)), [])
+            ecli.remember_no_pour("pcbA", ["r1", "r2"], Path(d))
+            ecli.remember_no_pour("pcbB", ["r9"], Path(d))
+            self.assertEqual(ecli.no_pour_ids("pcbA", Path(d)), ["r1", "r2"])
+            ecli.remember_no_pour("pcbA", ["r3"], Path(d))                 # 新一轮替换旧记录
+            self.assertEqual(ecli.no_pour_ids("pcbA", Path(d)), ["r3"])
+            ecli.remember_no_pour("pcbA", [], Path(d))                     # 清掉
+            self.assertEqual(ecli.no_pour_ids("pcbA", Path(d)), [])
+            self.assertEqual(ecli.no_pour_ids("pcbB", Path(d)), ["r9"])    # 别的板不受影响
 
 
 if __name__ == "__main__":

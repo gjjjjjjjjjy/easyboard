@@ -138,15 +138,12 @@ def clean_route_shape(sess, result: dict, rp: dict, pads: dict, board_mil, origi
 from .design.slots import routing_exclusions
 
 
-def run_fp_slots(sess, log: RunLog, pcb_uuid: str, pads: dict) -> list[dict]:
+def run_fp_slots(sess, log: RunLog, pcb_uuid: str, pads: dict, data=None) -> list[dict]:
     """读封装里的槽孔 / 定位孔（design/slots.py），换算到 pads 的坐标系；读不到时不阻塞，写明原因。"""
     from .design.slots import board_slots
     with log.step("fp_slots") as s:
-        try:
+        if data is None:
             data = sess.invoke("fp_slots", {"pcbUuid": pcb_uuid}, 180000)
-        except EdaError as e:
-            s["summary"] = f"未能读取封装槽孔（{e.code}），按无槽孔处理"
-            return []
         slots, notes = board_slots(pads, data)
         s["output"] = {"slots": slots, "notes": notes, "errors": data.get("errors")}
         by = {}
@@ -177,10 +174,24 @@ def run_stackup(sess, log: RunLog, report: dict, spec: DesignSpec, pcb_uuid: str
 
 
 def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pcb_uuid: str) -> None:
+    from .design.critical import inspect_copper
+    pcb = sess.invoke("pcb_pads", {"pcbUuid": pcb_uuid, "signalIntegrity": bool(spec.differential_pairs),
+                                   "critical": True}, 120000)
+    from .design.assembly import body_boxes
+    source = sess.invoke("fp_slots", {"pcbUuid": pcb_uuid}, 180000)
+    if "rotationDirection" in report:
+        pcb["rotationDirection"] = report["rotationDirection"]
+    pcb["bodies"] = body_boxes(source)
+    pcb["bodyReadErrors"] = source["errors"]
+    log.save("critical-copper.json", pcb)
+    report["critical"] = inspect_copper(spec, pcb)
+    log.save("critical.json", report["critical"])
+    pending = report["critical"]["pending"]
+    if pending:
+        print(f"专项待核 {len(pending)} 项 · 运行 easyboard review {log.dir} --brief")
     if not spec.differential_pairs:
         return
     with log.step("differential_check", {"stackup": spec.stackup_name}) as s:
-        pcb = sess.invoke("pcb_pads", {"pcbUuid": pcb_uuid, "signalIntegrity": True}, 120000)
         result = check_board(spec, pcb)
         report["signalIntegrity"] = s["output"] = result
         s["ok"] = result["ok"]
@@ -204,6 +215,16 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
         pcb_in["schematicUuid"] = ids["schematicUuid"]
     with log.step("pcb_prepare", pcb_in) as s:
         prep = sess.invoke("pcb_prepare", pcb_in, 300000)
+        from .design.assembly import body_boxes
+        source = sess.invoke("fp_slots", {"pcbUuid": ids["pcbUuid"]}, 180000)
+        bodies = body_boxes(source)
+        for ref, fp in prep["footprints"].items():
+            if ref in bodies:
+                fp["body"] = bodies[ref]
+        missing = sorted(r for r in prep["footprints"] if "bounds" not in bodies.get(r, {}))
+        prep["missingBodies"] = missing
+        report["rotationDirection"] = prep["rotation"]
+        prep["bodyReadErrors"] = source["errors"]
         s["output"] = prep
         mismatch = pin_pad_mismatch(spec, prep["footprints"])
         s["ok"] = bool(prep["footprints"]) and prep["rotation"] in ("ccw", "cw") and not mismatch
@@ -213,6 +234,8 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
 
     with log.step("plan_pcb", {"mode": pcb_mode, "hints": spec.pcb_placement, "autoBoard": spec.board_auto}) as s:
         pplan = plan_pcb(spec, prep["footprints"], tuple(fixed_mil), prep["rotation"])
+        if missing:
+            pplan["notes"].append("第 48 层缺外形，须核实壳体 " + "、".join(missing))
         s["output"] = pplan
         log.save("pcb_plan.json", pplan)
         s["summary"] = (f"规则排布 {len(pplan['placements'])} 个器件；去耦配对 "
@@ -255,12 +278,18 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
         s["output"] = out
         failed = [f"{x['id']} {x['rule']}（{x['detail']}）" for x in chk["rules"] if not x["ok"]]
         s["ok"] = chk["ok"] or pcb_mode == "autolayout"
+        if "assembly" in chk:
+            from .design.layout_quality import layout_quality
+            log.save("assembly.json", chk["assembly"])
+            if pcb_mode == "rules":
+                report["layoutQuality"] = layout_quality(spec,pplan,pads,chk["assembly"])
+                log.save("layout-quality.json",report["layoutQuality"])
         s["summary"] = (f"规则 {len(chk['rules']) - len(failed)}/{len(chk['rules'])} 通过；飞线 {chk['ratsnestMm']} mm"
                         + (f"；不通过 {failed}" if failed else ""))
     report["pcbCheck"] = out
 
     if route:
-        slots = run_fp_slots(sess, log, ids["pcbUuid"], pads)
+        slots = run_fp_slots(sess, log, ids["pcbUuid"], pads, source)
         with log.step("plan_routing", {"style": route_style, "signalWidthMil": signal_width}) as s:
             rp = plan_routing(spec, pads, tuple(board_mil), route_style, signal_width, slots=slots)
             log.save("routing_plan.json", rp)
@@ -374,8 +403,9 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
         plan = plan_stitching(pads, tuple(board_mil), ground, lines, planned_vias, pours, _slots_of(rp))
         first = returns + plan["thermal"] + plan["stitch"]
         r1 = sess.invoke("pcb_stitch", {**via_args, "vias": [{"x": v["x"] + ox, "y": v["y"] + oy} for v in first], "drc": False,
-                                        "clearNoPour": True, "noPourIds": no_pour_ids(pcb_uuid)}, 300000)   # 先删上次去孤岛的禁止覆铜区
+                                        "clearNoPour": True, "noPourIds": no_pour_ids(pcb_uuid, log.dir.parent)}, 300000)   # 先删上次去孤岛的禁止覆铜区
         to_board = lambda rings: [[(x - ox, y - oy) for x, y in ring] for ring in rings]
+        remember_no_pour(pcb_uuid, [], log.dir.parent)
         top = [to_board(parse_rings(f["polygon"])) for f in r1["fills"] if f["layer"] == 1]
         gnd_pads = [(q["x"], q["y"]) for c in pads.values() for q in c["pads"] if q["net"] == ground]
         anchors = [(v["x"] - ox, v["y"] - oy) for v in r1["vias"] if v["net"] == ground] + gnd_pads
@@ -398,7 +428,8 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
             made += isl["vias"]
             dropped += len(isl["dropped"])
             regions += r2.get("regions") or 0
-            region_ids += r2.get("regionIds") or []
+            region_ids.extend(r2["regionIds"])
+            remember_no_pour(pcb_uuid, region_ids, log.dir.parent)
             readback += r2.get("regionReadback") or []
             errors += r2.get("regionErrors") or []
             top = [to_board(parse_rings(f["polygon"])) for f in r2["fills"] if f["layer"] == 1]
@@ -411,7 +442,6 @@ def run_stitch(sess, log: RunLog, report: dict, spec: DesignSpec | None, pads: d
         top2 = [to_board(parse_rings(f["polygon"])) for f in r2["fills"] if f["layer"] == 1]
         anchors2 = [(v["x"] - ox, v["y"] - oy) for v in r2["vias"] if v["net"] == ground] + gnd_pads
         track_only, still = classify_islands(top2, anchors2, pads, lines, ground)
-        remember_no_pour(pcb_uuid, region_ids)
         drc = r2.get("drc") or {}
         final_vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in r2["vias"]]
         out = {"thermal": plan["thermal"], "stitch": plan["stitch"], "islandVias": made, "islandsBefore": len(lonely),
@@ -526,7 +556,7 @@ def run_release(sess, log: RunLog, report: dict, spec: DesignSpec | None, ids: d
     有错误时本步骤不通过（下单文件有问题）；只有提示时通过。spec 为空（单独的 release 命令不给规格）时只做不依赖规格的核对。"""
     from . import release
     name = ids.get("boardName") or (spec.board_name if spec else "") or (spec.name if spec else "board")
-    if spec is not None and spec.differential_pairs and "signalIntegrity" not in report:
+    if spec is not None and "critical" not in report:
         run_differential_check(sess, log, report, spec, ids["pcbUuid"])
     with log.step("release", {"board": name}) as s:
         read_args = {"pcbUuid": ids["pcbUuid"]}
@@ -543,6 +573,8 @@ def run_release(sess, log: RunLog, report: dict, spec: DesignSpec | None, ids: d
                 for c, v in sess.invoke("resolve_parts", {"lcsc": need}).items():
                     part_class[c] = (v.get("partClass") or "") if isinstance(v, dict) else ""
         res = release.check(files, spec, pcb, part_class, failed)
+        for message in report.get("critical", {}).get("pending", []):
+            res["items"].append(release.err("warn", "PHY", message))
         res["provenance"], more = release.provenance(log.dir, report, ids["pcbUuid"], name, spec.fingerprint if spec else None)
         res["items"] += more
         res["ok"] = not any(i["level"] == "error" for i in res["items"])
@@ -850,6 +882,8 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
         report["steps"] = log.steps
         log.save("report.json", report)
         log.save("report.md", render_markdown(report))
+        from .iteration import save_handoff
+        save_handoff(log.dir)
     return report
 
 
@@ -1092,8 +1126,8 @@ def sync_pcb(sess, log, ids, wanted, retired):
 
 def clear_pcb(sess, log, ids):
     with log.step("pcb_clear") as s:
-        r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"])}, 180000)   # 连同去孤岛的禁止覆铜区
-        remember_no_pour(ids["pcbUuid"], [])
+        r = sess.invoke("pcb_clear", {"pcbUuid": ids["pcbUuid"], "noPourName": NOPOUR_NAME, "noPourIds": no_pour_ids(ids["pcbUuid"], log.dir.parent)}, 180000)   # 连同去孤岛的禁止覆铜区
+        remember_no_pour(ids["pcbUuid"], [], log.dir.parent)
         s["output"], s["summary"] = r, f"删除 {r['removed']}，保留器件 {r['components']} 个"
 
 
@@ -1278,4 +1312,6 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
         report["steps"] = log.steps
         log.save("report.json", report)
         log.save("report.md", render_markdown(report))
+        from .iteration import save_handoff
+        save_handoff(log.dir)
     return report

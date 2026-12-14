@@ -1,17 +1,19 @@
 // 布线后加过孔（地缝合 / 散热 / 孤岛补孔）：创建过孔 → 重新铺铜 → 读回各覆铜实际铺出的铜皮轮廓 → （可选）DRC → 保存。
 // args: { net, holeMil, diameterMil, vias: [{x, y}], drc: true|false, noPourName, noPourIds: [...], clearNoPour: true|false, noPour: [[[x, y], ...], ...] }
 // 铜皮轮廓 complexPolygon 单位为 10 mil，由程序换算；只读回 net 网络的覆铜。
-// 去孤岛（design/stitching.py V2）：clearNoPour 先删上次放的禁止覆铜区（按记录的图元 ID noPourIds，或名称 noPourName）；noPour 为要去掉的孤岛轮廓（mil），
+// 去孤岛（design/stitching.py V2）：clearNoPour 先删上次放的禁止覆铜区（按记录的图元 ID noPourIds，核对图层与规则）；noPour 为要去掉的孤岛轮廓（mil），
 // 在顶层各放一块「禁止覆铜」区域（规则类型 7）后再重新铺铜。
 const a = __CLI__.args;
 const st = (o, k) => (typeof o['getState_' + k] === 'function' ? o['getState_' + k]() : undefined);
 let created = 0, regions = 0, regionsCleared = 0;
 const regionErrors = [], regionIds = [], regionReadback = [];
-const known = new Set(a.noPourIds || []);
 if (a.clearNoPour) {
+  const known = new Set(a.noPourIds);
   const all = await eda.pcb_PrimitiveRegion.getAll();
-  const old = all.filter((r) => known.has(st(r, 'PrimitiveId')) || (a.noPourName && st(r, 'RegionName') === a.noPourName)).map((r) => st(r, 'PrimitiveId'));
+  const old = all.filter((r) => known.has(st(r, 'PrimitiveId')) && st(r, 'Layer') === 1 && JSON.stringify(st(r, 'RuleType')) === '[7]').map((r) => st(r, 'PrimitiveId'));
   if (old.length) { await eda.pcb_PrimitiveRegion.delete(old); regionsCleared = old.length; }
+  const pending = (await eda.pcb_PrimitiveRegion.getAll()).filter(p => known.has(st(p, 'PrimitiveId')));
+  if (pending.length) throw new Error('旧孤岛区已改规则或删除失败，请核对 ' + pending.map(p => st(p, 'PrimitiveId')).join(','));
 }
 for (const ring of a.noPour || []) {
   try {

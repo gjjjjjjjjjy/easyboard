@@ -1,4 +1,4 @@
-"""Probe an EasyEDA Pro four-copper-layer order zip with plated through holes.
+"""Probe an EasyEDA Pro 2/4/6/8 copper layer order zip with plated through holes.
 
 Coordinates are in mm in the Gerber coordinate system. The cut is applied to
 an in-memory copper image. The input zip is never written.
@@ -33,7 +33,10 @@ def primitive(p):
 def read_artwork(archive):
     images = {}
     files = [PurePosixPath(n) for n in archive.namelist()]
-    for layer in LAYERS:
+    inner = sorted(int(f.suffix[2:]) for f in files if f.suffix.upper().startswith(".G") and f.suffix[2:].isdigit())
+    if len(inner) not in (0, 2, 4, 6) or inner != list(range(1, len(inner) + 1)):
+        raise ValueError(f"下单包内铜层需从 G1 连续编号且唯一，读到 {inner}")
+    for layer in ("GTL", *(f"G{k}" for k in inner), "GBL"):
         name, = [f for f in files if f.suffix.upper() == "." + layer]
         film = GerberFile.from_string(archive.read(str(name)).decode("ascii"))
         surface = GeometryCollection()
@@ -42,9 +45,6 @@ def read_artwork(archive):
             shape = union_all([primitive(p) for p in group])
             surface = surface.union(shape) if dark else surface.difference(shape)
         images[layer] = surface
-    extra_copper = [f for f in files if f.suffix[1:].upper().startswith("G") and f.suffix[2:].isdigit() and f.suffix[1:].upper() not in LAYERS]
-    if extra_copper:
-        raise ValueError(f"仅适用于四铜层：{extra_copper}")
     drill_files = [f for f in files if f.suffix.upper() in {".DRL", ".XLN", ".EXC"}]
     drills = {f.name: f for f in drill_files}
     if len(drills) != len(drill_files):

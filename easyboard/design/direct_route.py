@@ -426,8 +426,19 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 out += [{"seg": (tuple(pts_[i]), tuple(pts_[i + 1]), t["width"] / 2)} for i in range(len(pts_) - 1)]
         return out
 
-    # 先电源、后信号（用户要求）：电源网络的全部连接（直线、拐角、出线、绕行、桥接）布完，再布信号；每组内先直线、再夹角
-    groups = ([e for e in edges if e["rank"] <= 1], [e for e in edges if e["rank"] > 1])
+    # 先晶振、高电流与供电，再处理 USB、高速候选和普通信号。每组内先直线、再夹角。
+    # 已规划的差分铜线作为障碍传入。显式 topOnly 后，先完成关键网两轮，再排普通支路。
+    def phase_for(e):
+        priority = props[e["net"]].get("priority")
+        if priority == "crystal":
+            return 0
+        if priority == "power":
+            return 1
+        if e["rank"] <= 1:
+            return 2
+        return 3 if priority in ("usb","highSpeed") else 4
+
+    groups = [[e for e in edges if phase_for(e) == i] for i in range(5)]
     top_edges = [e for e in edges if props[e["net"]].get("topOnly")]
     if top_edges:
         groups = [top_edges] + [[e for e in group if not props[e["net"]].get("topOnly")] for group in groups]

@@ -38,6 +38,8 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
         raise ValueError("四层及以上的板子需要明确的主参考地：使用唯一的地网络，或在多个地网络中将板级参考地命名为 GND")
     props = net_props(spec, signal_width)
     pprops = pcb_net_props(spec, pads, props)
+    from .critical import priorities
+    priority = priorities(spec)
     mark_outer_only(pprops, stack)
     pairs = plan_pairs(spec, pads, stack, ground)
     pair_widths = {n: pair["widthMil"] for pair in pairs for n in (pair["positive"], pair["negative"])}
@@ -87,7 +89,8 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     native_pairs = [p for p in pairs if p["router"]=="native"]
     pair_tracks, pair_vias = route_pairs(fixed_pairs, pads, board_mil, occupied, used_vias + [
         {**v, "net": ground} for v in early_vias], slots)
-    direct = plan_direct(pads, board_mil, {n: p for n, p in pprops.items() if n not in pair_widths}, ground, early_vias,
+    single = {n: dict(p, priority=priority.get(p["specNet"])) for n, p in pprops.items() if n not in pair_widths}
+    direct = plan_direct(pads, board_mil, single, ground, early_vias,
                          existing=occupied + track_segments(pair_tracks), existing_vias=used_vias + pair_vias,
                          trunk=tree["trunk"], slots=slots)
     direct["tracks"] = pair_tracks + direct["tracks"]
@@ -119,7 +122,7 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     pours["notes"] = power["notes"] + pours["notes"]
     pours["thermal"] = power["thermal"]
     # 电源网络的全部焊盘都在本网络铜皮内时，由覆铜连通、引擎不布；布线后 DRC 报「未连接」再由补线引擎补上
-    by_pour = sorted(n for n, r in pours["regions"].items() if not r["padsOutside"] and len(r["padsInside"]) >= 2)
+    by_pour = sorted(n for n, r in pours["regions"].items() if "groups" not in r and not r["padsOutside"] and len(r["padsInside"]) >= 2)
     done_nets = set(direct.get("completeNets") or []) | {p[k] for p in fixed_pairs for k in ("positive","negative")}  # 只跳过已布的铜线
     engine = engine_params(route_style, sorted(grounds | set(by_pour) | done_nets), classes, stack)
     fallback = engine_params(route_style, sorted(grounds | done_nets), classes, stack) if by_pour else None
@@ -198,16 +201,30 @@ def teardrop_summary(rp: dict) -> str:
             + ("（不加：" + "、".join(f"{k} {v}" for k, v in skipped.items()) + "）" if skipped else ""))
 
 
-def load_footprints(path) -> tuple[dict, str]:
+def load_footprints(path, pcb_source=None) -> tuple[dict, str]:
     """读器件封装焊盘：tests/fixtures/*.footprints.json，或运行目录里的 steps/NN_pcb_prepare.json。"""
     import json
     from pathlib import Path
     d = json.loads(Path(path).read_text(encoding="utf-8"))
     if "output" in d:  # 运行步骤文件
         d = d["output"]
-    fps = {r: {"primitiveId": v.get("primitiveId"), "pads": [{**{k: p.get(k) for k in ("num", "dx", "dy", "rot", "w", "h", "net", "tht")},
+    fps = {r: {"primitiveId": v.get("primitiveId"), **{k:v[k] for k in ("body", "layer") if k in v}, "pads": [{**{k: p.get(k) for k in ("num", "dx", "dy", "rot", "w", "h", "net", "tht")},
                                                               **{k:p[k] for k in ("layer","shape") if k in p}}
                                                               for p in v["pads"]]} for r, v in d["footprints"].items()}
+    if pcb_source is not None:
+        from .assembly import saved_bodies
+        from .spec import SpecError
+        run = Path(path).parent.parent
+        report = run/"report.json"
+        if not report.is_file():
+            raise SpecError(["--pcb-source 需要同一运行的 steps/*_pcb_prepare.json 与 report.json"])
+        doc = json.loads(report.read_text(encoding="utf-8"))
+        uuid = doc.get("ids",{}).get("pcbUuid")
+        if not uuid:
+            raise SpecError(["运行记录中没有 PCB UUID"])
+        frames = saved_bodies(pcb_source, d["footprints"], uuid)
+        for ref, body in frames.items():
+            fps[ref]["body"] = body
     return fps, d["rotation"]
 
 

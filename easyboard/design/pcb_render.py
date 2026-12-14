@@ -26,6 +26,12 @@ def render_png(pads: dict, board_mil: tuple[float, float], check: dict, path: Pa
     for net, edges in check.get("ratsEdges", {}).items():
         for (x0, y0), (x1, y1) in edges:
             ax.plot([x0 * MM, x1 * MM], [y0 * MM, y1 * MM], lw=0.6, color="#999999", zorder=1)
+    assembly = check.get("assembly", {})
+    conflict = {row[key] for row in assembly.get("clearance", []) for key in ("a","b")}
+    for ref, b in assembly.get("envelopesMil", {}).items():
+        color = "#c82822" if ref in conflict else "#168876"
+        ax.add_patch(Rectangle((b[0]*MM,b[1]*MM),(b[2]-b[0])*MM,(b[3]-b[1])*MM,
+                               lw=1, ec=color, fc=color+"18"))
     for ref, c in pads.items():
         b = check["rects"][ref]
         ax.add_patch(Rectangle((b[0] * MM, b[1] * MM), (b[2] - b[0]) * MM, (b[3] - b[1]) * MM, fill=False, lw=0.8, ls="--", ec="#555555"))

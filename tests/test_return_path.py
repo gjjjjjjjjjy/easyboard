@@ -57,6 +57,12 @@ class ReturnPath(unittest.TestCase):
             z.writestr("Drill_PTH_Through_Via.DRL", drill)
             _, checked = module.read_artwork(z)
             self.assertEqual(len(checked), 1)
+            z.writestr("copper.G4", gerber)
+            with self.assertRaisesRegex(ValueError, "连续编号"):
+                module.read_artwork(z)
+            z.writestr("copper.G3", gerber)
+            surfaces, barrels = module.read_artwork(z)
+            self.assertEqual(list(surfaces), ["GTL", "G1", "G2", "G3", "G4", "GBL"])
             z.writestr("old/Drill_PTH_Through.DRL", drill)
             with self.assertRaisesRegex(ValueError, "重名"):
                 module.read_artwork(z)

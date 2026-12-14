@@ -306,31 +306,44 @@ def _forget_session(sid: str) -> None:
         pass
 
 
-def no_pour_ids(pcb_uuid: str | None) -> list[str]:
-    """本程序在这块 PCB 上放过的「去孤岛禁止覆铜区」图元 ID（下次补孔前、重新排布时据此删除；按名称识别在编辑器里不可靠）。"""
-    try:
-        return list(json.loads((state_dir() / "no_pour.json").read_text(encoding="utf-8")).get(pcb_uuid or "", []))
-    except (OSError, ValueError):
-        return []
+def _island_file(root: Path, pcb_uuid: str) -> Path:
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", pcb_uuid):
+        raise ValueError("孤岛禁铺需要有效的 PCB UUID")
+    return root / ".easyboard" / f"islands-{pcb_uuid}.json"
 
 
-def remember_no_pour(pcb_uuid: str | None, ids: list[str]) -> None:
-    if not pcb_uuid:
-        return
-    f = state_dir() / "no_pour.json"
+def no_pour_ids(pcb_uuid: str, root: Path) -> list[str]:
+    """在本工程运行目录按 PCB 恢复工具创建的图元。旧版每轮的原生回读也可证明归属。"""
+    path = _island_file(root, pcb_uuid)
+    if path.is_file():
+        ids = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(ids, list) or any(not isinstance(i, str) or not i for i in ids):
+            raise ValueError(f"{path} 孤岛记录损坏")
+        return ids
+    found = set()
+    for file in root.glob("*/steps/*_pcb_stitch.json"):
+        report = file.parents[1] / "report.json"
+        if not report.is_file():
+            continue
+        if json.loads(report.read_text(encoding="utf-8")).get("ids", {}).get("pcbUuid") != pcb_uuid:
+            continue
+        data = json.loads(file.read_text(encoding="utf-8"))
+        for item in data.get("output", {}).get("noPourReadback", []):
+            if (item["layer"] == 1 and item["ruleType"] == [7]
+                    and item["name"] == "EasyBoard 孤岛禁铺" and item["id"]):
+                found.add(item["id"])
+    return sorted(found)
+
+
+def remember_no_pour(pcb_uuid: str, ids: list[str], root: Path) -> None:
+    path = _island_file(root, pcb_uuid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pending = path.with_suffix(".tmp")
     try:
-        data = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    if ids:
-        data[pcb_uuid] = list(ids)
-    else:
-        data.pop(pcb_uuid, None)
-    try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
+        pending.write_text(json.dumps(ids), encoding="utf-8")
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def _session_record(sid: str) -> dict | None:

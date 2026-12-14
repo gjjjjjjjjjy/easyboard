@@ -163,6 +163,9 @@ class DesignSpec:
             seconds=routing["engineTimeoutSeconds"]
             if type(seconds) is not int or seconds<=0:
                 problems.append("pcb.routing.engineTimeoutSeconds 需要正整数秒")
+        if "reviewWindows" in routing:
+            from .physical_zones import validate_windows
+            problems.extend(validate_windows(routing["reviewWindows"], seen, copper_layers))
         pairs = parse_differential_pairs(routing.get("differentialPairs", []), nets, stackup_name, problems)
         pin_names = {r: {str(k): str(v) for k, v in m.items()} for r, m in (d.get("pinNames") or {}).items()}
 
@@ -187,6 +190,29 @@ class DesignSpec:
         if problems:
             raise SpecError(problems)
         placement = dict((d.get("pcb") or {}).get("placement") or {})
+        centers = []
+        for r, hint in placement.items():
+            if not isinstance(hint, dict):
+                problems.append(f"pcb.placement.{r} 需要对象")
+                continue
+            if "rotation" in hint and (type(hint["rotation"]) != int or hint["rotation"] not in (0,90,180,270)):
+                problems.append(f"{r}.rotation 需为 0、90、180 或 270 度")
+            if "edge" in hint and hint["edge"] not in ("left","right","top","bottom"):
+                problems.append(f"{r}.edge 应为 left、right、top 或 bottom")
+            if "near" in hint:
+                target=hint["near"]
+                if not isinstance(target,str) or target not in seen or target.startswith(r+"."):
+                    problems.append(f"{r}.near={target} 需指向另一器件实际已接网的 位号.脚号，未指定脚号时省略 near，交给程序配对")
+            if "role" in hint:
+                role = hint["role"]
+                if role not in ("edge", "center", "interior"):
+                    problems.append(f"pcb.placement.{r}.role 需为 center、edge 或 interior")
+                if "edge" in hint and role != "edge":
+                    problems.append(f"{r} 的板内角色与 edge 矛盾")
+                if role == "center":
+                    centers.append(r)
+        if len(centers) > 1:
+            problems.append(f"板中央主器件只能指定一个，已指定 {centers}")
         for r in placement:
             if r not in refs:
                 problems.append(f"pcb.placement 引用了不存在的位号 {r}")
@@ -201,16 +227,27 @@ class DesignSpec:
                 kind = props.get("kind", "ground" if is_ground(net) else "power" if is_power(net) else "signal")
                 if props["topOnly"] and (kind != "signal" or any(net in (pair.positive, pair.negative) for pair in pairs)):
                     problems.append(f"netProps.{net}.topOnly 用于独立信号网络")
-            if "pourAnchors" in props:
+            group_keys = [k for k in ("pourAnchors","pourGroups") if k in props]
+            if group_keys:
                 from .netclass import net_kind
-                anchors = props["pourAnchors"]
+                field = group_keys[0]
+                if len(group_keys) > 1:
+                    problems.append(f"{net} 只能选择 pourAnchors 或 pourGroups 之一")
+                groups = props[field] if field == "pourGroups" else [props[field]]
                 if (net not in nets or net_kind(net,net_props) != "power" or props.get("pour") is False
                         or d.get("pcb",{}).get("power",{}).get("pour") == "off"):
-                    problems.append(f"netProps.{net}.pourAnchors 需要启用铺铜的电源网络")
-                if (not isinstance(anchors,list) or len(anchors)<2
-                        or any(not isinstance(pin,str) or seen.get(pin)!=net for pin in anchors)
-                        or len(set(anchors))!=len(anchors)):
-                    problems.append(f"netProps.{net}.pourAnchors 需要至少两个本网络的不同焊盘")
+                    problems.append(f"netProps.{net}.{field} 需要启用铺铜的电源网络")
+                if not isinstance(groups, list) or not groups:
+                    problems.append(f"netProps.{net}.{field} 需要局部电源锚点组")
+                else:
+                    unique = set()
+                    for pins in groups:
+                        if (not isinstance(pins,list) or len(pins)<2
+                                or any(not isinstance(pin,str) or seen.get(pin)!=net for pin in pins)
+                                or len(set(pins))!=len(pins) or frozenset(pins) in unique):
+                            problems.append(f"netProps.{net}.{field} 每组需要至少两个本网络的不同焊盘，各组应互异")
+                        else:
+                            unique.add(frozenset(pins))
             if "externalLoadMa" in props:
                 load = props["externalLoadMa"]
                 if type(load) not in (int, float) or not math.isfinite(load) or load < 0:

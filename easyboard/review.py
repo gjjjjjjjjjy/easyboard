@@ -16,7 +16,7 @@ REVIEW_STEPS = {
     "pcb_stackup", "pcb_prepare", "pcb_apply", "check_pcb", "pcb_route", "pcb_reroute",
     "pcb_repour", "pcb_stitch", "pcb_silk", "via_in_pad", "differential_check",
 }
-REVIEW_FILES = ("netlist.enet", "schematic_preview.md", "pcb_routed.png", "routing.md",
+REVIEW_FILES = ("assembly.json", "critical.json", "critical-copper.json", "netlist.enet", "schematic_preview.md", "pcb_routed.png", "routing.md",
                 "pcb_rules.json", "sim/sim.cir", "sim/sim.log", "sim/sim.md")
 
 
@@ -119,6 +119,8 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
         result["spec"] = {"path": str(spec_path), "state": "draft",
                           "items": [item for item in lint(spec) if item["level"] != "info"],
                           "layers": spec.copper_layers, "stackup": spec.stackup_name}
+        from .design.critical import critical_paths
+        result["paths"] = critical_paths(spec)
     if run is None:
         result["interfaces"] = {ref: connector_pinout(nets) for ref, nets in spec.pins_by_ref().items()
                                 if ref.upper().startswith(CONNECTOR) or ref in refs}
@@ -140,6 +142,7 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
         result["spec"]["state"] = state
         if state != "matched":
             spec = None
+            result.pop("paths")
 
     paths = {name: str(run / name) for name in REVIEW_FILES if (run / name).is_file()}
     steps = {p.stem.partition("_")[2]: str(p) for p in sorted((run / "steps").glob("*.json"))
@@ -155,6 +158,17 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
         release = run / "release"
     if release is not None:
         result["release"] = release_evidence(release.resolve(), run, ids, report)
+        if result["release"]["state"] == "matched":
+            snapshot = release.resolve().parent / "critical.json"
+            if snapshot.is_file():
+                result["releaseCritical"] = read_json(snapshot)
+    if "assembly.json" in paths:
+        from .design.assembly import messages
+        result["assemblyNotes"] = list(messages(read_json(Path(paths["assembly.json"]))))
+    if "critical" in report:
+        result["critical"] = report["critical"]
+    if result["pcbUuid"]:
+        result["findings"] = review_history(run, result["pcbUuid"])
     return result
 
 
@@ -220,6 +234,27 @@ def render_review(data: dict) -> str:
         lines.append(f"规格 {s['path']}（{states[s['state']]}，{s['layers']} 层）")
         if s["state"] in ("draft", "matched"):
             lines.extend(f"  {i['code']} {i['message']}" for i in s["items"])
+    if "paths" in data:
+        paths = data["paths"]
+        for group in paths["clocks"]:
+            lines.append(f"振荡回路 {group['ref']} → {group['owner']} · {group['legs']}")
+        for net, side in paths["usb"].items():
+            lines.append(f"USB {net} {side['sign']} {side['pins']} · " + ("已声明，复核整链" if side["declared"] else "待核差分声明与两种插向"))
+        for net, rail in paths["power"].items():
+            lines.append(f"电源 {net} {rail['currentMa']} mA · 入口 {rail['source']} · {len(rail['pins'])} 个端点，核实满载与回流")
+        lines.extend("待辨识 " + text for text in paths["unclassified"])
+    lines.extend("装配复核 " + note for note in data.get("assemblyNotes", []))
+    for key in ("critical", "releaseCritical"):
+        if key in data:
+            lines.extend(key + " 待核 " + text for text in data[key]["pending"])
+            for span in data[key]["usbSpans"]:
+                lines.append(f"  {span['port']} {span['face']} 面 → {span['candidate']} 平面差 {span['planarSkewMm']} mm，核对端点和过孔")
+            for gap in data[key]["edgeGaps"]:
+                lines.append(f"  {gap['ref']} 最近 {gap['other']} 焊盘框间距 {gap['padBoxGapMm']} mm，另量壳体与操作空间")
+            for net, m in data[key]["nets"].items():
+                lines.append(f"  {net} 直段 {m['totalMm']} mm · {m['viaCount']} 孔 · 层 {m['layers']} · 最窄 {m['minWidthMil']} mil")
+    for key, issue in data.get("findings", {}).items():
+        lines.append(f"  {issue['state']} {key} · {issue['issue']} · {issue.get('evidence','')} · {issue['run']}")
     if "run" not in data:
         lines.extend(f"  {ref} " + "、".join(f"{p}={net}" for p, net in pins)
                      for ref, pins in data["interfaces"].items())
@@ -288,3 +323,51 @@ def render_review(data: dict) -> str:
     else:
         lines.append("制造文件待核")
     return "\n".join(lines)
+
+
+def review_history(run: Path, uuid: str) -> dict:
+    """每个运行仅保存本轮评审记录，按 PCB 汇总。旧版解决结论在下一版恢复待复测。"""
+    issues = {}
+    for path in sorted(run.parent.glob("*/findings.json")):
+        if path.parent.name > run.name:
+            continue
+        notes = read_json(path)
+        if notes["pcbUuid"] != uuid:
+            continue
+        for key, item in notes["items"].items():
+            state = "待修复"
+            if "evidence" in item:
+                state = "本版已复测" if path.parent == run else "改版待复测"
+            issues[key] = dict(item, run=path.parent.name, state=state)
+    return issues
+
+
+def record_findings(context: dict, new: list, resolved: list) -> dict:
+    uuid = context.get("pcbUuid")
+    if not uuid:
+        raise ValueError("记录问题需要有 PCB 编号的运行目录")
+    run = Path(context["run"])
+    path = run / "findings.json"
+    notes = read_json(path) if path.is_file() else {"pcbUuid": uuid, "items": {}}
+    if notes["pcbUuid"] != uuid:
+        raise ValueError("评审记录与当前 PCB 编号不符")
+    items = notes["items"]
+    for key, issue in new:
+        if not key.strip() or not issue.strip():
+            raise ValueError("需要问题编号和具体故障")
+        items[key] = {"issue": issue}
+    for key, evidence in resolved:
+        if key not in context["findings"] or not evidence.strip():
+            raise ValueError("请提供已记录的问题编号和本版复测依据")
+        if context.get("spec", {}).get("state") == "different":
+            raise ValueError("复测规格与本版不一致")
+        if any(i == key for i, _ in new):
+            raise ValueError("同一次记录请区分新问题与已复测项")
+        items[key] = {"issue": context["findings"][key]["issue"], "evidence": evidence}
+    temp = path.with_suffix(".tmp")
+    try:
+        temp.write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return review_history(run, uuid)
