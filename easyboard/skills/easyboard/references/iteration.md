@@ -5,7 +5,8 @@
 核实工程、PCB 编号和授权。首板由编辑器命名，续跑用 `project.board = report.ids.boardName`。串行写，只关自己的会话。重启、删板需同意。见[恢复](recovery.md)。
 
 - 选同板有 PCB 编号的运行。读 `easyboard review "$run" --brief`，按需翻页。复量用 `--brief --recheck-copper`。对照原板另用 `--brief --spec spec.json`，查看坐标差异和新增主地端点。
-- 只缺量测就读原件。要改板先离线比较，回传位号、原因、实测差异。保留已过回路。交接留需求、板名、运行目录和未解项。
+- 只缺量测就读原件。试排用 `easyboard plan 候选.json --footprints "$run"/steps/*_pcb_prepare.json --out 计划.json`，从同版封装算实际位置。只回传影响故障的差异和复测结果。保留已过回路。
+- 同一故障反复出现时，对比实测几何、连接或工况。先确认候选改变了致因，再扩大搜索。交接留需求、板名、运行目录、已试方案和未解项。
 - 原板 `easyboard build spec.json --target modify --decide agent` 保留布局与地孔。改板框、应用新坐标或重建地孔，在获准清除旧板框、线、孔和覆铜后加 `--relayout`。保留手工对象时局部修改。核对 `placementChanges` 和实际地回路。
 
 ## 电气评审
