@@ -195,6 +195,13 @@ def run_stackup(sess, log: RunLog, report: dict, spec: DesignSpec, pcb_uuid: str
         s["summary"] = f"{len(actual['copper'])} 层，EDA 铜层 ID（顶到底）{actual['copper']}"
 
 
+def read_native_networks(sess, spec, pcb, pcb_uuid, planned):
+    from .design.critical import actual_nets
+    nets = actual_nets(spec, pcb)
+    pcb["plannedPours"] = planned
+    pcb["nativeNetworks"] = sess.invoke("pcb_networks", {"pcbUuid": pcb_uuid, "nets": nets}, 180000)
+
+
 def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pcb_uuid: str) -> None:
     from .design.critical import inspect_copper
     pcb = sess.invoke("pcb_pads", {"pcbUuid": pcb_uuid, "signalIntegrity": bool(spec.differential_pairs),
@@ -210,6 +217,7 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
         if region["id"] in island_ids and region["layer"] == 1 and region["rules"] == [7]:
             from .design.stitching import NOPOUR_NAME
             region["name"] = NOPOUR_NAME
+    read_native_networks(sess, spec, pcb, pcb_uuid, report.get("plannedPours", []))
     log.save("critical-copper.json", pcb)
     from .design.bypass import placement_intent
     report["critical"] = inspect_copper(spec, pcb, placement_intent(log.dir))
@@ -347,7 +355,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             cats = report["pcbDrc"].get("byCategory") or {}
             state = (r.get("status") or {}).get("state")
             empty = [f"{f['net']}/L{f['layer']}" for f in r.get("fills", []) if not f.get("fillCount")]
-            report.setdefault("routing", {})["fills"] = r.get("fills", [])
+            report["plannedPours"] = r["fills"]
             with_stitch = stitch and (pcb_mode != "autolayout" or spec.differential_pairs)
             ground_pending = bool(with_stitch and ground_opens_before_stitch(r.get("drc"),pour))
             if ground_pending:
@@ -363,6 +371,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             s["ok"] = s["ok"] and not kept["missing"]
             log.save("routing.md", render_routing_md(rp, r, kept))
             report["routing"] = {"style": route_style, "stats": st_, "widthClasses": classes, "directKept": kept,
+                                 "fills": r["fills"],
                                  "pours": [{k: q[k] for k in ("net", "layer", "role")} for q in pplan_pour["pours"]],
                                  "pourNotes": pplan_pour["notes"], "png": str(png) if png else None}
             if "shape" in r:
@@ -924,7 +933,7 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
         log.save("report.json", report)
         log.save("report.md", render_markdown(report))
         from .iteration import save_handoff
-        save_handoff(log.dir)
+        save_handoff(log.dir, announce=True)
     return report
 
 
@@ -1020,6 +1029,11 @@ def run_electrical(sess, log, report, spec, ids, parts, geom, sym, named):
         netlist = json.loads(raw)
         log.save("netlist.enet", netlist)
         r["drcSummary"] = summarize_sch_drc(r.pop("drc"))
+        from .design.native_checks import schematic_notes
+        pages = r["componentChecks"]
+        notes = schematic_notes(pages)
+        report["schematicOverlaps"] = {"pages": len(pages), "checked": sum(p["checkedCount"] for p in pages),
+                                        "pending": notes}
         s["output"] = r
         s["ok"] = bool(netlist) and r["consistent"]["ok"]
         drc = r["drcSummary"]
@@ -1029,6 +1043,10 @@ def run_electrical(sess, log, report, spec, ids, parts, geom, sym, named):
         else:
             s["advisory"] = drc["errors"] > 0
             s["summary"] = f"网表已导出，原理图 DRC {drc['byTypeRule']}"
+        s["summary"] += f"，包围盒检查 {len(pages)} 页 {report['schematicOverlaps']['checked']} 件"
+        if notes:
+            s["advisory"] = True
+            s["summary"] = "、".join(notes) + "。 " + s["summary"]
     report["schematicDrc"] = r["drcSummary"]
 
     with log.step("verify_netlist") as s:
@@ -1308,6 +1326,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 s["summary"] = (f"删除旧覆铜 {r['deleted']} 块，重建 " + "、".join(f"{f['net']}/L{f['layer']}(铜皮 {f['fillCount']})" for f in r["fills"])
                                 + f"；DRC {'0 个错误' if not cats else cats}" + (f"；未铺出 {empty}" if empty else ""))
             report["pours"] = r["fills"]
+            report["plannedPours"] = r["fills"]
             if route_style:  # 按固定方案重布信号线：先直连，再由引擎布剩余连接；地过孔、器件位置不动
                 classes = rp["widthClasses"]
                 tracks = [{k: tr[k] for k in ("net", "layer", "width", "points")} for tr in rp["direct"]["tracks"]]
@@ -1356,5 +1375,5 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
         log.save("report.json", report)
         log.save("report.md", render_markdown(report))
         from .iteration import save_handoff
-        save_handoff(log.dir)
+        save_handoff(log.dir, announce=True)
     return report

@@ -133,6 +133,8 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
 
     run = run.resolve()
     report = read_json(run / "report.json")
+    if "schematicOverlaps" in report:
+        result["schematicOverlaps"] = report["schematicOverlaps"]
     ids = report.get("ids", {})
     result.update(run=str(run), stage=report.get("stage", "board"), project=report.get("project"), buildOk=report.get("ok"),
                   board=ids.get("boardName") if "boardName" in ids else report.get("board"),
@@ -176,6 +178,52 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
     return result
 
 
+def reference_sites(result: dict, run: Path | None = None) -> list[dict]:
+    """同层同网按回读毫米坐标合并，区分提交的过孔和原生布线完成时已有的孔。"""
+    from .design.stitching import MM
+    by_location = {}
+    for pair in result.get("pairs", []):
+        paths = pair["orientations"].values() if "orientations" in pair else [pair]
+        for path in paths:
+            for item in path.get("referenceVoids", []):
+                for via in item["viasInVoid"]:
+                    key = (item["layer"], via["net"], *via["xyMm"])
+                    by_location[key] = max(by_location.get(key, 0), item["centerSamples"])
+    sites = [dict(layer=layer, net=net, xyMm=[x, y], centerSamples=n)
+             for (layer, net, x, y), n in sorted(by_location.items())]
+    if not sites or run is None:
+        return sites
+
+    # 用布线调用自己的输入和输出。保留旧走线的重布也可能读到原有过孔，故只说明观测阶段。
+    steps = [p for name in ("pcb_route", "pcb_reroute") for p in (run/"steps").glob(f"*_{name}.json")]
+    if len(steps) != 1:
+        return sites
+    step = read_json(steps[0])
+    out = step.get("output")
+    if not isinstance(out, dict) or not isinstance(out.get("status"), dict):
+        return sites
+    if out["status"].get("state") != "completed" or out["status"].get("partial"):
+        return sites
+    if not isinstance(out.get("routed"), dict) or "vias" not in out["routed"]:
+        return sites
+
+    def key(net, via):
+        return net, round(via["x"] / MM, 3), round(via["y"] / MM, 3)
+
+    observed = {key(v["net"], v) for v in out["routed"]["vias"]}
+    request = step.get("input")
+    known = isinstance(request, dict) and {"vias", "pourNet", "signalVias"} <= request.keys()
+    if known:
+        planned = {key(v["net"], v) for v in request["signalVias"]}
+        planned.update(key(request["pourNet"], v) for v in request["vias"])
+    for site in sites:
+        loc = (site["net"], *site["xyMm"])
+        site["seenAfterRouting"] = loc in observed
+        if known:
+            site["inRouteRequest"] = loc in planned
+    return sites
+
+
 def recheck_copper(run: Path) -> dict:
     """用本次构建自己的几何和规格重新量测，原报告与下单包保持原样。"""
     from .design.critical import inspect_copper
@@ -193,6 +241,7 @@ def recheck_copper(run: Path) -> dict:
             result["pending"].append("缺本版编辑器叠层读回，差分专项需补测")
         else:
             actual = check_board(spec, copper)
+            actual["referenceSites"] = reference_sites(actual, run)
             result["differentialRecheck"] = actual
             issues = actual["problems"] + [f"{p['name']} {msg}" for p in actual["pairs"] for msg in p["problems"]]
             result["pending"][:0] = ["差分复量 " + msg for msg in issues + actual["warnings"]]
@@ -230,32 +279,38 @@ def drc_groups(drc, source):
     return rows
 
 
-def compare_routing(previous: Path, current: Path) -> dict:
-    """Compare the native pcb_route step at the same stage, before repour or stitching."""
+def compare_routing(previous: Path, current: Path, *, automatic=False) -> dict | None:
+    """只比较原生布线结束时的 DRC。无可比测量时，交接保持各轮原始诊断。"""
     def snapshot(run):
-        report = read_json(run / "report.json")
-        files = list((run / "steps").glob("*_pcb_route.json"))
+        files = [p for name in ("pcb_route", "pcb_reroute")
+                 for p in (run / "steps").glob(f"*_{name}.json")]
         if len(files) != 1:
-            raise ValueError(f"{run} 需要一次原生 pcb_route 的读回")
+            return
         raw = read_json(files[0]).get("output")
         if (not isinstance(raw, dict) or not isinstance(raw.get("drc"), list)
                 or not isinstance(raw.get("status"), dict) or raw["status"].get("state") != "completed"
                 or raw["status"].get("partial") is True):
-            raise ValueError(f"{files[0]} 缺少已结束的布线和原生 DRC 明细")
-        rows = drc_groups(raw["drc"], files[0])
-        return report, str(files[0]), rows
+            return
+        return str(files[0]), drc_groups(raw["drc"], files[0])
 
-    old, a, before = snapshot(previous)
-    new, b, after = snapshot(current)
+    first, second = snapshot(previous), snapshot(current)
+    if first is None or second is None:
+        if automatic:
+            return
+        missing = previous if first is None else current
+        raise ValueError(f"{missing} 需要一次已结束的原生布线和 DRC 明细")
+    old, new = (read_json(p/"report.json") for p in (previous, current))
     old_id = old.get("ids", {}).get("pcbUuid")
     if not old_id or old_id != new.get("ids", {}).get("pcbUuid") or old.get("project") != new.get("project"):
         raise ValueError("需指定同一工程、同一 PCB 的两次原生运行")
+    a, before = first
+    b, after = second
     rows=[]
     for key in sorted(before.keys() | after.keys()):
         cat, nets, group = key
         rows.append({"category":cat, "nets":list(nets), "group":group,
                      "before":before.get(key, []), "after":after.get(key, [])})
-    return {"beforeFile":a, "afterFile":b, "scope":"首次原生布线后的 DRC，后续补地与最终发版另核", "rows":rows}
+    return {"beforeFile":a, "afterFile":b, "scope":"原生布线结束时的 DRC，后续补地与最终发版另核", "rows":rows}
 
 
 def render_review(data: dict) -> str:
@@ -276,6 +331,10 @@ def render_review(data: dict) -> str:
             lines.append(f"电源 {net} {rail['currentMa']} mA · 入口 {rail['source']} · {len(rail['pins'])} 个端点，核实满载与回流")
         lines.extend("待辨识 " + text for text in paths["unclassified"])
     lines.extend("装配复核 " + note for note in data.get("assemblyNotes", []))
+    if "schematicOverlaps" in data:
+        check = data["schematicOverlaps"]
+        lines.append(f"原理图包围盒 {check['pages']} 页 {check['checked']} 件，待核 {len(check['pending'])} 项")
+        lines.extend("  " + note for note in check["pending"])
     if "loadCoverage" in data:
         from .sim import coverage_summary
         lines.append(coverage_summary(data["loadCoverage"]))
@@ -320,7 +379,7 @@ def render_review(data: dict) -> str:
         comp = data["routingComparison"]
         lines.extend([comp["scope"], f"  {comp['beforeFile']} → {comp['afterFile']}"])
         if not comp["rows"]:
-            lines.append("  两次首次布线的原生 DRC 均为零")
+            lines.append("  两次布线的原生 DRC 均为零")
         for row in comp["rows"]:
             detail = "、".join(row["nets"]) if row["nets"] else row["group"]
             pads = sorted({pad for issue in row["after"] for pad in issue["pads"]})

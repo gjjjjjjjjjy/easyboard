@@ -11,11 +11,14 @@ for (const q of order) {
   const [x0, y0, x1, y1] = q.rect;
   const poly = eda.pcb_MathPolygon.createPolygon([x0, y0, 'L', x1, y0, x1, y1, x0, y1, x0, y0]);
   const p = await eda.pcb_PrimitivePour.create(q.net, q.layer, poly, 'solid', false, `${q.net}_L${q.layer}`, pri);
-  ids.push({ id: p && p.getState_PrimitiveId(), net: q.net, layer: q.layer, role: q.role, priority: pri,
-             actualPriority: p && typeof p.getState_PourPriority === 'function' ? p.getState_PourPriority() : null });
+  if (!p?.getState_PrimitiveId()) throw new Error('未能创建覆铜 ' + q.net + ' 层 ' + q.layer);
+  ids.push({id:p.getState_PrimitiveId(), net:q.net, layer:q.layer, role:q.role, priority:pri});
 }
 const res = await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
-const fills = ids.map((q) => { const r = (res || []).find((x) => x && x.pourPrimitiveId === q.id); return { ...q, fillCount: r && r.pourFills ? r.pourFills.length : 0 }; });
+// 新增边框可能重排前面的区域。全部建完后按 ID 读最终优先级。
+const actual = new Map((await eda.pcb_PrimitivePour.getAll()).map(p=>[p.getState_PrimitiveId(),p.getState_PourPriority()]));
+const fills = ids.map(q => ({...q, actualPriority:actual.get(q.id),
+                           fillCount: res.find(f=>f.pourPrimitiveId===q.id)?.pourFills.length ?? 0}));
 let drc;
 try { drc = await eda.pcb_Drc.check(true, false, true); } catch (e) { drc = { error: String((e && e.message) || e) }; }
 const saved = await eda.pcb_Document.save();

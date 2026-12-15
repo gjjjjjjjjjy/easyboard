@@ -38,19 +38,25 @@ def cmd_window(a) -> int:
 
 def cmd_parts(a) -> int:
     cli = EdaCli.find(a.cli)
-    if a.search:                    # 按关键字搜候选（去掉社区伪编号），基础库在前；选定后再用 parts <编号> 核对
+    if a.search or a.native_batch:
+        if a.limit < 1:
+            raise SpecError(["--limit 必须大于零"])
         with cli.session() as s:
-            r = s.invoke("find_parts", {"queries": [{"key": k, "limit": a.limit} for k in a.lcsc]}, 300000)
-        errs = r.get("__errors__") or {}
-        for k in a.lcsc:
+            r = s.invoke("find_parts", {"queries": [{"key": k, "limit": a.limit} for k in dict.fromkeys(a.lcsc)],
+                                         "nativeBatch": a.native_batch}, 300000)
+        errs = r["__errors__"]
+        if a.json:
+            _print(r)
+            return int(bool(errs))
+        for k in dict.fromkeys(a.lcsc):
             if k in errs:                       # 搜索服务失败 ≠ 没有候选
                 print(f"# {k}：{errs[k]}（不是没有候选；稍后重试，或 easyboard doctor 检查连接与运行模式）")
                 continue
-            rows = sorted(r.get(k) or [], key=lambda d: (0 if "Basic" in str(d.get("cls")) else 1, str(d.get("mpn"))))
+            rows = sorted(r[k], key=lambda d: ("Basic" not in str(d.get("cls")), str(d.get("mpn"))))
             print(f"# {k}：{len(rows)} 个候选" + ("" if rows else "（换个关键字：型号、封装或中文类别名）"))
             for d in rows:
-                cls = "基础库" if "Basic" in str(d.get("cls")) else "扩展库"
-                print(f"{d.get('lcsc')}  {d.get('mpn')}  封装 {d.get('footprint')}  {cls}  {' '.join(str(d.get('desc') or '').split())[:70]}")
+                cls = {"Basic Part":"基础库", "Extended Part":"扩展库"}.get(d.get("cls"), "库别待核")
+                print(f"{d['lcsc']}  {d.get('mpn', d['name'])}  封装 {d.get('footprint', d.get('package'))}  {cls}  {' '.join(d['desc'].split())[:70]}")
         return 1 if errs else 0
     with cli.session() as s:
         r = s.invoke("resolve_parts", {"lcsc": a.lcsc})
@@ -99,13 +105,13 @@ def cmd_fab(a) -> int:
             print(line)
     return 0
 
-def _project_session(a):
+def _project_session(a, *, visible=False):
     cli = EdaCli.find(a.cli)
     path = default_project_root() / a.project / f"{a.project}.eprj3"
     if not path.exists():
         raise SystemExit(f"工程不存在：{path}")
     reuse = cli.claim(str(path))   # 复用用户窗口；清理本程序遗留的僵尸会话；工程被别的运行占用时报 PROJECT_BUSY
-    return cli.session(path=str(path), headless=True, keep_open=bool(reuse), reuse_id=reuse)
+    return cli.session(path=str(path), headless=not visible, keep_open=bool(reuse), reuse_id=reuse)
 
 
 def cmd_pins(a) -> int:
@@ -343,6 +349,39 @@ def cmd_boards(a) -> int:
     return 0
 
 
+def cmd_preview3d(a) -> int:
+    """在可见窗口打开原生预览。只在显式导出时将 PNG 写到目标文件。"""
+    import tempfile
+    out = a.out
+    if out is not None:
+        if out.suffix.lower() != ".png":
+            raise SpecError(["请为 --out 指定 .png 文件"])
+        if out.exists():
+            raise SpecError([f"文件已存在，请指定新文件名 {out}"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+    with _project_session(a, visible=True) as s:
+        board = next((b for b in s.invoke("list_boards", {}, 60000)["boards"] if b["name"] == a.board), None)
+        if not board or not board.get("pcbUuid"):
+            raise SpecError([f"找不到带 PCB 的板子 {a.board}"])
+        args = {"pcbUuid": board["pcbUuid"], "view": a.view}
+        if out is None:
+            s.invoke("pcb_preview3d", args, 210000)
+            s.keep_visible()
+            print(f"已打开 {a.board} 的嘉立创 3D 预览（{a.view}）")
+            return 0
+        with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+            image = Path(tmp).resolve() / "preview.png"
+            result = s.invoke("pcb_preview3d", {**args, "imagePath": image.as_posix()}, 210000)
+            if not image.is_file() or image.stat().st_size != result["size"]:
+                raise EdaError("PREVIEW_EXPORT", "3D 图像未完整写入")
+            with image.open("rb") as f:
+                if f.read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise EdaError("PREVIEW_EXPORT", "3D 图像格式异常")
+            image.replace(out)
+    print(f"{a.board} 嘉立创 3D 预览（{a.view}）已导出 {out}")
+    return 0
+
+
 def cmd_inspect(a) -> int:
     """只读查看板子 PCB 现状：器件、走线、过孔、覆铜铜皮块数、DRC。"""
     with _project_session(a) as s:
@@ -351,16 +390,36 @@ def cmd_inspect(a) -> int:
             print(f"工程 {a.project} 中没有带 PCB 的板子「{a.board}」")
             return 2
         r = s.invoke("pcb_inspect", {"pcbUuid": b["pcbUuid"]}, 180000)
+        if r.get("ready"):
+            r["networks"] = s.invoke("pcb_networks", {"pcbUuid": b["pcbUuid"], "nets": a.net}, 180000)
     if not r.get("ready"):
-        print(f"PCB 未能加载（{r.get('state')}）：{r.get('hint')}")
+        if a.json:
+            _print(r)
+        else:
+            print(f"PCB 未能加载（{r.get('state')}） {r.get('hint')}")
         return 1
+    audit = r["networks"]
+    d = r["drc"]
+    problems = (d.get("errors") != 0 or bool(d.get("groups")) or "error" in d
+                or audit["ratlineCount"] > 0 or any(p.get("missing") for p in audit["details"]))
+    if a.json:
+        _print(r)
+        return int(problems)
     print(f"{a.board}：器件 {r['components']}，走线 {r['tracksByLayer']}，过孔 {r['viasByNet']}")
     print(f"覆铜 {r['pours']}，铺出铜皮块数 {r['pourFills']}")
     regs = r.get("regions") or []
     print(f"区域 {len(regs)} 块" + ("：" + "；".join(f"{g.get('name') or '（无名称）'} L{g.get('layer')} 规则 {g.get('ruleType')} ID {g.get('id')}" for g in regs) if regs else ""))
-    d = r["drc"]
-    print("DRC " + ("0 个错误" if not d.get("groups") and not d.get("error") else str(d.get("groups") or d.get("error"))))
-    return 0 if not d.get("groups") else 1
+    print(f"飞线 {audit['ratlineCount']} 条，原生差分对 {len(audit['pairs'])} 组，等长组 {len(audit['groups'])} 组")
+    for name, item in audit["ratlines"].items():
+        print(f"  {name} 未连接 {item['count']} 条，示例 {item['examples'][0]['startId']} → {item['examples'][0]['endId']}")
+    for item in audit["details"]:
+        if item.get("missing"):
+            print(f"{item['name']} 网络不存在")
+            continue
+        print(f"{item['name']} 总长 {item['lengthMil'] * .0254:.3f} mm（含分支），图元 {item['primitives']}，"
+              f"等长组 {item['equalLengthGroups']}，线宽规则 {item.get('rule', {}).get('member', {}).get('Track', '未读回')}")
+    print(f"DRC {d}" if problems else "DRC 0 个错误")
+    return int(problems)
 
 
 def cmd_release(a) -> int:
@@ -467,14 +526,19 @@ def cmd_review(a) -> int:
                 print(render_trace(trace))
             return 0
         result = review_context(a.spec, a.run, a.release, a.pins, symbol_reader)
+        if a.compare_routing:
+            if a.run is None:
+                raise ValueError("--compare-routing 需要指定本次构建运行")
+            from .review import compare_routing
+            result["routingComparison"] = compare_routing(a.compare_routing, a.run)
         if a.finding or a.resolve:
             from .review import record_findings
             result["findings"] = record_findings(result, a.finding, a.resolve)
             from .iteration import save_handoff
             save_handoff(a.run)
         if a.brief:
-            if a.run is None or a.compare_routing:
-                raise ValueError("--brief 需要运行目录，布线对比请单独执行")
+            if a.run is None:
+                raise ValueError("--brief 需要运行目录")
             from .iteration import handoff, render_handoff
             short = handoff(result, a.page)
             if a.json:
@@ -482,11 +546,6 @@ def cmd_review(a) -> int:
             else:
                 print(render_handoff(short))
             return 0
-        if a.compare_routing:
-            if a.run is None:
-                raise ValueError("--compare-routing 需要指定本次构建运行")
-            from .review import compare_routing
-            result["routingComparison"] = compare_routing(a.compare_routing, a.run)
     except (OSError, ValueError) as exc:
         print(f"评审输入有误：{exc}", file=sys.stderr)
         return 2
@@ -818,13 +877,31 @@ def cmd_plan(a) -> int:
     if unknown:
         print(f"{len(unknown)} 个封装缺来源料号（含 {', '.join(unknown[:5])}），试排仅供几何比较。"
               "核对换料请用原运行 steps/*_pcb_prepare.json 和同目录上级的 spec.json。", file=sys.stderr)
+    if a.compare or a.explore or a.rsi is not None:
+        from .design.strategy import compare_layouts, render_comparison
+        if a.stage != "all" or a.with_pads:
+            raise SpecError(["候选比较同时试排和布线，--stage placement 与 --with-pads 用于单一方案"])
+        if a.out:
+            inputs = [a.spec, a.footprints, *a.compare]
+            if a.pcb_source:
+                inputs.append(a.pcb_source)
+            if Path(a.out).resolve() in {Path(src).resolve() for src in inputs}:
+                raise SpecError(["候选比较的 --out 需与输入文件分开"])
+        data = compare_layouts(spec, fps, direction, candidates=a.compare, explore=a.explore, rsi=a.rsi,
+                               style=a.route_style, width=a.signal_width)
+        if a.rsi is not None:
+            from .iteration import prior_plan_failure
+            prior = prior_plan_failure(spec, Path(a.footprints))
+            if prior:
+                data["rsi"]["prior"] = prior
+        if a.out:
+            Path(a.out).write_text(json.dumps(data, ensure_ascii=False, indent=1)+"\n", encoding="utf-8")
+        print(render_comparison(data))
+        return 0  # 比较是只读诊断，方案本身的结果见每个候选。
     if a.stage == "placement":
-        from .design.pcb_place import MIL, plan_pcb, pads_from_plan, check_pcb
-        from .design.route_plan import spec_footprints
-        fps = spec_footprints(spec, fps)
-        layout=plan_pcb(spec,fps,tuple(n*MIL for n in spec.board_mm),direction)
-        pads=pads_from_plan(fps,layout)
-        verified=check_pcb(pads,tuple(layout["boardMil"]),spec,layout)
+        from .design.pcb_place import MIL
+        from .design.route_plan import offline_layout
+        layout, pads, verified = offline_layout(spec, fps, direction)
         result={"stage":"placement","placement":layout,"rules":verified["rules"],"ok":verified["ok"],
                 "filterSpans":verified["filterSpans"],
                 "boardMm":[round(n/MIL,3) for n in layout["boardMil"]],
@@ -862,6 +939,8 @@ def cmd_plan(a) -> int:
         out = plan_offline(spec, fps, direction, a.route_style, a.signal_width)
     except PairRoutingError as error:
         print(f"当前排布的差分通道未通过\n{error}", file=sys.stderr)
+        from .design.strategy import exploration_hint
+        print(exploration_hint(error.failures), file=sys.stderr)
         return 1
     if not a.with_pads:
         out.pop("pads")
@@ -1044,7 +1123,10 @@ def cmd_reroute(a) -> int:
                                           "signalIntegrity": bool(spec_for.differential_pairs)}, 120000)
             from .design.assembly import body_boxes
             pcb["bodies"] = body_boxes(sess.invoke("fp_slots", {"pcbUuid": info["pcbUuid"]}, 180000))
+            from .pipeline import read_native_networks
+            read_native_networks(sess, spec_for, pcb, info["pcbUuid"], [p for p in r["fills"] if "priority" in p])
             physical = inspect_copper(spec_for, pcb)
+            physical["nativeNetworks"] = pcb["nativeNetworks"]
             if spec_for.differential_pairs:
                 si = check_board(spec_for, pcb)
     drc = summarize_pcb_drc(r.get("drc"))
@@ -1091,7 +1173,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("parts", help="按立创 C 编号核对器件（每个料号一行）")
     p.add_argument("lcsc", nargs="+", help="立创编号；加 --search 时为搜索关键字")
     p.add_argument("--json", action="store_true", help="输出完整参数")
-    p.add_argument("--search", action="store_true", help="按关键字搜候选（型号、封装、类别），不是编号核对")
+    search = p.add_mutually_exclusive_group()
+    search.add_argument("--search", action="store_true", help="按关键词搜索，跨词合并料号查询")
+    search.add_argument("--native-batch", action="store_true", help="直接调用嘉立创 batchSearchDevices（实验性）")
     p.add_argument("--limit", type=int, default=15, help="--search 每个关键字最多列几个")
     p.set_defaults(fn=cmd_parts)
 
@@ -1149,7 +1233,16 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("inspect", help="只读查看板子 PCB 现状（走线、过孔、覆铜、DRC）")
     p.add_argument("--project", required=True)
     p.add_argument("--board", required=True)
+    p.add_argument("--net", nargs="+", default=[], help="按网络读回铜线、长度、等长组和规则")
+    p.add_argument("--json", action="store_true", help="输出原生网络分配、飞线端点和同层覆铜优先级")
     p.set_defaults(fn=cmd_inspect)
+
+    p = sub.add_parser("preview3d", help="打开嘉立创原生 3D 预览或导出 PNG")
+    p.add_argument("--project", required=True)
+    p.add_argument("--board", required=True)
+    p.add_argument("--view", choices=("iso", "top", "bottom"), default="iso")
+    p.add_argument("--out", type=Path, help="导出到新的 PNG 文件，省略则保留预览窗口")
+    p.set_defaults(fn=cmd_preview3d)
 
     p = sub.add_parser("release", help="发版核对：导出并核对 Gerber / BOM / 坐标文件 / IPC 网表（缺层、立创编号、位号、板框、扩展库、过孔压焊盘），下单文件写到运行目录 release/")
     p.add_argument("--project", required=True)
@@ -1174,7 +1267,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run", nargs="?", type=Path, help="本次构建运行目录；省略时读取规格草案")
     p.add_argument("--spec", type=Path, help="设计规格")
     p.add_argument("--release", type=Path, help="单独导出的 release 目录")
-    p.add_argument("--compare-routing", type=Path, metavar="上次运行", help="按网络比较同一块板两次首次原生布线的 DRC 明细")
+    p.add_argument("--compare-routing", type=Path, metavar="上次运行", help="按网络比较同一块板两次原生布线的 DRC 明细，可配 --brief")
     p.add_argument("--pins", nargs="+", default=[], metavar="位号", help="展开指定器件的引脚")
     p.add_argument("--trace", nargs="+", metavar="位号或位号.脚号", help="只查实际引脚、同网端点、铜线与同版 IPC")
     symbols = p.add_mutually_exclusive_group()
@@ -1234,6 +1327,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("plan", help="离线算出排布与布线计划（不连接编辑器），同样输入得到同样结果")
     p.add_argument("spec")
+    p.add_argument("--compare", nargs="+", type=Path, default=[], metavar="SPEC", help="用同一封装比较候选规格的排布、差分和地孔，--out 写比较明细")
+    p.add_argument("--rsi", type=int, metavar="N", help="与 --explore 同用，按差分失败反馈累计试排，至多 N 个自动候选，保留原规格")
+    p.add_argument("--explore", nargs="+", default=[], metavar="REF", help="离线试转指定的可动器件，固定板框可试对齐相邻两站，仅输出方案")
     p.add_argument("--pcb-source", type=Path, help="只读同板 .epcb2 的内嵌外形和丝印，与原生 pcb_prepare 同用")
     p.add_argument("--footprints", required=True, help="封装焊盘：tests/fixtures/*.footprints.json 或运行目录 steps/*_pcb_prepare.json")
     p.add_argument("--stage", choices=("all","placement"), default="all", help="仅比较摆位用 placement；默认包括完整布线计划")

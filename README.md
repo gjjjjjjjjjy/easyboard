@@ -47,7 +47,9 @@
 
 ![方案选型与电气预审 → 绘图布线 → 回读复审 → 工程交付。发现问题，回到原板修改并复测。](docs/assets/easyboard-workflow.svg)
 
-**Agent 决定方案，工具执行并量测。** 模型把选型、引脚、网络和布局意图写入 `spec.json`。同一份规格、封装数据和运行参数，可以用 `easyboard plan` 离线复现排布与布线计划。评审时既能看图，也能读文字摘要。
+**模型**理解需求，决定方案，把选型、引脚、网络和布局意图写入 `spec.json`，遇到异常时分析原因、选择改法。**EasyBoard** 负责电气设计、布局策略、关键走线与回流分析，依据复审结果迭代方案。**嘉立创官方 API** 负责查器件、操作编辑器、运行原生检测和读回设计数据。
+
+用同一份规格、封装数据和运行参数，`easyboard plan` 可以离线复现排布与布线计划。评审时既能看图，也能读文字摘要。
 
 <details>
 <summary><strong>展开查看每一步的分工与检查项</strong></summary>
@@ -304,7 +306,7 @@ EasyBoard 先规划关键回路和可直连的焊盘，其余连接交给编辑�
 <summary><strong>查料、生成电路和计算参数</strong></summary>
 
 ```sh
-easyboard parts --search "Qwiic"
+easyboard parts --search "Qwiic" "CH340C" --limit 5
 easyboard parts C8734 C84681
 easyboard pins C84681
 easyboard datasheet C8734 --spec spec.json --ref U1
@@ -315,6 +317,8 @@ easyboard circuit add spec.json buck vin_net=VIN vout_net=5V vin=24 vout=5 curre
 easyboard circuit power vin=5 vin_min=4.4 vout=3.3 current_ma=300
 easyboard calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n
 ```
+
+`parts --search` 调用官方 `lib_Device.search` 逐词查询，合并重复料号后批量获取详情。多关键词直接用这条命令。实验选项 `parts --native-batch` 单独调用 `batchSearchDevices`，在专业版 4.1.126 和 4.1.128 的半离线环境均复现返回格式异常，见[排障记录](easyboard/skills/easyboard/references/recovery.md#器件查询)。
 
 `fab` 查询两层、四层、六层或八层的工艺取值与默认叠层。`calc` 也支持 `derate`、`ecap-life`、`deadtime`、`i2c-pullup` 和 `adc-source`。
 
@@ -332,11 +336,25 @@ easyboard review --spec examples/stm32-ldo/spec.json --read-symbols
 easyboard review "runs/构建目录" --spec examples/stm32-ldo/spec.json --release "runs/发版目录/release"
 easyboard boards --project demo1
 easyboard inspect --project demo1 --board stm32-ldo
+easyboard inspect --project demo1 --board stm32-ldo --net GND --json
+easyboard preview3d --project demo1 --board stm32-ldo --view iso --out pcb_3d.png
 easyboard release --project demo1 --board stm32-ldo --spec examples/stm32-ldo/spec.json
 easyboard reroute --project demo1 --board stm32-min --spec examples/stm32-min/spec.json --decide agent
 ```
 
 `parts --json` 可生成降额与仿真使用的器件参数。`build --verbose` 查看每步完整摘要。`reroute` 会修改指定 PCB，先确认工程与板名。
+
+**可选的 RSI 试排**　差分扇出卡住时，模型可指定能动的器件，让 EasyBoard 在同一份封装上自动试几轮。下例允许对 U3、U5 合计尝试 6 个候选，位号按项目替换。
+
+```sh
+easyboard plan spec.json --footprints "$run"/steps/*_pcb_prepare.json --explore U3 U5 --rsi 6 --out trials.json
+```
+
+每次试排都重新检查布局和差分通道。脚序有进展时继续查走廊，主线排通后再看支线。遇到排布冲突、其他已排通的差分对受阻，相关候选只保留在明细里。完成规划、没有进展或用完次数时停止。模型可以直接设计，也可以用 `--compare` 比较自拟方案。试排只生成建议，实际铜线、回流、原生 DRC 和发版仍需在同版工程上复核。
+
+原理图同步后逐页筛查器件包围盒，疑似重叠和缺少包围盒的位号会出现在评审中。布线后按图元 ID 核对同层覆铜实际顺序，按焊盘网名读取飞线、线宽和网络规则。网络总长包含支线，差分仍按端点复量。原生包围盒检查和 3D 相机需要 4.1.118 或更高版本。
+
+`preview3d` 使用可见的嘉立创窗口。可选 `iso`、`top`、`bottom`，省略 `--out` 保留预览窗口。导出 PNG 后请核实元件模型已加载。
 
 </details>
 
@@ -366,7 +384,7 @@ easyboard showcase "runs/运行目录名" --meta meta.json
 | `schematic.png`（多页时为 `schematic_png/` 下各页）、`pcb_preview.png` | 原理图与器件排布图 |
 | `schematic_preview.md`、`pcb_preview.md` | 纯文本模型可读的字符示意图和器件连接摘要 |
 | `assembly.json`、`layout-quality.json` | 装配间距、缺失外形、板边排列、空白区和关键网络跨度 |
-| `critical-copper.json`、`critical.json` | 回读铜线与关键回路量测，供复核 USB、晶振、电源支路与铺铜 |
+| `critical-copper.json`、`critical.json` | 回读铜线与关键回路量测。`nativeNetworks` 记录最终实铺优先级、飞线、关键网络铜线和原生规则 |
 | `pcb_routed.png`、`routing.md` | 布线图和文字版本，显示各铜层走线（多层板内层分色）、过孔、直连与读回结果 |
 | `routing_plan.json`、`pcb_rules.json` | 电源树、直连、线宽及依据、铺铜、过孔与布线参数 |
 | `sim/sim.md`、`sim/sim.cir` | 电源仿真结果与 ngspice 网表 |

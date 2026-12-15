@@ -69,7 +69,8 @@ class StageTests(unittest.TestCase):
 
         self.session.invoke.side_effect = invoke
         self.sch = stack.enter_context(patch.object(pipeline, "schematic_check", return_value={
-            "netlistText": json.dumps(netlist), "drc": [], "consistent": {"ok": True}}))
+            "netlistText": json.dumps(netlist), "drc": [], "consistent": {"ok": True},
+            "componentChecks": [{"name": "p1", "checkedCount": len(parts), "overlaps": [], "uncheckedComponents": []}]}))
         self.mocks = {name: stack.enter_context(patch.object(pipeline, name)) for name in (
             "run_datasheet", "run_sim", "run_release", "run_pcb", "run_fp_slots", "plan_routing",
             "run_stitch", "run_differential_check", "render_routed_png", "refresh_schematic")}

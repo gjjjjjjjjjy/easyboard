@@ -355,15 +355,22 @@ def spec_footprints(spec: DesignSpec, fps: dict) -> dict:
     return result
 
 
-def plan_offline(spec: DesignSpec, fps: dict, direction: str, route_style: str = "chamfer45",
-                 signal_width: float | None = 8.0) -> dict:
-    """不连接编辑器，从规格与封装焊盘算出排布与完整布线计划。同样的输入得到同样的输出（golden 测试即比对此结果）。"""
+def offline_layout(spec: DesignSpec, fps: dict, direction: str):
+    """用同一份实际封装和规格计算位置、绝对焊盘与排布检查。"""
     from .pcb_place import MIL, check_pcb, pads_from_plan, plan_pcb
     fps = spec_footprints(spec, fps)
     pplan = plan_pcb(spec, fps, (spec.board_mm[0] * MIL, spec.board_mm[1] * MIL), direction)
     pads = pads_from_plan(fps, pplan)
     board = tuple(pplan["boardMil"])
     chk = check_pcb(pads, board, spec, pplan)
+    return pplan, pads, chk
+
+
+def plan_offline(spec: DesignSpec, fps: dict, direction: str, route_style: str = "chamfer45",
+                 signal_width: float | None = 8.0) -> dict:
+    """不连接编辑器，从规格与封装焊盘算出排布与完整布线计划。同样的输入得到同样的输出（golden 测试即比对此结果）。"""
+    pplan, pads, chk = offline_layout(spec, fps, direction)
+    board = tuple(pplan["boardMil"])
     rp = plan_routing(spec, pads, board, route_style, signal_width, placement=pplan)
     stack = {"layerStack": rp["layerStack"]} if spec.copper_layers > 2 else {}
     return {**stack, "placement": {k: pplan[k] for k in ("placements", "decapPairs", "main", "notes", "boardMil")},

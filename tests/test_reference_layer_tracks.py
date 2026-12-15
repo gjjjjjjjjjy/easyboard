@@ -12,7 +12,8 @@ class PlaneReadback(unittest.TestCase):
         js = r"""
 const assert = require('node:assert/strict');
 const run = new ((async()=>{}).constructor)('eda','__CLI__',require('fs').readFileSync(process.argv[1], 'utf8'));
-const shape = (layer, net) => ({getState_Net:()=>net,getState_Layer:()=>layer,getState_PrimitiveId:()=>String(layer)});
+const shape = (layer, net) => ({getState_Net:()=>net,getState_Layer:()=>layer,getState_PrimitiveId:()=>String(layer),
+                              getState_PourPriority:()=>0});
 const all = (items) => ({getAll:async()=>items});
 async function trial(lineNet, arcNet, filled) {
   const plane = [1,15,16,2].map(l=>shape(l,'VSS'));

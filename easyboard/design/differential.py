@@ -268,7 +268,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
         travel = (b[0]-a[0], b[1]-a[1])
     orthogonal = abs(alignment)<0.00001
     if alignment < 0.99999 and not orthogonal:
-        raise ValueError(f"{pair['name']} 两端正负焊盘次序或出线方向不同，需为转向或换层保留空间：{pair['endpoints']}")
+        raise _PairObstacle("orientation", pair["endpoints"], f"{pair['name']} 两端正负焊盘次序或出线方向不同，需为转向或换层保留空间：{pair['endpoints']}")
     length,delta = dot(travel,forward),dot(travel,normal)
     pitch=pair["widthMil"]+pair["gapMil"]
     lead0,lead1=(abs(math.dist(*pp)-pitch)/2 for pp in (start,end))
@@ -343,7 +343,7 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
         return result
     clearance_run=right-left
     if clearance_run<=0.01:
-        raise ValueError(f"{pair['name']} 两端焊盘扇出区重叠，前向空间 {length/MM:.2f} mm")
+        raise _PairObstacle("space", pair["endpoints"], f"{pair['name']} 两端焊盘扇出区重叠，前向空间 {length/MM:.2f} mm")
     peaks=sorted({0,delta,*[origin+s*pitch*k for origin in (0,delta) for s in (-1,1) for k in (2,4,8,16)]},
                  key=lambda y:(abs(y)+abs(delta-y),abs(y)))
     def candidates():
@@ -405,11 +405,25 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
         if bad is None: return paths
         if first_hit is None: first_hit=bad
     why = first_hit if first_hit is not None else "没有足够的扇出和折角距离"
-    raise ValueError(f"{pair['name']} 的同层差分走廊受阻：{why}；端点 {pair['endpoints']}")
+    raise _PairObstacle("corridor", pair["endpoints"], f"{pair['name']} 的同层差分走廊受阻：{why}；端点 {pair['endpoints']}", obstacle=why)
+
+
+class _PairObstacle(ValueError):
+    """保留真正受阻的那一段。多站或镜像短接时，整组首尾可能完全正常。"""
+
+    def __init__(self, kind, pins, message, *, obstacle=None):
+        super().__init__(message)
+        self.kind = kind
+        self.pins = pins
+        self.obstacle = obstacle
 
 
 class PairRoutingError(ValueError):
-    """当前摆位的已声明差分通道无法排出。"""
+    """各对独立的规划结果，供命令行和离线候选比较共用。"""
+
+    def __init__(self, failures):
+        super().__init__("\n".join(f["message"] for f in failures))
+        self.failures = failures
 
 
 def _route_tap(pair, pads, board, lines, vias, slots):
@@ -430,7 +444,7 @@ def _route_tap(pair, pads, board, lines, vias, slots):
         if obs.clear(net,points,width) is None and _tap_clear(tap, points, width, occupied):
             return {"from":tap["at"], "to":tap["pin"], "net":net, "layer":layer, "points":points,
                     "width":width, "lengthMil":length, "shape":"端点支线", "pair":pair["name"]}
-    raise ValueError(f"{net} {tap['pin']} 到 {tap['at']} 缺同层短支线通道，上限 {tap['maxMm']} mm，核对位置与朝向")
+    raise _PairObstacle("tap", [[tap["at"], tap["pin"]]], f"{net} {tap['pin']} 到 {tap['at']} 缺同层短支线通道，上限 {tap['maxMm']} mm，核对位置与朝向")
 
 
 def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[list[dict], list[dict]]:
@@ -443,13 +457,17 @@ def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[lis
             if "terminalTap" in pair:
                 fresh.append(_route_tap(pair, pads, board, existing + track_segments(tracks+fresh),
                                         existing_vias + vias + holes, slots))
+        except _PairObstacle as error:
+            issues.append(dict(pair=pair["name"], kind=error.kind, pins=error.pins, message=str(error),
+                               obstacle=error.obstacle))
+            continue
         except ValueError as error:
-            issues.append(str(error))
+            issues.append(dict(pair=pair["name"], kind="geometry", pins=pair["endpoints"], message=str(error)))
             continue
         tracks.extend(fresh)
         vias.extend(holes)
     if issues:
-        raise PairRoutingError("\n".join(issues))
+        raise PairRoutingError(issues)
     return tracks, vias
 
 
@@ -549,11 +567,15 @@ def _route_group(group, pads, board, existing, existing_vias, slots):
         try:
             tracks, vias = _route_group_legs(rest,pads,board,existing+track_segments(links),existing_vias,slots)
         except ValueError as err:
-            issues.append(str(err))
+            issues.append(err)
             continue
         return links+tracks, vias
     if issues:
-        raise ValueError(f"{group['name']} 镜像短接之后的出线走廊受阻：{issues[0]}" + _mirror_exit_hint(bridge))
+        first = issues[0]
+        detail = f"{group['name']} 镜像短接之后的出线走廊受阻：{first}" + _mirror_exit_hint(bridge)
+        if isinstance(first, _PairObstacle):
+            raise _PairObstacle(first.kind, first.pins, detail, obstacle=first.obstacle) from first
+        raise ValueError(detail) from first
     raise ValueError(f"{group['name']} 在连接器两侧均找不到满足 3.5 mm 和铜间距的同极短接线：{bridge['endpoints']}")
 
 
@@ -628,6 +650,8 @@ def _route_group_legs(group, pads, board, existing, existing_vias, slots):
                 detail = f"{error}。板上 P→N 焊盘中心 mm，{' / '.join(rows)}"
                 if finding:
                     detail += f"。{finding}"
+                if isinstance(error, _PairObstacle):
+                    raise _PairObstacle(error.kind, error.pins, detail, obstacle=error.obstacle) from error
                 raise ValueError(detail) from error
             tracks.extend(lanes)
             continue
@@ -644,7 +668,7 @@ def _route_group_legs(group, pads, board, existing, existing_vias, slots):
 
         if any(abs((p[0]-c[0])*ux + (p[1]-c[1])*uy) > 0.5
                for pp,c in ((start_pads,a),(end_pads,b)) for p in pp) or offset(start_pads[0],a)*offset(end_pads[0],b) <= 0:
-            raise ValueError(f"{pair['name']} 需要对向、同序的差分焊盘，请调整接口朝向和排布")
+            raise _PairObstacle("orientation", pair["endpoints"], f"{pair['name']} 需要对向、同序的差分焊盘，请调整接口朝向和排布")
 
         pitch = pair["widthMil"] + pair["gapMil"]
         via_pitch = max(pitch, 1.0*MM, VIA_DIA+DRC_BASE)
@@ -653,7 +677,7 @@ def _route_group_legs(group, pads, board, existing, existing_vias, slots):
         leads = [abs(abs(offset(pp[0], c))-pitch/2) for pp,c in ((start_pads,a),(end_pads,b))]
         if length <= sum(leads) or (
             crosses and length/2 <= max(leads)+via_fan):
-            raise ValueError(f"{pair['name']} 两端间距不足以完成差分扇出")
+            raise _PairObstacle("space", pair["endpoints"], f"{pair['name']} 两端间距不足以完成差分扇出")
 
         def xy(x,y):
             return round(a[0]+x*ux+y*nx,3), round(a[1]+x*uy+y*ny,3)

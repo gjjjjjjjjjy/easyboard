@@ -1,6 +1,6 @@
 """从同一 PCB 的已有运行与独立评审记录重建短上下文交接。只读。"""
 from pathlib import Path
-from .review import drc_groups, read_json, review_history, review_context
+from .review import compare_routing, drc_groups, read_json, review_history, review_context
 
 
 def _concise(value, limit=135):
@@ -9,20 +9,47 @@ def _concise(value, limit=135):
 
 
 def reference_vias(result):
-    """按真实参考层、网络和孔心合并重复插向。关联孔位只用于定位。"""
-    sites = {}
-    for pair in result.get("pairs", []):
-        paths = pair["orientations"].values() if "orientations" in pair else [pair]
-        for path in paths:
-            for item in path.get("referenceVoids", []):
-                for via in item["viasInVoid"]:
-                    key = (item["layer"],via["net"],*via["xyMm"])
-                    sites[key] = max(sites.get(key,0), item["centerSamples"])
+    """短交接列出孔位及同轮布线证据。"""
+    from .review import reference_sites
+    sites = result["referenceSites"] if "referenceSites" in result else reference_sites(result)
     if not sites:
         return ""
-    parts = [f"{net}@{x:g},{y:g}（层{layer}，{'含中心' if count else '线边'}）"
-             for (layer,net,x,y),count in sorted(sites.items())[:6]]
-    return f"参考地缺口同区孔 {len(sites)} 个，mm " + "、".join(parts)
+    parts = []
+    for site in sites[:6]:
+        x,y = site["xyMm"]
+        spot = "含中心" if site["centerSamples"] else "线边"
+        parts.append(f"{site['net']}@{x:g},{y:g}（层{site['layer']}，{spot}）")
+    extra = sum(s.get("seenAfterRouting") is True and s.get("inRouteRequest") is False for s in sites)
+    note = f" · {extra} 个孔在原生布线后已有，未列入预布孔，核对邻网换层" if extra else ""
+    return f"参考地缺口同区孔 {len(sites)} 个，mm " + "、".join(parts) + note
+
+
+def prior_plan_failure(spec, footprints: Path):
+    """在可选试排里带回这份封装所属运行的失败证据。其他规格只复用几何。"""
+    if footprints.parent.name != "steps" or not footprints.name.endswith("_pcb_prepare.json"):
+        return
+    run = footprints.parent.parent
+    if not (run/"report.json").is_file():
+        return
+    report = read_json(run/"report.json")
+    if report.get("specSha256") != spec.fingerprint or report.get("ok") is not False:
+        return
+    failed = [step for step in report["steps"] if step["ok"] is False]
+    feedback = dict(run=run.name, failed=[step["name"] for step in failed])
+    if failed:
+        feedback["issue"] = _concise(failed[-1].get("summary", failed[-1]["name"]))
+    else:
+        feedback["issue"] = _concise(report.get("error", "上次运行中断"))
+    if ("differential_check" in feedback["failed"] and (run/"critical-copper.json").is_file()
+            and (run/"spec.json").is_file()):
+        from .review import recheck_copper
+        check = recheck_copper(run)
+        if "differentialRecheck" in check:
+            result = check["differentialRecheck"]
+            feedback["differentialRecheckOk"] = result["ok"]
+            if result["referenceSites"]:
+                feedback["referenceVias"] = reference_vias(result)
+    return feedback
 
 
 def measured_route(directory, name):
@@ -31,6 +58,66 @@ def measured_route(directory, name):
         return False
     out = read_json(steps[0]).get("output")
     return isinstance(out, dict) and isinstance(out.get("drc"), list)
+
+
+def recent_routing(reports):
+    """两次都按同一原生阶段取数，跳过其间仅画原理图或只导出文件的运行。"""
+    current, report = reports[-1]
+
+    def routed(record):
+        return any(step["name"] in ("pcb_route", "pcb_reroute") for step in record.get("steps", []))
+
+    if routed(report):
+        for directory, record in reversed(reports[:-1]):
+            if record.get("project") == report.get("project") and routed(record):
+                return compare_routing(directory, current, automatic=True)
+
+
+def route_progress(comparison):
+    """相同网络也可能在不同位置出错。无定位证据的条目只计数。"""
+    from collections import Counter
+    delta = dict(previous=Path(comparison["beforeFile"]).parent.parent.name,
+                 before=0, after=0, repeated=[], added=[], cleared=[], unlocated=0)
+    for row in comparison["rows"]:
+        def locations(side):
+            observed = Counter()
+            for issue in row[side]:
+                delta[side] += 1
+                pos = issue["editorPosition"]
+                xy = (pos["x"],pos["y"]) if isinstance(pos,dict) and "x" in pos and "y" in pos else None
+                pins = tuple(issue["pads"])
+                if xy is None and not pins:
+                    delta["unlocated"] += 1
+                else:
+                    observed[pins,xy] += 1
+            return observed
+
+        a, b = locations("before"), locations("after")
+        for key, counts in (("repeated", a & b), ("added", b-a), ("cleared", a-b)):
+            for (pins,xy), count in counts.items():
+                delta[key].append(dict(category=row["category"], nets=row["nets"], group=row["group"],
+                                       pads=list(pins), editorPosition=xy, count=count))
+    return delta
+
+
+def routing_advice(delta):
+    def targets(rows):
+        by_net = {}
+        for issue in rows:
+            name = "/".join(issue["nets"]) if issue["nets"] else issue["group"]
+            by_net.setdefault(name, set()).update(issue["pads"])
+        return "、".join(" ".join([net, *sorted(pads)[:3]]) for net,pads in list(by_net.items())[:3])
+
+    text = [f"原生布线 DRC {delta['before']}→{delta['after']}"]
+    if delta["unlocated"]:
+        text.append("部分记录缺焊盘与位置，逐项核实")
+    if delta["cleared"]:
+        text.append("本轮未见 " + targets(delta["cleared"]))
+    if delta["added"]:
+        text.append("新增或移位 " + targets(delta["added"]) + "，复核受影响回路")
+    if delta["repeated"]:
+        text.append("重复 " + targets(delta["repeated"]) + "，查局部出线与障碍")
+    return " · ".join(text)
 
 
 def retained_layout(context, run):
@@ -92,6 +179,8 @@ def handoff(context, page=1, *, complete=False):
     last, report = reports[-1]
     if last != run:
         raise ValueError("当前运行与指定 PCB 不一致")
+    comparison = context["routingComparison"] if "routingComparison" in context else recent_routing(reports)
+    delta = route_progress(comparison) if comparison is not None else None
     checks = {}
     for directory, record in reports:
         for step in record.get("steps", []):
@@ -124,10 +213,13 @@ def handoff(context, page=1, *, complete=False):
         add("版次", "spec", "工作规格与运行快照未确认一致，先核对改动", run.name)
     for hint in retained_layout(context, run):
         add("布局", "modify", hint, run.name)
+    for note in report.get("schematicOverlaps", {}).get("pending", []):
+        add("原理图待核", "schematic_check", note, run.name)
     for key, row in sorted(checks.items(), key=lambda it: it[1]["run"], reverse=True):
         state = "失败" if row["run"] == run.name else "未复测"
         if row["count"] > 1:
-            state += f"（步骤×{row['count']}，换方法）"
+            advice = "" if delta and key in ("pcb_route", "pcb_reroute") else "，确认同因再换方法"
+            state += f"（步骤×{row['count']}{advice}）"
         if key == "pcb_stitch":
             directory = run.parent/row["run"]
             artifacts = list((directory/"steps").glob("*_pcb_stitch.json"))
@@ -202,7 +294,7 @@ def handoff(context, page=1, *, complete=False):
     # 先展示可改变设计的依据，避免封装提醒和长度复查把关键回路挤到后页。
     def priority(item):
         message = item[0]
-        if any(token in message for token in ("固定位置与实板", "按信号布线", "未声明差分", "未读到主地实铺", "未读到电源实铺", "超过 ", "低于 1 oz")):
+        if any(token in message for token in ("覆铜优先级", "条飞线", "差分分配冲突", "固定位置与实板", "按信号布线", "未声明差分", "未读到主地实铺", "未读到电源实铺", "超过 ", "低于 1 oz")):
             return 0
         if any(token in message for token in ("禁铺覆盖", "复核穿越", "其他层/网")):
             return 1
@@ -273,6 +365,7 @@ def handoff(context, page=1, *, complete=False):
         from .design.pcb_place import filter_summary
         coverage["滤波"] = filter_summary(filters)
     return dict(run=run.name, pcbUuid=uuid, stage=stage, coverage=coverage, total=len(items), page=page, pages=pages,
+                **({"routeProgress":delta} if delta else {}),
                 reviewed=sum(r["state"] == "本版已复测" for r in findings.values()),
                 issues=items if complete else items[(page-1)*size:page*size])
 
@@ -281,6 +374,8 @@ def render_handoff(data):
     lines = [f"{data['run']} · PCB {data['pcbUuid']} · {data['stage']}",
              " · ".join(f"{k} {v}" for k,v in data["coverage"].items()),
              f"待办 {data['total']} · 本版已记录复测 {data['reviewed']} · 第 {data['page']}/{data['pages']} 页"]
+    if "routeProgress" in data and (data["routeProgress"]["before"] or data["routeProgress"]["after"]):
+        lines.insert(2, routing_advice(data["routeProgress"]))
     for n,row in enumerate(data["issues"]):
         if n and n % 6 == 0:
             lines.append(f"第 {1+n//6}/{data['pages']} 页")
@@ -292,7 +387,7 @@ def render_handoff(data):
     return "\n".join(lines)
 
 
-def save_handoff(run):
+def save_handoff(run, *, announce=False):
     """短上下文宿主可直接读同一份交接，原始记录仍是依据。"""
     run = Path(run)
     report = read_json(run/"report.json")
@@ -301,3 +396,7 @@ def save_handoff(run):
     context = review_context(None,run,None,[])
     short = handoff(context,complete=True)
     (run/"handoff.md").write_text(render_handoff(short)+"\n",encoding="utf-8")
+    if announce and "routeProgress" in short:
+        delta = short["routeProgress"]
+        if delta["before"] or delta["after"]:
+            print(routing_advice(delta))

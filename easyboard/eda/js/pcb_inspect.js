@@ -21,13 +21,19 @@ const vias = await eda.pcb_PrimitiveVia.getAll();
 const pourOf = {};
 for (const p of await eda.pcb_PrimitivePour.getAll()) pourOf[st(p, 'PrimitiveId')] = `${st(p, 'Net')}/${names.get(st(p, 'Layer'))}`;
 const fills = {};
-for (const q of await eda.pcb_PrimitivePoured.getAll()) fills[pourOf[st(q, 'PourPrimitiveId')] || '?'] = (st(q, 'PourFills') || []).length;
+for (const q of await eda.pcb_PrimitivePoured.getAll()) {
+  const key = pourOf[q.getState_PourPrimitiveId()];
+  if (!key) throw new Error('覆铜缺少所属边框');
+  fills[key] = (fills[key] ?? 0) + q.getState_PourFills().length;
+}
 // 区域（禁止区 / 约束区）：列出 ID、名称、层、规则类型，便于核对本程序放的「去孤岛禁止覆铜区」
 const regions = (await eda.pcb_PrimitiveRegion.getAll()).map((r) => ({ id: st(r, 'PrimitiveId'), name: st(r, 'RegionName'), layer: st(r, 'Layer'), ruleType: st(r, 'RuleType') }));
 let drc;
 try {
   const r = await eda.pcb_Drc.checkDetailed({ includeGroups: true });
-  drc = { errors: r.totalCount, groups: (r.groups || []).filter((g) => g.count).map((g) => `${g.name}:${g.count}`) };
+  if (!(Number.isInteger(r.totalCount) && r.totalCount>=0 && Array.isArray(r.groups)))
+    throw new Error('原生 DRC 未返回错误数或分组');
+  drc = { errors: r.totalCount, groups: r.groups.filter((g) => g.count).map((g) => `${g.name}:${g.count}`) };
 } catch (e) { drc = { error: String((e && e.message) || e) }; }
 return { ready: true, components: (await eda.pcb_PrimitiveComponent.getAll()).length,
          copperLayerIds, tracksByLayer: byLayer(lines), arcsByLayer: byLayer(arcs),

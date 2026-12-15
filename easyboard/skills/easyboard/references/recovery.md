@@ -1,5 +1,11 @@
 # 按故障定位
 
+## 器件查询
+
+- 日常用 `easyboard parts --search "10k 0402" "100nF 0603" CH340C --limit 3`。EasyBoard 调用官方 `lib_Device.search`，跨词去重后用 `getByLcscIds` 取详情。本机两版分别得到 3、3、2 个候选，查询错误为零。
+- 2026-12-15 在专业版 4.1.126.e878aa07、4.1.128.eafc08c8 半离线环境复测。直接执行 `await eda.lib_Device.batchSearchDevices({queries:[{wd:"CH340C",limit:1}]})` 和同时查前两个关键词均抛出 `SYS_ApiError / INTERNAL_ERROR`，原文为 `unexpected batch-search response shape: "result.lists" is not an array`。异常发生在官方方法返回前，尚无法区分客户端和服务端原因。
+- `parts --native-batch` 仅用于显式复测，保留异常。搜索索引尚在初始化时的 `DOCUMENT_NOT_READY` 单独处理。格式异常和零命中分开记录。
+
 ## 工程与会话
 
 - 原位修改（`--target modify`）**用户原有的板子**须用户同意；本次任务第一次 `build` 新建的板子，之后重跑直接对它 `--target modify --relayout`，不必再问。不删除、不清空用户工程中的其他内容；只关闭自己打开的编辑器会话。

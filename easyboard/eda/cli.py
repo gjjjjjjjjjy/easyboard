@@ -542,6 +542,14 @@ class Session:
         if self.id and self.owned and not self.keep_open:
             self._close_owned()
 
+    def keep_visible(self) -> None:
+        """预览成功后再保留本次打开的可见窗口，异常时照常释放。"""
+        if self.owned:
+            if self.headless:
+                raise EdaError("HIDDEN_SESSION", "无法保留隐藏窗口作为可见预览")
+            _remember_session(self.id, self.path, kept=True)
+            self.keep_open = True
+
     def _close_owned(self) -> None:
         for attempt in range(2):          # 关闭失败重试一次；仍失败就保留登记，下次运行时清理
             try:

@@ -200,6 +200,18 @@ def placement_changes(spec, pcb):
     return changes
 
 
+def monitored_nets(spec, paths):
+    return sorted(set(paths["fast"]) | set(paths["usb"]) | set(paths["power"]) | set(paths["returnCandidates"])
+                  | set(spec.differential_nets) | {n for group in paths["clocks"] for n in group["legs"]})
+
+
+def actual_nets(spec, pcb):
+    """通过焊盘对应编辑器网名，覆盖被自动命名的两脚网络。"""
+    by_pin = {ref + "." + str(p["num"]): p["net"] for ref, part in pcb["pads"].items() for p in part["pads"]}
+    return sorted({by_pin[pin] for net in monitored_nets(spec, critical_paths(spec))
+                   for pin in spec.nets[net] if by_pin.get(pin)})
+
+
 def inspect_copper(spec, pcb, plan=None):
     """同版原生读回。网总长包含分支，分支路径单独量。保留待查项，不推断起振或载流能力。"""
     paths = critical_paths(spec)
@@ -225,9 +237,7 @@ def inspect_copper(spec, pcb, plan=None):
     metrics, zones = {}, []
     limits = net_props(spec)
     pads = {r + "." + str(p["num"]): p for r, c in pcb["pads"].items() for p in c["pads"]}
-    for net in sorted(set(paths["fast"]) | set(paths["usb"]) | set(paths["power"]) | set(paths["returnCandidates"])
-                      | set(spec.differential_nets)
-                      | {n for group in paths["clocks"] for n in group["legs"]}):
+    for net in monitored_nets(spec, paths):
         ends = spec.nets[net]
         actual = {pads[p]["net"] for p in ends if p in pads}
         if len(actual) != 1 or "" in actual or any(p not in pads for p in ends):
@@ -350,6 +360,9 @@ def inspect_copper(spec, pcb, plan=None):
     physical_zones = inspect_zones(spec, pcb, pads, pending, power_nets=paths["power"])
     from .bypass import inspect_decoupling
     decoupling = inspect_decoupling(spec, pcb, pads, {} if plan is None else plan, measure, pending)
+    if "nativeNetworks" in pcb:
+        from .native_checks import network_notes
+        pending.extend(network_notes(pcb["nativeNetworks"], pcb["plannedPours"], spec.differential_pairs, metrics))
     return {"zones": physical_zones, "assembly": assembly, "nets": metrics, "clockWindows": zones, "usbSpans": links,
             "decoupling": decoupling, "usbAssignments": paths["usb"],
             "trackWidths": widths, "placementChanges": changes,

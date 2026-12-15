@@ -96,8 +96,9 @@ if (a.createGround !== false) {
       const [x0, y0, x1, y1] = q.rect;
       const poly = eda.pcb_MathPolygon.createPolygon([x0, y0, 'L', x1, y0, x1, y1, x0, y1, x0, y0]);
       const p = await eda.pcb_PrimitivePour.create(q.net, q.layer, poly, 'solid', false, `${q.net}_L${q.layer}`, pri);
-      return p && p.getState_PrimitiveId();
+      return p.getState_PrimitiveId();
     });
+    if (!id) throw new Error('未能创建覆铜 ' + q.net + ' 层 ' + q.layer);
     pourIds.push({ id, net: q.net, layer: q.layer, role: q.role, priority: pri });
   }
 }
@@ -209,9 +210,11 @@ let fills = [];
 const refill = async (tag) => {
   if (!((a.pours || []).length || a.pourNet)) return;
   const res = await step(`refillPour:${tag}`, () => eda.pcb_PrimitivePour.rebuildAllCopperRegions());
+  if (!Array.isArray(res)) throw new Error('重铺铜未返回区域列表 ' + tag);
   // 每块覆铜实际铺出的铜皮块数；为 0 说明被其他覆铜完全盖住或区域内无可铺空间
-  const n = (x) => (x && x.pourFills ? x.pourFills.length : 0);
-  fills = pourIds.map((q) => ({ ...q, fillCount: n((res || []).find((r) => r && r.pourPrimitiveId === q.id)) }));
+  const actual = new Map((await eda.pcb_PrimitivePour.getAll()).map(p=>[p.getState_PrimitiveId(),p.getState_PourPriority()]));
+  fills = pourIds.map(q => ({...q, actualPriority:actual.get(q.id),
+                            fillCount:res.find(f=>f.pourPrimitiveId===q.id)?.pourFills.length ?? 0}));
 };
 const noConnection = async () => {
   try {
@@ -249,7 +252,7 @@ if (tdIds.length) {
       }
       if (!bad.size) break;
       await eda.pcb_PrimitiveFill.delete([...bad]);
-      await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
+      await refill('teardrop-' + round);
       teardropLoop.removedByDrc += bad.size;
       alive = alive.filter((id) => !bad.has(id));
     }
