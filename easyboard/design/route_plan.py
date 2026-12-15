@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 
-from .differential import COPLANAR_CLEAR, plan_pairs, route_pairs, track_segments
+from .differential import COPLANAR_CLEAR, pair_breakouts, plan_pairs, route_pairs, track_segments
 from .direct_route import plan_direct, plan_ground_links
 from .ground import VIA_DIA, VIA_HOLE, dense_spoke_widths, plan_ground_vias
 from .netclass import mark_outer_only, net_props, pcb_net_props, reference_ground, width_classes
@@ -121,14 +121,15 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     occupied.extend({"x0": v["fromX"], "y0": v["fromY"], "x1": v["x"], "y1": v["y"],
                      "width": v["widthMil"], "net": ground, "layer": 1} for v in gv_power["vias"])
     used_vias = list(existing_vias or [])
-    fixed_pairs = [p for p in pairs if p["router"]=="planned"]
+    fixed_pairs, supply_pins = pair_breakouts(
+        (p for p in pairs if p["router"] == "planned"), pads, pprops, ground)
     native_pairs = [p for p in pairs if p["router"]=="native"]
     pair_tracks, pair_vias = route_pairs(fixed_pairs, pads, board_mil, occupied, used_vias + [
         {**v, "net": ground} for v in early_vias], slots)
     single = {n: dict(p, priority=priority.get(p["specNet"])) for n, p in pprops.items() if n not in pair_widths}
     direct = plan_direct(pads, board_mil, single, ground, early_vias,
                          existing=occupied + track_segments(pair_tracks), existing_vias=used_vias + pair_vias,
-                         trunk=tree["trunk"], slots=slots,
+                         trunk=tree["trunk"], slots=slots, pair_supply_pins=supply_pins,
                          bypass_widths=decoupling_widths(spec, pads, single, {} if placement is None else placement))
     direct["tracks"] = pair_tracks + direct["tracks"]
     direct["vias"] = pair_vias + direct["vias"]

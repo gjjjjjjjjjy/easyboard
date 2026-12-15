@@ -5,7 +5,7 @@ from collections import defaultdict
 from itertools import product
 import math
 
-from .clearance import DRC_BASE, TRACK_CLEAR
+from .clearance import DRC_BASE, TRACK_CLEAR, VIA_CLEAR
 from .direct_route import Obstacles
 from .ground import VIA_DIA, _pad_box, _pt_seg
 from ..fab import profile
@@ -54,6 +54,28 @@ def plan_pairs(spec, pads: dict, stack: dict, ground: str | None) -> tuple[dict,
                 raise ValueError(f"{pair.name} 端点支线需要同一外层的两个贴片焊盘")
             result[-1]["terminalTap"] = dict(pin=tap.pin, at=tap.at, maxMm=tap.max_mm, pad=pad, host=host)
     return tuple(result)
+
+
+def pair_breakouts(pairs, pads, props, ground):
+    """同一封装的差分端点之间，找需要供电或回流的顶层贴片脚。"""
+    signals, supply_pins = [], set()
+    for pair in pairs:
+        ground_boxes = set()
+        for (p, n), (positive, negative) in zip(zip(*pair["pads"]), zip(*pair["endpoints"])):
+            ref = positive.split(".")[0]
+            if ref != negative.split(".")[0] or any(x["layer"] != 1 or x["tht"] for x in (p,n)):
+                continue
+            a, b = _point(p), _point(n)
+            for land in pads[ref]["pads"]:
+                net = land["net"]
+                if land["layer"] != 1 or land["tht"] or land in (p, n) or _pt_seg(_point(land), a, b) > .5:
+                    continue
+                if ground and net == ground:
+                    ground_boxes.add(_pad_box(land))
+                elif net in props and props[net]["kind"] == "power":
+                    supply_pins.add(f"{ref}.{land['num']}")
+        signals.append(dict(pair, groundBoxes=ground_boxes))
+    return signals, supply_pins
 
 
 def _legs(pair):
@@ -268,6 +290,14 @@ def _parallel_lanes(pair, start, end, layer, obstacles):
             between=min(across)<half and max(across)>-half
             if min(along)<=0<=max(along) and (near_launch or between):
                 escape=max(escape,max(along)+TRACK_CLEAR+pair["widthMil"]/2+0.01)
+                # 两线收拢前给中央地脚最近的孔留空间。孔心到 45° 斜段的法向距离
+                # 为 (靠近一侧的横距 + 直出长度 - 孔心纵距) / √2。地孔仍逐个验障。
+                if half > pitch/2 and (x0,y0,x1,y1) in pair.get("groundBoxes", ()):
+                    side = half - abs((max(across)+min(across))/2)
+                    radius = VIA_DIA/2
+                    if side >= radius + clearance:
+                        via_center = max(along) + VIA_CLEAR + radius
+                        escape = max(escape, via_center + math.sqrt(2)*(radius+clearance) - side + .02)
         return escape
     # Express the arrival tangent in the departure frame, keeping P on the same side.
     arrival=(0.0,-math.copysign(1.0,dot(nx,forward))) if orthogonal else (1.0,0.0)
@@ -560,7 +590,7 @@ def _perimeter_approach(pair, pads):
             projection = "、".join(dict.fromkeys(depths))
             findings.append(f"{'、'.join(names)} 位于 {ref} 的外围引脚排；{others} 两脚均在该排的封装内侧方向"
                             f"（垂直投影 {projection} mm）。"
-                            "试将相邻站移到引脚排外侧，或旋转整个功能块并沿封装外侧预留绕行空间。")
+                            "核对引脚实际出线方向和插口朝向，再选相邻站的方向与通道。")
     return " ".join(findings)
 
 
@@ -589,10 +619,16 @@ def _route_group_legs(group, pads, board, existing, existing_vias, slots):
             try:
                 lanes = _parallel_lanes(pair, start_pads, end_pads, layer, obs)
             except ValueError as error:
+                # 同一对可能跨多个保护器。只报告受阻段，按规格正负极的顺序打印实盘坐标。
+                rows = []
+                for names, lands in zip(zip(*pair["endpoints"]), zip(*pair["pads"])):
+                    rows.append(" → ".join(f"{name}({pad['x']/MM:.2f},{pad['y']/MM:.2f})"
+                                           for name, pad in zip(names, lands)))
                 finding = _perimeter_approach(pair, layer_pads)
+                detail = f"{error}。板上 P→N 焊盘中心 mm，{' / '.join(rows)}"
                 if finding:
-                    raise ValueError(f"{error}；{finding}") from error
-                raise
+                    detail += f"。{finding}"
+                raise ValueError(detail) from error
             tracks.extend(lanes)
             continue
         center = lambda pp: ((pp[0][0]+pp[1][0])/2, (pp[0][1]+pp[1][1])/2)

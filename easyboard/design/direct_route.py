@@ -361,7 +361,7 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 ground_vias: list[dict] | None = None, via_dia: float = VIA_DIA, ground_track: float = TRACK_GROUND,
                 existing: list[dict] | None = None, signal_floor: float = SIGNAL_FLOOR,
                 existing_vias: list[dict] | None = None, trunk: set | None = None, slots: list[dict] | None = None,
-                *, bypass_widths: dict | None = None) -> dict:
+                *, bypass_widths: dict | None = None, pair_supply_pins: set[str] | None = None) -> dict:
     """pads：位号 → {pads: [{num, x, y, w, h, rot, net}]}（绝对坐标）；props：以 PCB 网络名为键的属性
     （netclass.pcb_net_props 的结果，含 widthMil）。
     返回 {tracks, left, stats}。tracks 每条含 net、layer、width、points、shape、from、to。"""
@@ -422,6 +422,18 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
 
     def union(a: str, b: str) -> None:
         parent[find(a)] = find(b)
+
+    def supply_escape(e, width):
+        """差分端点夹住的电源脚，仅向已接入主干的同网铜寻找短、足额的出口。"""
+        a, b = e["from"], e["to"]
+        if not pair_supply_pins or pair_supply_pins.isdisjoint((a, b)):
+            return False
+        rail = props[e["net"]]
+        if rail["currentMa"] <= 0 or not _carries(width, rail):
+            return False
+        roots = {find(f"{ref}.{pin}") for ref, pin in trunk}
+        return any(pin in pair_supply_pins and find(pin) not in roots and find(peer) in roots
+                   for pin, peer in ((a, b), (b, a)))
 
     def group_targets(net: str, pid: str) -> list[dict]:
         """pid 所在的已连通组：组内同网络焊盘与已布走线都可以作为寻路终点（R8）。"""
@@ -493,6 +505,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
             if not ok and phase == "夹角" and e["entry"]:   # R7：连接器一端先出线，再按形状连接
                 ok = _stub_candidates(e, w, obs)
             surface_signal = props[e["net"]].get("topOnly", False)
+            if not ok and phase == "夹角" and supply_escape(e, w):
+                surface_signal = True
             if not ok and phase == "夹角" and (e["entry"] or e["trunk"] or surface_signal):   # R8：网格寻路（design/maze.py）
                 from .maze import route as maze_route
                 neck = max(signal_floor, min(w, e["padMin"]))      # 出线先细后粗：引脚附近按焊盘短边收窄
