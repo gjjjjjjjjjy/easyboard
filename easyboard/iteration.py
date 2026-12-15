@@ -1,11 +1,61 @@
 """从同一 PCB 的已有运行与独立评审记录重建短上下文交接。只读。"""
 from pathlib import Path
-from .review import read_json, review_history, review_context
+from .review import drc_groups, read_json, review_history, review_context
 
 
 def _concise(value, limit=135):
     text = " ".join(str(value).split())
     return text if len(text) <= limit else text[:limit-1] + "…"
+
+
+def measured_route(directory, name):
+    steps = list((directory/"steps").glob(f"*_{name}.json"))
+    if len(steps) != 1:
+        return False
+    out = read_json(steps[0]).get("output")
+    return isinstance(out, dict) and isinstance(out.get("drc"), list)
+
+
+def retained_layout(context, run):
+    """修改前和布线失败时对照实板。量出需要重排的对象，保留已有布局的决定权。"""
+    from .design.critical import placement_changes
+    from .design.netclass import reference_ground
+    from .design.spec import DesignSpec
+
+    draft = context.get("spec")
+    if draft and draft["state"] == "different":
+        spec = DesignSpec.load(Path(draft["path"]))
+        if spec.name != context["project"] or spec.board_name != context["board"]:
+            return
+    elif "critical" not in context and (run/"spec.json").is_file():
+        spec = DesignSpec.load(run/"spec.json")
+    else:
+        return
+    if (run/"critical-copper.json").is_file():
+        observed = read_json(run/"critical-copper.json")
+    elif "pcb_pads" in context["steps"]:
+        step = read_json(Path(context["steps"]["pcb_pads"]))
+        if not step["ok"]:
+            return
+        observed = step["output"]
+    else:
+        return
+    changes = placement_changes(spec, observed)
+    if changes is None:
+        yield "缺板框原点，核对实际坐标"
+        return
+    reasons = []
+    if changes:
+        reasons.append(f"位置差异 {len(changes)} 件 " + " ".join(sorted(changes)[:8]))
+    ground = reference_ground(spec)
+    if ground:
+        prev = {f"{ref}.{pad['num']}" for ref, part in observed["pads"].items()
+                for pad in part["pads"] if pad["net"] == ground}
+        new = sorted(set(spec.nets[ground]) - prev)
+        if new:
+            reasons.append(f"新增主地端点 {len(new)} 个 " + " ".join(new[:6]))
+    if reasons:
+        yield ("modify 保留布局与地孔。授权重排用 --relayout，局部修改复核地回路。" + "，".join(reasons))
 
 
 def handoff(context, page=1, *, complete=False):
@@ -30,8 +80,13 @@ def handoff(context, page=1, *, complete=False):
         for step in record.get("steps", []):
             key = step["name"]
             if key not in ("verify_netlist","simulate","derating","floating_pins","pin_names","datasheet_pins",
-                           "schematic_check","check_pcb","pcb_route","pcb_stitch","differential_check","release") and directory != run:
+                           "schematic_check","check_pcb","pcb_route","pcb_reroute","pcb_stitch","differential_check","release") and directory != run:
                 continue
+            if key in ("pcb_route", "pcb_reroute") and "byCategory" in record.get("pcbDrc", {}):
+                # 两种入口均重测本板原生 DRC。只有实际布线步骤才会更新前一条布线诊断。
+                other = "pcb_reroute" if key == "pcb_route" else "pcb_route"
+                if other in checks and measured_route(directory, key):
+                    checks[key] = checks.pop(other)
             if step["ok"]:
                 checks.pop(key, None)
             else:
@@ -50,10 +105,42 @@ def handoff(context, page=1, *, complete=False):
         items.append(dict(kind=kind, key=_concise(key, 42), issue=_concise(issue), source=source))
     if "spec" in context and context["spec"]["state"] != "matched":
         add("版次", "spec", "工作规格与运行快照未确认一致，先核对改动", run.name)
+    for hint in retained_layout(context, run):
+        add("布局", "modify", hint, run.name)
     for key, row in sorted(checks.items(), key=lambda it: it[1]["run"], reverse=True):
         state = "失败" if row["run"] == run.name else "未复测"
         if row["count"] > 1:
-            state += f"×{row['count']}，换方法"
+            state += f"（步骤×{row['count']}，换方法）"
+        if key == "pcb_stitch":
+            directory = run.parent/row["run"]
+            artifacts = list((directory/"steps").glob("*_pcb_stitch.json"))
+            if len(artifacts) == 1:
+                raw = read_json(artifacts[0]).get("output")
+                if isinstance(raw, dict) and isinstance(raw.get("drc"), dict):
+                    issues = raw["drc"].get("violations", [])
+                    if issues:
+                        names = sorted({str(v["object1"]) for v in issues if v.get("object1")})
+                        add(state, key, f"缝合后 DRC 明细 {len(issues)} 项 {' '.join(names)}", row["run"])
+                        path = directory/"routing_plan.json"
+                        if path.is_file():
+                            ground = read_json(path).get("groundVias", {})
+                            skipped = ground.get("skipped", [])
+                            if skipped:
+                                add(state, key, f"计划未打地孔 {' '.join(skipped)}，按实铜逐脚查回流", row["run"])
+                            conflicts = ground.get("startConflicts", {})
+                            if conflicts:
+                                add(state, key, f"同封装盘心起线间距不足 {' '.join(conflicts)}，整体平移无效", row["run"])
+                        continue
+        if key in ("pcb_route", "pcb_reroute"):
+            steps = list((run.parent/row["run"]/"steps").glob(f"*_{key}.json"))
+            if len(steps) == 1:
+                raw = read_json(steps[0]).get("output")
+                if isinstance(raw, dict) and isinstance(raw.get("drc"), list) and raw["drc"]:
+                    for (category, nets, group), errors in drc_groups(raw["drc"], steps[0]).items():
+                        pins = sorted({p for e in errors for p in e["pads"]})
+                        target = "、".join(nets) if nets else group
+                        add(state, key, f"{category} ×{len(errors)} · {target} {' '.join(pins)}", row["run"])
+                    continue
         if key == "check_pcb":
             steps = list((run.parent/row["run"]/"steps").glob("*_check_pcb.json"))
             if steps:
@@ -95,15 +182,29 @@ def handoff(context, page=1, *, complete=False):
     for message in context.get("assemblyNotes", []) if "check_pcb" not in checks else []:
         if message not in pending:
             pending[message] = "assembly"
-    for message, key in pending.items():
+    # 先展示可改变设计的依据，避免封装提醒和长度复查把关键回路挤到后页。
+    def priority(item):
+        message = item[0]
+        if any(token in message for token in ("固定位置与实板", "按信号布线", "未声明差分", "未读到主地实铺", "未读到电源实铺", "超过 ", "低于 1 oz")):
+            return 0
+        if any(token in message for token in ("禁铺覆盖", "复核穿越", "其他层/网")):
+            return 1
+        return 2
+    for message, key in sorted(pending.items(), key=priority):
         add("专项待核", key, message, run.name)
     if "critical" not in report:
         for directory, old in reversed(reports[:-1]):
             if "critical" in old:
                 add("改版待复测", "critical", f"上次布线有 {len(old['critical']['pending'])} 条专项待核，本轮尚未取得铜线复测", directory.name)
                 break
-    order = {"版次":0, "待修复":1, "改版待复测":2, "中断":3, "专项待核":5, "未覆盖":6, "下单包":7}
-    items.sort(key=lambda row:order.get(row["kind"],4))
+    # 每类先展示一条，避免大量同类间距问题把未解的电气发现挤出首页。
+    order = {"版次":0, "中断":1, "待修复":2, "改版待复测":3, "专项待核":4, "未覆盖":5, "下单包":6}
+    groups = {}
+    for item in items:
+        groups.setdefault(item["kind"], []).append(item)
+    kinds = sorted(groups, key=lambda kind: order.get(kind, 1))
+    items = [row for kind in kinds for row in groups[kind][:1]]
+    items.extend(row for kind in kinds for row in groups[kind][1:])
     size = 6
     pages = max(1, (len(items)+size-1)//size)
     if page > pages:
@@ -113,13 +214,42 @@ def handoff(context, page=1, *, complete=False):
     for name in ("simulation", "derating", "pcbCheck", "signalIntegrity", "release"):
         if name in report:
             coverage[name] = "通过" if report[name].get("ok") is True else "未通过或缺结果"
+    if "loadCoverage" in context:
+        from .sim import coverage_summary
+        coverage["负载"] = coverage_summary(context["loadCoverage"])
+    elif report.get("simulation", {}).get("ok") is True:
+        coverage["负载"] = "缺分项覆盖，查 sim/sim.md"
+    critical = context.get("critical", {})
+    if "differentialRecheck" in critical:
+        coverage["signalIntegrity"] = "同版复量通过" if critical["differentialRecheck"]["ok"] else "同版复量有差异"
+    spans = critical.get("usbSpans", [])
+    if spans:
+        worst = max(spans, key=lambda row: row["planarSkewMm"])
+        coverage["USB"] = (f"{len(spans)} 路候选，最大平面差 {worst['planarSkewMm']} mm "
+                           f"{worst['port']}.{worst['face']}→{worst['candidate']}，核终点")
+    windows = critical.get("clockWindows", [])
+    if windows:
+        coverage["晶振框投影"] = "、".join(f"{w['ref']} 其他层/网 {len(w['projectedTracks'])} 组" for w in windows)
+    zones = critical.get("zones", {})
+    if "observedPower" in zones:
+        from .design.physical_zones import zone_summary
+        coverage["分区"] = zone_summary(zones)
+    elif zones:
+        coverage["分区"] = "历史记录，按需 --recheck-copper"
     if "pcbDrc" in report and "byCategory" in report["pcbDrc"]:
-        label = "DRC" if "routing" in report else "布线前 DRC"
+        routed = any(step["name"] == "pcb_stitch" or
+                     (step["name"] in ("pcb_route", "pcb_reroute") and measured_route(run, step["name"]))
+                     for step in report["steps"])
+        label = "DRC" if routed or "routing" in report else "布线前 DRC"
         coverage[label] = str(sum(report["pcbDrc"]["byCategory"].values()))
     coverage["铜线"] = "已回读" if "critical" in report else "缺本轮专项回读"
     if "layoutQuality" in report:
         quality=report["layoutQuality"]
-        coverage["最大空区"] = f"{quality['largestSpace']['percent']}% · 详见 layout-quality.json"
+        coverage["最大空区"] = f"{quality['largestSpace']['percent']}%"
+    filters = report.get("pcbCheck", {}).get("filterSpans")
+    if filters:
+        from .design.pcb_place import filter_summary
+        coverage["滤波"] = filter_summary(filters)
     return dict(run=run.name, pcbUuid=uuid, stage=stage, coverage=coverage, total=len(items), page=page, pages=pages,
                 reviewed=sum(r["state"] == "本版已复测" for r in findings.values()),
                 issues=items if complete else items[(page-1)*size:page*size])
@@ -127,17 +257,16 @@ def handoff(context, page=1, *, complete=False):
 
 def render_handoff(data):
     lines = [f"{data['run']} · PCB {data['pcbUuid']} · {data['stage']}",
-             "处理顺序  首次编程、供电安全与满载 → 装配与分区 → 禁区与高速回流 → 同版复测及交付",
-             "应有结构缺失须改设计。证据缺失先查原件。命令成功仅说明本次检查范围。",
              " · ".join(f"{k} {v}" for k,v in data["coverage"].items()),
              f"待办 {data['total']} · 本版已记录复测 {data['reviewed']} · 第 {data['page']}/{data['pages']} 页"]
     for n,row in enumerate(data["issues"]):
         if n and n % 6 == 0:
             lines.append(f"第 {1+n//6}/{data['pages']} 页")
-        lines.append(f"{row['kind']} {row['key']} · {row['issue']} · {row['source']}")
+        source = "" if row["source"] == data["run"] else f" · {row['source']}"
+        lines.append(f"{row['kind']} {row['key']} · {row['issue']}{source}")
     if data["page"] < data["pages"] and len(data["issues"]) < data["total"]:
-        lines.append(f"继续用 --brief --page {data['page']+1}，详细数据见相应运行的步骤文件和评审记录")
-    lines.append("已记录复测仅代表评审填写了依据。交付仍须核对同版原始产物和未覆盖工况。")
+        lines.append(f"下一页 --brief --page {data['page']+1}")
+    lines.append("按同版原件核对复测依据与未覆盖工况。")
     return "\n".join(lines)
 
 

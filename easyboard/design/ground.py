@@ -93,6 +93,29 @@ def _spoke_box_distance(a, b, rect) -> float:
     return math.hypot(dx, dy)
 
 
+def dense_spoke_widths(pads, ground, *, floor_mil):
+    """按同封装盘心到异网焊盘的距离求引线允许宽度。仅适配细间距多脚 SMT 的短地线。"""
+    widths = {}
+    for ref, component in pads.items():
+        lands = component["pads"]
+        if len(lands) < 8:
+            continue
+        obstacles = [_pad_box(p) for p in lands if p["net"] != ground]
+        if not obstacles:
+            continue
+        for pad in lands:
+            if pad["net"] != ground or pad.get("tht") or pad.get("layer", 1) != 1:
+                continue
+            start = pad["x"], pad["y"]
+            radius = min(_spoke_box_distance(start, start, rect) for rect in obstacles) - TRACK_CLEAR
+            # 原生引线端点按 0.01 mil 取整。保留取整余量，以 0.1 mil 向下量化。
+            width = math.floor((radius * 2 - .02) * 10) / 10
+            if floor_mil <= width < round(TRACK, 2):
+                widths[f"{ref}.{pad['num']}"] = width
+    return widths
+
+
+
 def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_keepout: float = 0.5 / 0.0254,
                      tracks: list[dict] | None = None, connectors: set[str] | None = None, slots: list[dict] | None = None,
                      only: set[str] | None = None, skip: set[str] | None = None, existing: list[dict] | None = None,
@@ -112,7 +135,7 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
     hulls = {r: (min(_pad_box(p)[0] for p in pads[r]["pads"]), min(_pad_box(p)[1] for p in pads[r]["pads"]),
                  max(_pad_box(p)[2] for p in pads[r]["pads"]), max(_pad_box(p)[3] for p in pads[r]["pads"]))
              for r in connectors if r in pads}
-    vias, skipped = [], []
+    vias, skipped, start_conflicts = [], [], {}
     w, h = board_mil
     r_via = VIA_DIA / 2
     prior = list(existing or [])
@@ -152,8 +175,20 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
             done = False
             for dx, dy in dirs:
                 ax = (box[2] - box[0]) / 2 * abs(dx) + (box[3] - box[1]) / 2 * abs(dy)
-                for extra in (CLEAR + r_via, CLEAR + r_via + 10, CLEAR + r_via + 20, CLEAR + r_via + 40):
+                offsets = [0, 10, 20, 40]
+                # 卡座接点可能在固定片外包框深处。按直线出口到外框的实际距离定位，仍检查整条引线、槽孔和孔边。
+                if ref in hulls and (dx == 0 or dy == 0):
+                    hx0, hy0, hx1, hy1 = hulls[ref]
+                    edge = {(1,0):hx1-p["x"], (-1,0):p["x"]-hx0,
+                            (0,1):hy1-p["y"], (0,-1):p["y"]-hy0}[dx,dy]
+                    distance = edge + CLEAR + r_via + .02
+                    if edge - ax > 40 and distance <= 6 / .0254:
+                        offsets.append(edge - ax + .02)
+                for offset in offsets:
+                    extra = CLEAR + r_via + offset
                     vx, vy = p["x"] + dx * (ax + extra), p["y"] + dy * (ax + extra)
+                    if offset > 40:
+                        vx, vy = round(vx, 2), round(vy, 2)
                     vb = (vx - r_via - CLEAR, vy - r_via - CLEAR, vx + r_via + CLEAR, vy + r_via + CLEAR)
                     if vb[0] < edge_keepout or vb[1] < edge_keepout or vb[2] > w - edge_keepout or vb[3] > h - edge_keepout:
                         continue
@@ -184,8 +219,20 @@ def plan_ground_vias(pads: dict, board_mil: tuple[float, float], net: str, edge_
                 if done:
                     break
             if not done:
-                skipped.append(f"{ref}.{p['num']}")
-    return {"net": net, "vias": vias, "skipped": skipped, "holeMil": round(VIA_HOLE, 2), "diameterMil": round(VIA_DIA, 2),
+                skipped.append(key)
+                # 单看同一封装。若从盘心起线即碰相邻异网焊盘的余量，整体移动、换出线方向都无效。
+                at = (p["x"], p["y"])
+                for other in c["pads"]:
+                    if other["net"] == net:
+                        continue
+                    gap = _spoke_box_distance(at, at, _pad_box(other)) - width/2
+                    if gap < TRACK_CLEAR:
+                        start_conflicts.setdefault(key, []).append(dict(
+                            neighbor=f"{ref}.{other['num']}", gapMil=round(gap, 4),
+                            requiredMil=TRACK_CLEAR, widthMil=width))
+    return {"net": net, "vias": vias, "skipped": skipped,
+            **({"startConflicts": start_conflicts} if start_conflicts else {}),
+            "holeMil": round(VIA_HOLE, 2), "diameterMil": round(VIA_DIA, 2),
             "trackMil": round(TRACK, 2)}
 
 

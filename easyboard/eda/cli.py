@@ -10,6 +10,7 @@ import plistlib
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -291,12 +292,9 @@ def _sessions_dir() -> Path:
 
 
 def _remember_session(sid: str, path: str | None, kept: bool = False) -> None:
-    try:
-        d = _sessions_dir()
-        d.mkdir(parents=True, exist_ok=True)
-        (d / f"{sid}.json").write_text(json.dumps({"pid": os.getpid(), "path": path, "kept": kept}), encoding="utf-8")
-    except OSError:
-        pass
+    d = _sessions_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{sid}.json").write_text(json.dumps({"pid": os.getpid(), "path": path, "kept": kept}), encoding="utf-8")
 
 
 def _forget_session(sid: str) -> None:
@@ -509,6 +507,7 @@ class Session:
 
     def __init__(self, cli: EdaCli, path: str | None, headless: bool, keep_open: bool, reuse_id: str | None = None):
         self.cli, self.path, self.headless, self.keep_open = cli, path, headless, keep_open
+        self.owned = False
         self.id: str | None = reuse_id  # 已有窗口打开了同一工程时直接复用，不另开、不关闭
 
     def __enter__(self) -> "Session":
@@ -517,22 +516,42 @@ class Session:
         args = ["open", "--headless", "true" if self.headless else "false"]
         if self.path:
             args[1:1] = ["--path", self.path]
-        self.id = self.cli.run(args)["sessionId"]
-        self.owned = True
-        _remember_session(self.id, self.path, kept=self.keep_open and not self.headless)   # 登记所属进程：进程意外结束时，下次运行据此识别并关闭遗留会话
+        # 终端中断可能同时送到 Python 和打开窗口的 CLI。只在取得并登记本次 ID 期间延迟交付。
+        try:
+            if os.name == "posix":
+                previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+                try:
+                    self._open(args)
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+            else:
+                self._open(args)
+        except BaseException:
+            # __enter__ 抛错时 Python 不调用 __exit__。只释放本次 open 明确返回的窗口。
+            if self.id and self.owned:
+                self._close_owned()
+            raise
         return self
 
+    def _open(self, args: list[str]) -> None:
+        self.id = self.cli.run(args)["sessionId"]
+        self.owned = True
+        _remember_session(self.id, self.path, kept=self.keep_open and not self.headless)
+
     def __exit__(self, *exc) -> None:
-        if self.id and not self.keep_open and getattr(self, "owned", False):
-            for attempt in range(2):          # 关闭失败重试一次；仍失败就保留登记，下次运行时清理
-                try:
-                    self.cli.run(["session", "close", "--session", self.id, "--destroy"])
-                    _forget_session(self.id)
-                    break
-                except EdaError:
-                    if attempt == 0:
-                        import time
-                        time.sleep(2)
+        if self.id and self.owned and not self.keep_open:
+            self._close_owned()
+
+    def _close_owned(self) -> None:
+        for attempt in range(2):          # 关闭失败重试一次；仍失败就保留登记，下次运行时清理
+            try:
+                self.cli.run(["session", "close", "--session", self.id, "--destroy"])
+                _forget_session(self.id)
+                break
+            except EdaError:
+                if attempt == 0:
+                    import time
+                    time.sleep(2)
 
     def invoke(self, script: str, args: dict | None = None, timeout_ms: int = 120000) -> object:
         """执行编辑器脚本。script 为 easyboard/eda/js 下的文件名（不含 .js）或脚本路径。"""

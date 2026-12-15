@@ -1,6 +1,7 @@
 """只读整理设计和回读证据，供独立评审使用。"""
 from __future__ import annotations
 
+from collections import Counter
 import json
 from collections.abc import Callable
 from fnmatch import fnmatch
@@ -103,7 +104,8 @@ def draft_symbols(spec: DesignSpec, refs: list[str], symbols: dict, sources: lis
 
 
 def review_context(spec_path: Path | None, run: Path | None, release: Path | None, refs: list[str],
-                   read_symbols: Callable[[DesignSpec], tuple[dict, list[str]]] | None = None) -> dict:
+                   read_symbols: Callable[[DesignSpec], tuple[dict, list[str]]] | None = None,
+                   *, all_pins: bool = False) -> dict:
     if spec_path is None and run is None:
         raise ValueError("请指定 --spec 或运行目录")
     if release is not None and run is None:
@@ -153,7 +155,7 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
         devices, opens, unwired, absent = observed_pins(read_json(netlist), spec)
         result["netlistState"] = "observed" if devices else "empty"
         result.update(openPins=opens, entirelyOpen=unwired, unknownNoConnect=absent,
-                      pins={ref: devices.get(ref) for ref in refs})
+                      pins=devices if all_pins else {ref: devices.get(ref) for ref in refs})
     if release is None and (run / "release").is_dir():
         release = run / "release"
     if release is not None:
@@ -167,15 +169,69 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
         result["assemblyNotes"] = list(messages(read_json(Path(paths["assembly.json"]))))
     if "critical" in report:
         result["critical"] = report["critical"]
+    if "loadCoverage" in report.get("simulation", {}):
+        result["loadCoverage"] = report["simulation"]["loadCoverage"]
     if result["pcbUuid"]:
         result["findings"] = review_history(run, result["pcbUuid"])
     return result
 
 
+def recheck_copper(run: Path) -> dict:
+    """用本次构建自己的几何和规格重新量测，原报告与下单包保持原样。"""
+    from .design.critical import inspect_copper
+
+    spec = DesignSpec.load(run / "spec.json")
+    report = read_json(run / "report.json")
+    if report.get("specSha256") != spec.fingerprint:
+        raise ValueError("无法确认构建与规格同版，请核对原运行目录")
+    copper = read_json(run / "critical-copper.json")
+    from .design.bypass import placement_intent
+    result = inspect_copper(spec, copper, placement_intent(run))
+    if spec.differential_pairs:
+        from .design.differential import check_board
+        if "physicalStackup" not in copper:
+            result["pending"].append("缺本版编辑器叠层读回，差分专项需补测")
+        else:
+            actual = check_board(spec, copper)
+            result["differentialRecheck"] = actual
+            issues = actual["problems"] + [f"{p['name']} {msg}" for p in actual["pairs"] for msg in p["problems"]]
+            result["pending"][:0] = ["差分复量 " + msg for msg in issues + actual["warnings"]]
+    return result
+
+
+def drc_groups(drc, source):
+    """按错误类型和网络归并原生 DRC，保留所有焊盘与位置。"""
+    import re
+    rows = {}
+    def visit(node, category, group):
+        if "errorType" not in node:
+            if not isinstance(node.get("list"), list):
+                raise ValueError(f"{source} 的 DRC 分组格式未知")
+            for child in node["list"]:
+                visit(child, category, node["name"])
+            return
+        nets, pads = set(), set()
+        if node.get("net"):
+            nets.add(node["net"])
+        for side in ("obj1", "obj2"):
+            obj = node.get(side)
+            if not isinstance(obj, dict):
+                continue
+            suffix = obj.get("suffix", "")
+            match = re.match(r"^\(([^)]+)\):\s*(.*)$", suffix)
+            if match:
+                nets.add(match[1])
+                if obj.get("typeName", "").endswith("Pad"):
+                    pads.add(match[2])
+        key = (category, tuple(sorted(nets)), group if not nets else "")
+        rows.setdefault(key, []).append({"pads":sorted(pads), "editorPosition":node.get("pos")})
+    for c in drc:
+        visit(c, c["name"], c["name"])
+    return rows
+
+
 def compare_routing(previous: Path, current: Path) -> dict:
     """Compare the native pcb_route step at the same stage, before repour or stitching."""
-    import re
-
     def snapshot(run):
         report = read_json(run / "report.json")
         files = list((run / "steps").glob("*_pcb_route.json"))
@@ -186,31 +242,7 @@ def compare_routing(previous: Path, current: Path) -> dict:
                 or not isinstance(raw.get("status"), dict) or raw["status"].get("state") != "completed"
                 or raw["status"].get("partial") is True):
             raise ValueError(f"{files[0]} 缺少已结束的布线和原生 DRC 明细")
-        rows = {}
-        def visit(node, category, group):
-            if "errorType" not in node:
-                if not isinstance(node.get("list"), list):
-                    raise ValueError(f"{files[0]} 的 DRC 分组格式未知")
-                for child in node["list"]:
-                    visit(child, category, node["name"])
-                return
-            nets, pads = set(), set()
-            if node.get("net"):
-                nets.add(node["net"])
-            for side in ("obj1", "obj2"):
-                obj = node.get(side)
-                if not isinstance(obj, dict):
-                    continue
-                suffix = obj.get("suffix", "")
-                match = re.match(r"^\(([^)]+)\):\s*(.*)$", suffix)
-                if match:
-                    nets.add(match[1])
-                    if obj.get("typeName", "").endswith("Pad"):
-                        pads.add(match[2])
-            key = (category, tuple(sorted(nets)), group if not nets else "")
-            rows.setdefault(key, []).append({"pads":sorted(pads), "editorPosition":node.get("pos")})
-        for c in raw["drc"]:
-            visit(c, c["name"], c["name"])
+        rows = drc_groups(raw["drc"], files[0])
         return report, str(files[0]), rows
 
     old, a, before = snapshot(previous)
@@ -244,9 +276,21 @@ def render_review(data: dict) -> str:
             lines.append(f"电源 {net} {rail['currentMa']} mA · 入口 {rail['source']} · {len(rail['pins'])} 个端点，核实满载与回流")
         lines.extend("待辨识 " + text for text in paths["unclassified"])
     lines.extend("装配复核 " + note for note in data.get("assemblyNotes", []))
+    if "loadCoverage" in data:
+        from .sim import coverage_summary
+        lines.append(coverage_summary(data["loadCoverage"]))
     for key in ("critical", "releaseCritical"):
         if key in data:
-            lines.extend(key + " 待核 " + text for text in data[key]["pending"])
+            if key == "releaseCritical" and data[key] == data.get("critical"):
+                lines.append("releaseCritical 与构建专项记录完全相同，待核项及量值见上。")
+                continue
+            zones = data[key].get("zones", {})
+            if "observedPower" in zones:
+                from .design.physical_zones import zone_summary
+                lines.append(f"{key} {zone_summary(zones)}")
+            for message, count in Counter(data[key]["pending"]).items():
+                suffix = f" ×{count}" if count > 1 else ""
+                lines.append(f"{key} 待核 {message}{suffix}")
             for span in data[key]["usbSpans"]:
                 lines.append(f"  {span['port']} {span['face']} 面 → {span['candidate']} 平面差 {span['planarSkewMm']} mm，核对端点和过孔")
             for gap in data[key]["edgeGaps"]:
@@ -311,9 +355,11 @@ def render_review(data: dict) -> str:
         lines.append(f"原理图回读没有器件引脚 {netlist}")
     else:
         lines.append("本次运行缺少原理图回读网表")
-    lines.extend(f"  {name} {path}" for name, path in data["files"].items() if name != "netlist.enet")
-    lines.extend(f"  {path}" for path in data["schematics"])
-    lines.extend(f"  {name} {path}" for name, path in data["steps"].items())
+    for group in ("files", "schematics", "steps"):
+        paths = data[group] if group == "schematics" else data[group].values()
+        if paths:
+            names = [str(Path(path).relative_to(data["run"])) for path in paths]
+            lines.append(f"  {group}（运行目录内） " + "、".join(names))
     if "release" in data:
         r = data["release"]
         lines.append(f"制造文件 {r['directory']}（{states[r['state']]}，{r['reason']}）")

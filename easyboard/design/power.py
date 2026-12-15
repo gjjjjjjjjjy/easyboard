@@ -62,21 +62,18 @@ def theta_to_area(theta: float) -> float | None:
     return None  # 比 645 mm² 还需要更低的热阻
 
 
-def package_family(lcsc: str | None) -> tuple[str | None, str]:
-    """稳压器封装类别：('SOT-223' | 'SOT-23' | None, 封装名)。按编号查常用器件表，其次稳压器表的热阻。"""
-    if not lcsc:
-        return None, ""
-    from ..library import parts
-    from ..circuits import REGULATORS
-    fp = next((p.get("package") or "" for p in parts() if p["lcsc"] == lcsc), "")
+def package_family(lcsc: str | None, footprint: str | None = None) -> tuple[str | None, str]:
+    """实板按所用封装分类。只有料号的离线设计按常用器件表分类。"""
+    if footprint:
+        fp = footprint
+    else:
+        from ..library import parts
+        fp = next((p["package"] for p in parts() if p["lcsc"] == lcsc), "")
     up = fp.upper().replace(" ", "")
-    if "SOT-223" in up or "SOT223" in up:
+    if re.match(r"SOT-?223(?!\d)", up):
         return "SOT-223", fp
-    if re.match(r"SOT-?2(3|5|6)|SC-?70", up):
+    if re.match(r"(?:SOT-?2[356]|SC-?70)(?!\d)", up):
         return "SOT-23", fp
-    r = next((r for r in REGULATORS.values() if r["lcsc"] == lcsc), None)
-    if r:
-        return ("SOT-23" if r.get("theta", 0) >= 200 else "SOT-223"), fp
     return None, fp
 
 
@@ -116,20 +113,24 @@ def power_needs(spec: DesignSpec, props: dict, pads: dict) -> dict:
             continue
         theta_need = (tj_limit - ta) / p_w if p_w > 0 else math.inf
         rec["thetaNeed"] = round(theta_need, 1)
-        fam, fp = package_family(next((q.lcsc for q in spec.parts if q.ref == ref), None))
+        fam, fp = package_family(next(q.lcsc for q in spec.parts if q.ref == ref), pads[ref].get("footprintName"))
         rec["package"] = fp or "未知"
         if fam == "SOT-23":
             tj_min = ta + p_w * THETA_SOT23
-            rec.update(tjMinimalPad=round(tj_min, 1), pour=False)
+            rec.update(tjMinimalPad=round(tj_min, 1), pour=False, thetaEstimate=THETA_SOT23)
             head = (f"{ref}（{fp}）功耗 {p_w:.2f} W（{volts[vin_net]:g}→{volts[vout_net]:g} V，{basis} {iout:.0f} mA，环境 {ta:g} °C）："
-                    f"最小焊盘时结温约 {tj_min:.0f} °C")
+                    f"按封装类别粗估 {THETA_SOT23:g} °C/W，结温约 {tj_min:.0f} °C，需按本料号手册和实铺复核")
             notes.append(f"{head}，不超过 {tj_limit:g} °C，电源走线" if tj_min <= tj_limit else
                          f"{head}，超过 {tj_limit:g} °C；SOT-23 类没有散热片，加铜改善有限，换 SOT-223 封装的稳压器或改用降压"
                          "（easyboard circuit power 给出候选）")
             thermal.append(rec)
             continue
         if fam is None:
-            notes.append(f"{ref}：封装{('「' + fp + '」') if fp else ''}不在常用器件表的已知类别里，散热按 SOT-223 数据估算，以手册为准")
+            rec.update(pour=False, thermalReview="缺对应封装热阻")
+            thermal.append(rec)
+            notes.append(f"{ref}（{rec['package']}）功耗 {p_w:.3f} W，缺对应封装热阻，结温待核。"
+                         f"按手册和实铺验证 θJA ≤ {theta_need:g} °C/W")
+            continue
         tab = max((q for q in pads[ref]["pads"] if q["net"] == by_spec.get(vout_net, vout_net)),
                   key=lambda q: (_box(q)[2] - _box(q)[0]) * (_box(q)[3] - _box(q)[1]), default=None)
         area = theta_to_area(theta_need)
@@ -220,26 +221,25 @@ def plan_power_regions(needs: list[dict], pads: dict, board_mil: tuple[float, fl
             r = [max(inset, b[0] - CURRENT_MARGIN), max(inset, b[1] - CURRENT_MARGIN),
                  min(w - inset, b[2] + CURRENT_MARGIN), min(h - inset, b[3] + CURRENT_MARGIN)]
         regions.append({**nd, "rect": r, "core": b})
-    # 重叠：沿两块焊盘范围（core）中心相距更远的方向，在两者相对的边之间居中切开
-    for i in range(len(regions)):
-        for j in range(i + 1, len(regions)):
-            A, B = regions[i]["rect"], regions[j]["rect"]
-            if not (A[0] < B[2] and B[0] < A[2] and A[1] < B[3] and B[1] < A[3]) or regions[i]["net"] == regions[j]["net"]:
+    # 异网分界由锚点外边界间的可用空隙决定。两条长度不同的平行母线可能在长轴上完全重合。
+    for i, left in enumerate(regions):
+        for right in regions[i+1:]:
+            if left["net"] == right["net"]:
                 continue
-            ca, cb = regions[i]["core"], regions[j]["core"]
-            dx = abs((ca[0] + ca[2]) - (cb[0] + cb[2]))
-            dy = abs((ca[1] + ca[3]) - (cb[1] + cb[3]))
-            ax = 0 if dx >= dy else 1
-            lo, hi = (ca, cb) if (ca[ax] + ca[ax + 2]) <= (cb[ax] + cb[ax + 2]) else (cb, ca)
-            cut = (lo[ax + 2] + hi[ax]) / 2
-            for reg, low in ((regions[i], lo is ca), (regions[j], lo is cb)):
-                r = reg["rect"]
-                if low:
-                    r[ax + 2] = min(r[ax + 2], cut - GAP / 2)
-                else:
-                    r[ax] = max(r[ax], cut + GAP / 2)
+            def separation(a, b, axis):
+                return max(a[axis] - b[axis+2], b[axis] - a[axis+2])
+            if max(separation(left["rect"],right["rect"],ax) for ax in (0,1)) >= GAP:
+                continue
+            ca, cb = left["core"], right["core"]
+            ax = max((0,1), key=lambda k: separation(ca,cb,k))
+            lo, hi = sorted((left,right), key=lambda region: region["core"][ax] + region["core"][ax+2])
+            mid = (lo["core"][ax+2] + hi["core"][ax]) / 2
+            lo["rect"][ax+2] = min(lo["rect"][ax+2], math.floor((mid-GAP/2)*10)/10)
+            hi["rect"][ax] = max(hi["rect"][ax], math.ceil((mid+GAP/2)*10)/10)
     for reg in regions:
         reg["rect"] = [round(v, 1) for v in reg["rect"]]
+        if any(reg["rect"][i] >= reg["rect"][i+2] for i in (0,1)):
+            raise ValueError(f"{reg['net']} 铺铜分界超出可用区域，调整锚点 {reg['anchor']} 的分组或排布")
         reg["areaMm2Actual"] = round((reg["rect"][2] - reg["rect"][0]) * (reg["rect"][3] - reg["rect"][1]) / MM / MM)
     return regions
 

@@ -27,9 +27,9 @@
 主 Agent 串行记录评审结果，评审者只读。以下命令在本次运行内写 `findings.json`。同一 runs 目录按 PCB 编号读取此前记录。纯查询保持只读。
 
 ```sh
-easyboard review "$run" --finding clock-main "主时钟跨层，待实量反馈两支与负载地"
-easyboard review "$run" --spec spec.json
-easyboard review "$run" --resolve clock-main "填写本版回读文件、测得的距离与孔数、隔离和回流依据"
+easyboard review "$run" --brief --finding clock-main "主时钟跨层，待实量反馈两支与负载地"
+easyboard review "$run" --spec spec.json --brief
+easyboard review "$run" --spec spec.json --brief --resolve clock-main "填写本版回读文件、测得的距离与孔数、隔离和回流依据"
 ```
 
 每轮分别列出待修复、改版待复测和本版已复测。新版本保留已测结论供比对，主 Agent 根据实读结果更新。重新打开同一个问题用原编号记录新反例。缺少证据时保留待核。每次重排、换料、换主控或局部修铜后复查仍在使用的功能，记录已消失的旧对象由哪个新对象替代。对比跨版相同故障时更换设计假设，保留其他已通过回路。
@@ -39,10 +39,11 @@ easyboard review "$run" --resolve clock-main "填写本版回读文件、测得�
 主 Agent 使用本次尝试输出的**确切运行目录**，保留当前规格和产物供评审读取。
 
 ```sh
-easyboard review "runs/本次构建运行" --spec spec.json
-easyboard review "runs/本次构建运行" --spec spec.json --release "runs/本次发版运行/release" --pins J1 U1
+easyboard review "runs/本次构建运行" --spec spec.json --brief
+easyboard review "runs/本次构建运行" --spec spec.json --release "runs/本次发版运行/release" --trace J1 U1.2 U1.3
 ```
 
+- 按实际位号替换示例。先看待办，再按需追端点。查全部图页、路径和引脚时使用普通输出加 `--pins`，完整字段用 `--json`。
 - `review` 列出实际板名和 PCB ID、编辑器回读的悬空脚、完全未接的器件、指定器件的脚号和网络，以及原始文件路径。指定规格版本不一致或来源待核时，仅从该次运行的原始证据得出结论。命令输出供派遣和定位，子 Agent 按角色直接读相关原件。
 - 手册核对报错时，保留原规格里的脚号和功能声明，核对该订货型号、封装列与跨页表头。解析把 I、P 或 OD 读成脚名时保留原 PDF 的页码和引脚行，修复解析后重跑。删去 `pinNames` 仍有已接脚差异时，电气问题继续列为未核实。
 - 电气优先读 `netlist.enet` 和器件手册。用 `symbol_geometry` 查引脚，用 `datasheet_pins` 判断哪些器件机器核对不到，再看原理图对应页。手册由主 Agent 用 `easyboard datasheet <C编号>` 获取，传入本地 PDF 路径。
@@ -91,6 +92,8 @@ PCB 角色按 [专项复核](physical-review.md) 从实物和回读独立枚举 
 
 
 ### 三类容易出现假通过的实物检查
+
+电源仿真先查构建报告的 `simulation.loadCoverage`。按网查看 `estimated`（预算分摊）、`pooled`（与接口合计）、`omitted`（遗漏）和 `unspecifiedPorts`（外载未指定）。`specified` 只说明模型有电流参数。按工作模式查原始参数，逐支路确认同时发生的负载，复算最坏工况。仅凭额定值、设计预算或直流通过数无法证明满载。
 
 - 先辨明引脚用途，再核对该脚所在网络的电流。保护阵列的 VBUS 钳位脚在正常工作时通常只流过漏电；收发器的逻辑电源与总线驱动电源可能承担不同负载。按实际厂家、完整料号、脚号和测试条件回查。看到几颗器件被分到相同的整毫安数时，读 `sim.cir` 和建模假设，指出哪些数来自预算分摊，再用手册值或能覆盖需求的上下界复算。
 - 评审带负载的总线时，把远端端接、板上跳线状态和同时发送的通道计入工作点。手册的空载静态值、指定负载的典型曲线、规定条件下的最大值分别标明。对稳压器，用该工况的输入电压、输出电压和电流估算耗散；引用热阻时写明封装、测试板和环境温度。将用户要求的使用范围与额外压力测试分别报告。

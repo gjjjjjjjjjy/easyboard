@@ -16,7 +16,7 @@ import math
 
 from .differential import COPLANAR_CLEAR, plan_pairs, route_pairs, track_segments
 from .direct_route import plan_direct, plan_ground_links
-from .ground import VIA_DIA, VIA_HOLE, plan_ground_vias
+from .ground import VIA_DIA, VIA_HOLE, dense_spoke_widths, plan_ground_vias
 from .netclass import mark_outer_only, net_props, pcb_net_props, reference_ground, width_classes
 from .pours import plan_pours
 from .power import plan_power_regions, power_needs, power_tree, width_capacity_ma
@@ -97,12 +97,29 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     direct["vias"] = pair_vias + direct["vias"]
     bridge_as_vias = [{"ref": "bridge", "pin": f"{v['x']},{v['y']}", "x": v["x"], "y": v["y"], "fromX": v["x"], "fromY": v["y"]}
                       for v in direct.get("vias", [])]
+    # 仅在已选生产叠层时按同封装邻盘求出线宽度，用该器件相连供电轨总电流校核短引线温升。
+    if ground and make_ground and spec.stackup_name:
+        from .netclass import ipc2221_width
+        from ..fab import profile
+        limit = profile(spec.copper_layers)["drc"]["trackMin"]["1oz"] / .0254
+        adjusted = {}
+        for ref, component in pads.items():
+            rails = {q["net"] for q in component["pads"] if q["net"] in pprops and pprops[q["net"]]["kind"] == "power"}
+            if rails and all(pprops[n]["currentMa"] > 0 for n in rails):
+                demand = sum(pprops[n]["currentMa"] for n in rails)
+                floor = max(10.0, limit, 1.5 * ipc2221_width(demand))
+                adjusted.update(dense_spoke_widths({ref:component}, ground, floor_mil=floor))
+        strap_widths = {**adjusted, **strap_widths}
     gv = (plan_ground_vias(pads, board_mil, ground, tracks=direct["tracks"] + links, connectors=conns, slots=slots, skip=conns | set(narrow_grounds),
                            existing=early_vias + bridge_as_vias, skip_pads=linked, strap_widths=strap_widths)
           if ground and make_ground else {"net": ground, "vias": [], "skipped": []})
     gv = {**gv, "vias": early_vias + gv["vias"], "skipped": gv_conn["skipped"] + gv_power["skipped"] + gv["skipped"], "linked": sorted(linked),
           # 过孔尺寸总要带上：原位重布（make_ground=False）不新建地过孔，但底层桥接过孔仍按这个尺寸创建（2026-12-07 曾传成 null，桥接过孔建不出来）
           "holeMil": gv.get("holeMil") or round(VIA_HOLE, 2), "diameterMil": gv.get("diameterMil") or round(VIA_DIA, 2)}
+    start_conflicts = {k: rows for phase in (gv_conn, gv_power, gv)
+                       for k, rows in phase.get("startConflicts", {}).items() if k in gv["skipped"]}
+    if start_conflicts:
+        gv["startConflicts"] = start_conflicts
     direct["tracks"] = links + direct["tracks"]       # 地焊盘直连线随直连线一起创建
     # 泪滴（先细后粗与焊盘入口）：同一套障碍物，放不下就不加
     from .direct_route import Obstacles
@@ -115,10 +132,24 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     td = plan_teardrops(direct["tracks"], pads, td_obs)
     teardrops, td_skipped = td["items"], td["skipped"]
     classes = width_classes(pprops, grounds)
+    if spec.copper_layers > 2:
+        from ..fab import profile
+        from .netclass import ipc2221_width
+        # 极速引擎在未指定 neck 时会把多层板 8 mil 信号局部缩到 3.5 mil。
+        min_track = math.ceil(profile(spec.copper_layers)["drc"]["trackMin"]["1oz"] / .0254 * 10) / 10
+        for c in classes:
+            outer = c.get("outerOnly") or c.get("topOnly") or not stack["innerSignal"]
+            oz = 1.0 if outer else stack["innerCopperOz"]
+            current = max(pprops[n].get("currentMa", 0) for n in c["nets"])
+            thermal = 1.5 * ipc2221_width(current, copper_oz=oz, external=outer)
+            neck = max(min_track, math.ceil(max(thermal, current / 25.4) * 10) / 10)
+            c["neck"] = min(c["width"], neck)
+            c["widths"] = sorted({c["width"], c["neck"]}, reverse=True)
     power = power_needs(spec, pprops, pads)
     regions = plan_power_regions(power["needs"], pads, board_mil)
-    pours = plan_pours(pprops, pads, board_mil, ground, regions, reference_layers=tuple(stack["groundPlanes"]),
-                       outer_ground=not pairs)
+    pours = plan_pours(pprops, pads, board_mil, ground, regions, reference_layers=tuple(stack["groundPlanes"]))
+    if pairs:
+        pours["notes"].append("外层保留地铜，按最终差分铜线在同层实画局部禁铺，保护非共面微带")
     pours["notes"] = power["notes"] + pours["notes"]
     pours["thermal"] = power["thermal"]
     # 电源网络的全部焊盘都在本网络铜皮内时，由覆铜连通、引擎不布；布线后 DRC 报「未连接」再由补线引擎补上
@@ -205,10 +236,18 @@ def load_footprints(path, pcb_source=None) -> tuple[dict, str]:
     """读器件封装焊盘：tests/fixtures/*.footprints.json，或运行目录里的 steps/NN_pcb_prepare.json。"""
     import json
     from pathlib import Path
-    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    path = Path(path)
+    d = json.loads(path.read_text(encoding="utf-8"))
+    source_parts = {}
     if "output" in d:  # 运行步骤文件
+        if d.get("name") == "pcb_prepare" and path.parent.name == "steps":
+            snapshot = path.parent.parent / "spec.json"
+            if snapshot.is_file():
+                source_parts = {p["ref"]: p["lcsc"] for p in json.loads(snapshot.read_text(encoding="utf-8"))["parts"]}
         d = d["output"]
-    fps = {r: {"primitiveId": v.get("primitiveId"), **{k:v[k] for k in ("body", "layer") if k in v}, "pads": [{**{k: p.get(k) for k in ("num", "dx", "dy", "rot", "w", "h", "net", "tht")},
+    fps = {r: {"primitiveId": v.get("primitiveId"), **{k:v[k] for k in ("body", "layer", "lcsc") if k in v},
+               **({"sourceLcsc":source_parts[r]} if r in source_parts else {}),
+               "pads": [{**{k: p.get(k) for k in ("num", "dx", "dy", "rot", "w", "h", "net", "tht")},
                                                               **{k:p[k] for k in ("layer","shape") if k in p}}
                                                               for p in v["pads"]]} for r, v in d["footprints"].items()}
     if pcb_source is not None:
@@ -228,14 +267,32 @@ def load_footprints(path, pcb_source=None) -> tuple[dict, str]:
     return fps, d["rotation"]
 
 
+def footprint_mismatches(spec: DesignSpec, fps: dict) -> list[str]:
+    """料号和位号分别核对。换料后焊盘号可以完全相同，外形却不同。"""
+    errors = []
+    for part in spec.parts:
+        if part.ref not in fps:
+            continue
+        fp = fps[part.ref]
+        for key, source in (("lcsc", "封装读回"), ("sourceLcsc", "来源规格")):
+            value = fp.get(key)
+            if value and value != part.lcsc:
+                errors.append(f"{part.ref} {source} {value}，当前规格 {part.lcsc}，请重新读取实际封装和外形")
+                break
+    return errors
+
+
 def spec_footprints(spec: DesignSpec, fps: dict) -> dict:
     """复用封装几何。连接关系取本次规格；端点集合相同的编辑器局部网络可保留原标识。"""
     from collections import defaultdict
     from .spec import SpecError
 
     pins = spec.pins_by_ref()
+    errors = footprint_mismatches(spec, fps)
     if set(fps) != set(pins):
-        raise SpecError([f"规格与封装读回位号不同：{sorted(set(fps) ^ set(pins))}；重新读取封装后再比较布局。"])
+        errors.append(f"规格与封装读回位号不同：{sorted(set(fps) ^ set(pins))}；重新读取封装后再比较布局。")
+    if errors:
+        raise SpecError(errors)
     previous = defaultdict(set)
     for ref, part in fps.items():
         missing = pins[ref].keys() - {str(p["num"]) for p in part["pads"]}

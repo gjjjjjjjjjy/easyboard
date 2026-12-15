@@ -5,24 +5,12 @@ description: 在嘉立创 EDA 专业版中单独做 PCB 布局、摆放器件、
 
 # PCB 布局
 
-**恢复工作时先读这里。** 在原工程定位最近一次构建目录，用 `easyboard review "$run" --brief` 查看未修项、复测和当前覆盖。用 `--page 2` 等读完剩余页。构建后同目录的 `handoff.md` 保存全页清单。首轮从用户目标开始。
+按[共用流程](../easyboard/references/iteration.md)复用工程，每轮独立电气预审和产物复审。上游缺陷带证据回报。
 
-**先解决电气根因。** 依次核实首次烧录、复位、供电反灌和所有同时满载工况，再处理装配、功能分区、禁区、关键线，最后重跑整板。已确认缺少的必需结构要补画并读回，只有证据缺失时先补测。保留原问题编号和证据，重开同一项仅用于发现新反例。按[设计与复测顺序](../easyboard/references/placement-flow.md)只做用户指定阶段。
+从同版 spec.json 和现有原理图取得板名、器件与网络。按 [布局规则](../easyboard/references/layout-rules.md) 确定机械边界、插拔空间、关键回路和分区，换料后重读封装，按[放置流程](../easyboard/references/placement-flow.md)离线比较候选。原有板框或器件需要重排时，向用户说明将清除旧板框、布线、过孔、覆铜以及其中的手工内容，取得授权后才追加 `--relayout`。
 
-1. 每发现一个电气或装配问题立即执行 `easyboard review "$run" --finding KEY "位置、失败条件、预期和复测方法" --brief`。主 Agent 统一记录，交接或压缩上下文前重新读取。没有运行目录时先把问题随规格保存，取得 PCB 编号后转入评审记录。
-2. 一次解决一个根因。同类冲突连续出现时先离线比较新的分组、方向或通道，再写回原板。可直接采用更有效的自定义方法。规格仅写有依据的布局约束，默认让程序配对去耦，`near` 只填写已核实的 位号.脚号。每轮保护已通过的路径，复测受影响部分。
-3. 用 `easyboard review "$run" --spec spec.json --resolve KEY "本版证据路径、实测值、判据" --brief` 登记已复测项。缺证据时保留待核。改版后按同一条件复核。原生 DRC、专项、仿真、装配和下单包各报实际覆盖。
+```sh
+easyboard build spec.json --stage layout --decide agent
+```
 
-
-从同版 spec.json 和现有原理图取得板名、器件与网络。按 [布局规则](../easyboard/references/layout-rules.md) 确定机械边界、插拔空间、关键回路和分区，先离线比较候选。原有板框或器件需要重排时，向用户说明将清除旧板框、布线、过孔、覆铜以及其中的手工内容，取得授权后才追加 `--relayout`。
-
-按封装建立局部坐标组或采用自动排布，优先确定反馈回路与回流空间。 复用上轮评审编号和本轮新证据，按共用说明记录发现与复测。保留用户指定阶段的操作范围。
-
-## 每轮执行
-
-1. 读取 [EasyBoard 共用说明](../easyboard/SKILL.md) 的环境、工程复用和设计规则，只执行本入口的阶段。已有工程使用 `project.name` 和 `project.board` 定位原板，重试始终复用原工程。缺输入时先说明缺哪一份资料。
-2. 运行 `easyboard review --spec spec.json --read-symbols`，按 [独立设计评审](../easyboard/references/design-review.md) 派遣只读电气角色，从原始需求和手册独立复算供电、引脚与关键路径。
-3. 运行 `easyboard build spec.json --stage layout --decide agent`。上游需要改变时列出证据，只改用户指定的阶段。
-4. 运行 `easyboard review <本次运行目录> --spec spec.json`，让电气角色复审同版实读网表、降额、仿真与本阶段产物。按评审表追加相关角色。`review` 用于整理证据。宿主缺少子 Agent 时逐项自查并标记“待独立评审”。仿真失败、缺模型和未覆盖工况分别列出。
-
-核对同步后的位号和料号、实读位置、板框、极性、相邻接插件实体和操作空间、晶振与负载电容、去耦与电源回路。按 [专项复核](../easyboard/references/physical-review.md) 记录可检查项。交付尺寸、布局预览、约束和待布线清单。保持原理图原样，到布局结束。 单阶段不自动发版。
+核对同步后的位号和料号、实读位置、板框、极性、相邻接插件实体和操作空间、晶振与负载电容、去耦与电源回路。按 [专项复核](../easyboard/references/physical-review.md) 记录可检查项。交付尺寸、布局预览、约束和待布线清单。保持原理图原样，到布局结束。

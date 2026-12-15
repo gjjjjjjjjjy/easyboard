@@ -15,7 +15,7 @@ const run = new ((async()=>{}).constructor)('eda','__CLI__',require('fs').readFi
 const shape = (layer, net) => ({getState_Net:()=>net,getState_Layer:()=>layer,getState_PrimitiveId:()=>String(layer)});
 const all = (items) => ({getAll:async()=>items});
 async function trial(lineNet, arcNet, filled) {
-  const plane = [15,16].map(l=>shape(l,'VSS'));
+  const plane = [1,15,16,2].map(l=>shape(l,'VSS'));
   const eda = {pcb_PrimitivePour:{...all(plane),rebuildAllCopperRegions:async()=>plane.map(p=>({
     pourPrimitiveId:p.getState_PrimitiveId(),pourFills:filled?[1]:[]}))},
     pcb_Document:{startAutoRouting:async()=>({jobId:1}),getAutoJobStatus:async()=>({state:'completed'}),save:async()=>true},
@@ -25,7 +25,9 @@ async function trial(lineNet, arcNet, filled) {
     createGround:false,engine:{kind:'regular'},pourNet:'VSS'}});
 }
 (async()=>{
-  assert.equal((await trial('VSS','VSS',true)).saved,true);
+  const result = await trial('VSS','VSS',true);
+  assert.equal(result.saved,true);
+  assert.deepEqual(result.fills.map(f=>[f.layer,f.fillCount]),[[1,1],[15,1],[16,1],[2,1]]);
   await assert.rejects(trial('OTHER_GND','VSS',true),/参考地层.*15/);
   await assert.rejects(trial('VSS','DATA',true),/参考地层.*16/);
   await assert.rejects(trial('VSS','VSS',false),/参考地未铺出铜皮/);

@@ -11,7 +11,7 @@ from .ground import VIA_DIA, _pad_box, _pt_seg
 from ..fab import profile
 from .netclass import reference_ground
 from .stackup import USB2_OUTER_GEOMETRY, routing_stack
-from .stitching import Copper, EDGE_IN, MM, _hulls, _inside, parse_rings
+from .stitching import Copper, EDGE_IN, MM, _hulls, _inside
 
 WIDTH_TOL = 0.05
 GAP_TOL = 1.0  # 极速引擎网格与 EDA 读回的几何量化余量
@@ -33,6 +33,8 @@ def plan_pairs(spec, pads: dict, stack: dict, ground: str | None) -> tuple[dict,
     result = []
     for pair in spec.differential_pairs:
         endpoints = [list(side) for side in zip(*pair.path)] if pair.path else [spec.nets[n] for n in (pair.positive,pair.negative)]
+        if pair.tap:
+            endpoints = [[pin for pin in side if pin != pair.tap.pin] for side in endpoints]
         lands = [[by_pin.get(pin) for pin in ends] for ends in endpoints]
         if any(None in terminals for terminals in lands):
             raise ValueError(f"{pair.name} 的端点焊盘缺失：{endpoints}")
@@ -43,6 +45,14 @@ def plan_pairs(spec, pads: dict, stack: dict, ground: str | None) -> tuple[dict,
                        "widthMil": width, "gapMil": gap, "maxSkewMm": pair.max_skew_mm,
                        "references": references, "targetOhm": 90, "endpoints": endpoints,
                        "terminalLayers": (pair.start_layer, pair.end_layer)})
+        if pair.tap:
+            tap = pair.tap
+            pad, host = by_pin.get(tap.pin), by_pin[tap.at]
+            if pad is None or pad["net"] != host["net"]:
+                raise ValueError(f"{pair.name} 支线 {tap.pin} 与 {tap.at} 实际网络不符")
+            if pad["tht"] or host["tht"] or pad["layer"] != host["layer"] or pad["layer"] not in references:
+                raise ValueError(f"{pair.name} 端点支线需要同一外层的两个贴片焊盘")
+            result[-1]["terminalTap"] = dict(pin=tap.pin, at=tap.at, maxMm=tap.max_mm, pad=pad, host=host)
     return tuple(result)
 
 
@@ -124,9 +134,75 @@ def _path(net: str, pads: list[dict], lines: list[dict], vias: list[dict], layer
     return ordered_tracks, ordered_vias
 
 
-def _stations(pair: dict, geometry: dict):
+def _tap_clear(tap, points, width, trunk):
+    """分支与同极主线的铜只在指定端点焊盘重合。"""
+    try:
+        from shapely.geometry import LineString
+        from ..skills.easyboard.scripts.trace_span import land
+    except ModuleNotFoundError as exc:
+        if exc.name != "shapely":
+            raise
+        raise ValueError("terminalTap 需安装 easyboard[cam] 以测量支线与主线接触区") from exc
+    host = tap["host"]
+    branch = LineString(points).buffer(width/2)
+    if 'shape' not in host or 'rot' not in host:
+        raise ValueError('terminalTap 需要端点实际焊盘形状和角度')
+    host_shape = land(host)
+    for t in trunk:
+        if t["net"] == host["net"] and t["layer"] == host["layer"]:
+            common = branch.intersection(LineString(_ends(t)).buffer(t["width"]/2))
+            if not common.is_empty and not host_shape.covers(common):
+                return False
+    return True
+
+
+def _read_tap(pair, lines):
+    """从声明的支线焊盘独立回溯到主线端点，主线仍按原来的无分支规则检查。"""
+    tap = pair["terminalTap"]
+    pad, host = tap["pad"], tap["host"]
+    net, layer = pad["net"], pad["layer"]
+    def key(pos):
+        return tuple(round(v, 1) for v in pos)
+    adj = defaultdict(list)
+    for index, line in enumerate(lines):
+        if line["net"] == net and line["layer"] == layer:
+            p,q = _ends(line)
+            adj[key(p)].append((index,q))
+            adj[key(q)].append((index,p))
+    points = [_point(pad)]
+    used = set()
+    length = 0.0
+    while key(points[-1]) != key(_point(host)):
+        choices = [(i,q) for i,q in adj[key(points[-1])] if i not in used]
+        if len(choices) != 1:
+            raise ValueError(f"{net} 支线 {tap['pin']} 到 {tap['at']} 断开或额外分叉")
+        i, q = choices[0]
+        used.add(i)
+        if abs(lines[i]["width"] - pair["widthMil"]) > WIDTH_TOL:
+            raise ValueError(f"{net} 支线线宽与叠层不符")
+        length += math.dist(*_ends(lines[i])) / MM
+        points.append(q)
+    if not used or length > tap["maxMm"]:
+        raise ValueError(f"{net} 支线实测 {length:.4f} mm，核对端点及上限 {tap['maxMm']} mm")
+    trunk = [line for i,line in enumerate(lines) if i not in used]
+    if not _tap_clear(tap, points, pair["widthMil"], trunk):
+        raise ValueError(f"{net} 支线在端点焊盘外再次接触主线")
+    if not any(t["layer"] == layer and t["net"] == net and key(_point(host)) in map(key,_ends(t))
+               for t in trunk):
+        raise ValueError(f"{net} 支线接入点 {tap['at']} 缺主线")
+    return trunk, points, length
+
+
+def _stations(pair: dict, geometry: dict, *, tap_report=None):
+    lines = geometry["lines"]
+    if "terminalTap" in pair:
+        lines, points, length = _read_tap(pair, lines)
+        if tap_report is not None:
+            tap = pair["terminalTap"]
+            tap_report.update(pin=tap["pin"], at=tap["at"], lengthMm=round(length,4), maxMm=tap["maxMm"],
+                              layer=tap["pad"]["layer"], points=points)
     sides = [pair["positive"], pair["negative"]]
-    paths = [_path(n, p, geometry["lines"], geometry["vias"], tuple(pair["references"])) for n, p in zip(sides, pair["pads"])]
+    paths = [_path(n, p, lines, geometry["vias"], tuple(pair["references"])) for n, p in zip(sides, pair["pads"])]
     return paths, _via_stations(pair, paths)
 
 
@@ -306,6 +382,27 @@ class PairRoutingError(ValueError):
     """当前摆位的已声明差分通道无法排出。"""
 
 
+def _route_tap(pair, pads, board, lines, vias, slots):
+    from .direct_route import shapes, _turn_exceeds_45
+    tap = pair["terminalTap"]
+    pad, host = tap["pad"], tap["host"]
+    layer, net, width = pad["layer"], pad["net"], pair["widthMil"]
+    lands = {r:dict(pads=[p for p in comp["pads"] if p["tht"] or p["layer"] == layer])
+             for r,comp in pads.items()}
+    occupied = [t for t in lines if t.get("layer",1) == layer]
+    obs = Obstacles(lands,board,[],None,existing=occupied,existing_vias=vias,slots=slots)
+    for _, points in shapes(_point(host),_point(pad)):
+        length = sum(math.dist(a,b) for a,b in zip(points,points[1:]))
+        if not 0 < length <= tap["maxMm"]*MM:
+            continue
+        if any(_turn_exceeds_45(*v) for v in zip(points,points[1:],points[2:])):
+            continue
+        if obs.clear(net,points,width) is None and _tap_clear(tap, points, width, occupied):
+            return {"from":tap["at"], "to":tap["pin"], "net":net, "layer":layer, "points":points,
+                    "width":width, "lengthMil":length, "shape":"端点支线", "pair":pair["name"]}
+    raise ValueError(f"{net} {tap['pin']} 到 {tap['at']} 缺同层短支线通道，上限 {tap['maxMm']} mm，核对位置与朝向")
+
+
 def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[list[dict], list[dict]]:
     """按声明次序预留各对走廊。一次列出所有未解通道，失败的局部铜不写入计划。"""
     tracks, vias, issues = [], [], []
@@ -313,6 +410,9 @@ def route_pairs(pairs, pads, board, existing, existing_vias, slots) -> tuple[lis
         try:
             fresh, holes = _route_group(pair, pads, board, existing + track_segments(tracks),
                                         existing_vias + vias, slots)
+            if "terminalTap" in pair:
+                fresh.append(_route_tap(pair, pads, board, existing + track_segments(tracks+fresh),
+                                        existing_vias + vias + holes, slots))
         except ValueError as error:
             issues.append(str(error))
             continue
@@ -644,14 +744,29 @@ def check_board(spec, pcb: dict) -> dict:
 
 
 def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict:
+    from .physical_zones import pour_paths
     fills = defaultdict(list)
     for row in geometry["fills"]:
-        rings = parse_rings(row["polygon"])
+        if row.get("fill") is False:
+            continue  # 热焊盘辐条不能作为连续参考地
+        rings = pour_paths(row["polygon"])
         if rings:
             fills[row["layer"], row["net"]].append(rings)
 
+    bounds = {}
+    for pieces in fills.values():
+        for shape in pieces:
+            for ring in shape:
+                xs,ys = zip(*ring)
+                bounds[id(ring)] = (min(xs),min(ys),max(xs),max(ys))
+
+    def contains(ring, p):
+        x,y = p
+        x0,y0,x1,y1 = bounds[id(ring)]
+        return x0 <= x <= x1 and y0 <= y <= y1 and _inside(p, ring)
+
     def solid(layer, net, p):
-        return any(_inside(p, shape[0]) and not any(_inside(p, h) for h in shape[1:])
+        return any(contains(shape[0],p) and not any(contains(h,p) for h in shape[1:])
                    for shape in fills[layer, net])
 
     def launch_apertures(terminals, layer):
@@ -680,7 +795,18 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
             return out
         try:
             if measured_paths is None:
-                paths, stations = _stations(pair, geometry)
+                detail = {}
+                paths, stations = _stations(pair, geometry, tap_report=detail)
+                if detail:
+                    out["terminalTap"] = detail
+                    ref = pair["references"][detail["layer"]]
+                    pts = detail["points"]
+                    for a, b in zip(pts, pts[1:]):
+                        samples = max(1, math.ceil(math.dist(a,b)/SAMPLE))
+                        if any(not solid(ref, ground, (a[0]+(b[0]-a[0])*i/samples, a[1]+(b[1]-a[1])*i/samples))
+                               for i in range(samples+1)):
+                            problems.append(f"{detail['pin']} 端点支线参考地不连续")
+                            break
             else:
                 paths, stations = measured_paths, _via_stations(pair, measured_paths)
         except ValueError as exc:
@@ -768,6 +894,9 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
             owners = "、".join(f"{row['pourNet']}@L{row['layer']} {row['sampleXyMm']} mm" for row in pour_samples.values())
             problems.append(f"{nearby} 处有邻近的同层覆铜，改变了非共面微带截面：{owners}")
 
+        out["transitions"] = []
+        if not stations:
+            return out
         candidates = []
         for v in geometry["vias"]:
             if v["net"] != ground or v["type"] != 0:
@@ -777,7 +906,6 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
             ring = [(x+r*math.cos(i*math.pi/4),y+r*math.sin(i*math.pi/4)) for i in range(8)]
             if all(any(solid(ref, ground, p) for p in ring) for ref in refs.values()):
                 candidates.append((x,y))
-        out["transitions"] = []
         for a,b in stations:
             hit = _return_pair(a,b,candidates)
             distances = [round(math.dist(p,q)/MM,3) for p,q in zip((a,b),hit)] if hit else []

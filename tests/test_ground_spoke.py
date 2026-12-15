@@ -18,6 +18,19 @@ class GroundSpokeTests(unittest.TestCase):
         g=plan_ground_vias(p,(1200,2600),"GND")
         self.assertEqual(g["vias"],[])
         self.assertEqual(g["skipped"],["U1.19"])
+        self.assertEqual({c["neighbor"] for c in g["startConflicts"]["U1.19"]}, {"U1.18", "U1.20"})
+
+    def test_lqfp_spacing_conflict_is_independent_of_board_location(self):
+        def part(x):
+            return {"U5":{"x":x,"y":800,"pads":[pad("4",x,550,11.8,59.1,"GND"),
+                     pad("5",x+19.6,550,11.8,59.1,"DATA")]}}
+        a = plan_ground_vias(part(300), (1800,1500), "GND")
+        b = plan_ground_vias(part(850), (1800,1500), "GND")
+        self.assertEqual(a["startConflicts"], b["startConflicts"])
+        issue, = a["startConflicts"]["U5.4"]
+        self.assertEqual(issue["neighbor"],"U5.5")
+        self.assertAlmostEqual(issue["gapMil"], 7.795)
+        self.assertLess(issue["gapMil"], issue["requiredMil"])
 
     def test_hole_on_spoke_changes_escape_direction(self):
         p={"U1":{"x":220,"y":200,"pads":[pad("1",200,200,45,8,"GND")]}}

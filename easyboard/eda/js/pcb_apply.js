@@ -33,6 +33,7 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
   const list = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(st(c, 'PrimitiveId'));
   if (!Array.isArray(list)) throw new Error(`PCB 器件 ${ref} 未返回焊盘列表`);
   pads[ref] = {
+    footprintName: st(c, 'Footprint')?.name,
     x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
     pads: list.map((q) => { const s = (arr(st(q, 'Pad')) || []);
       return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), shape: s[0], ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }),

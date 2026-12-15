@@ -21,6 +21,7 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
   if (__CLI__.args.inventory && Object.hasOwn(pads, ref)) throw new Error("PCB 重复位号 " + ref);
   const list = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(st(c, 'PrimitiveId'));
   pads[ref] = { lcsc: st(c, 'SupplierId'), x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
+    footprintName: st(c, 'Footprint')?.name,
     pads: list.map((q) => { const s = arr(st(q, 'Pad')) || [];
       return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), shape: s[0], ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }) };
 }
@@ -34,8 +35,11 @@ for (const pl of await eda.pcb_PrimitivePolyline.getAll()) {
   }
 }
 const vias = (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter'), type: st(v, 'ViaType') }));
+// getAllLayers 返回图层枚举。与 pcb_stackup 保持相同的物理顺序，底层 ID 为 2。
+const order = (id) => id === 2 ? Number.POSITIVE_INFINITY : id;
 const copper = (await eda.pcb_Layer.getAllLayers())
-  .filter((l) => l.layerStatus === 1 && ['SIGNAL', 'PLANE'].includes(l.type)).map((l) => l.id);
+  .filter((l) => l.layerStatus === 1 && ['SIGNAL', 'PLANE'].includes(l.type))
+  .map((l) => l.id).sort((a, b) => order(a) - order(b));
 const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => copper.includes(st(l, 'Layer'))).map((l) => ({
   id: st(l, 'PrimitiveId'), net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') }));
 const result = { pads, outline: box, vias, lines, copper };
@@ -53,7 +57,7 @@ if (__CLI__.args.signalIntegrity) {
 if ([__CLI__.args.signalIntegrity, __CLI__.args.critical].includes(true)) {
   result.regions = (await eda.pcb_PrimitiveRegion.getAll()).map(r => ({
     id: st(r, 'PrimitiveId'), layer: st(r, 'Layer'), name: st(r, 'RegionName'),
-    rules: st(r, 'RuleType'), path: st(r, 'Polygon')?.getSource()
+    rules: st(r, 'RuleType'), path: r.getState_ComplexPolygon().getSource()
   }));
   const owners = new Map((await eda.pcb_PrimitivePour.getAll()).map(p =>
     [st(p, 'PrimitiveId'), { net: st(p, 'Net'), layer: st(p, 'Layer') }]));
@@ -62,7 +66,7 @@ if ([__CLI__.args.signalIntegrity, __CLI__.args.critical].includes(true)) {
     const owner = owners.get(st(pour, 'PourPrimitiveId'));
     if (!owner) throw new Error('覆铜读回缺少所属图层和网络');
     for (const fill of st(pour, 'PourFills')) {
-      result.fills.push({ ...owner, polygon: fill.path.complexPolygon });
+      result.fills.push({ ...owner, polygon: fill.path.complexPolygon, fill: fill.fill, lineWidth: fill.lineWidth });
     }
   }
   result.arcNets = [...new Set((await eda.pcb_PrimitiveArc.getAll()).map(a => st(a, 'Net')))];

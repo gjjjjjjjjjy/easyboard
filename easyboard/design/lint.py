@@ -79,6 +79,9 @@ def lint(spec: DesignSpec, parts: dict | None = None) -> list[dict]:
         conns = [x for x in r["loads"] if x.upper().startswith(("J", "H", "P", "CN", "USB"))]
         if conns and not (spec.net_props.get(n) or {}).get("source"):
             add("info", "L12", f"{n} 取 {r['source']} 为来源，{conns} 视为对外输出；不对时在 netProps.{n}.source 指定")
+    from .critical import critical_paths, routing_advice
+    for msg in routing_advice(spec, critical_paths(spec)):
+        add("warn", "L24", msg)
     out += _check_described_pinouts(spec, pins)
     if parts:
         from .derating import lint_items
@@ -294,7 +297,7 @@ def floating_pins(spec: DesignSpec, geom: dict) -> list[dict]:
                                "；有意不接的写进 noConnect，否则补上连接（完整列表见本步输出 pins）"})
     # A flow-through ESD array can put the receptacle on a third pair of nets.
     # Trace the connector's actual four contacts independently of the controller SKU.
-    if spec.differential_pairs:
+    if spec.copper_layers in (4,6) or spec.differential_pairs:
         from .netclass import net_kind
         declared = {(p.positive, p.negative) for p in spec.differential_pairs}
         reported = {frozenset(x["pins"]) for x in warnings if x["code"] == "L22"}

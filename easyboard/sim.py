@@ -201,6 +201,7 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
     current_profiles.update(pin_current_profiles)
     meta["clampLimits"] = clamp_limits
     meta["currentLoads"] = []
+    meta["loadCoverage"] = {}
     if current_profile_messages:
         meta["unmappedSupplyCurrents"] = current_profile_messages
         assumptions.extend(f"完整料号的引脚电流映射需核对：{message}" for message in current_profile_messages)
@@ -391,6 +392,9 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
         share = budget / 1000 / len(unknown) if budget and unknown else 0
         outs = [x for x in r["loads"] if conn(x)]   # 这路电源上对外供电的接口（电池座、排针）
         external = spec.net_props.get(n, {}).get("externalLoadMa")
+        coverage = {"budgetMa": r["currentMa"], "typicalMa": r["typicalMa"],
+                    "externalMa": external, "specified": sorted(set(ics) - set(unknown))}
+        meta["loadCoverage"][n] = coverage
         if external is not None:
             lines.append(f"Iexternal_{node(n)} {node(n)} 0 DC {external / 1000:g}")
             assumptions.append(f"{n} 外部负载 {external:g} mA（externalLoadMa），板载负载单独建模")
@@ -401,6 +405,7 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
                     share = remaining / 1000 / len(unknown)
                 else:
                     share = None
+                    coverage["omitted"] = unknown
                     meta.setdefault("omittedLoads", []).append({
                         "net": n, "refs": unknown, "knownMa": known_ma,
                         "externalMa": external, "budgetMa": budget, "budgetKind": kind})
@@ -409,19 +414,26 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
             # 网络电流里含经接口流出的那部分（如充电器输出网络上的电池充电电流），分不出芯片自己用多少：
             # 合计成这路电源上的一个负载，总量不变，但不记到某颗芯片头上（否则报告会写成「芯片耗电 282 mA」）
             lines.append(f"Irest_{node(n)} {node(n)} 0 DC {budget / 1000:g}")
+            coverage["pooled"] = unknown
+            coverage["sharedPorts"] = outs
             assumptions.append(f"{'、'.join(unknown)} 没有供电电流参数，{n} 上还有对外接口 {'、'.join(outs)}，两者的电流分不开："
-                               f"合计按 {n} 的{kind}电流 {budget:g} mA 作为这路电源的负载（偏保守，不是芯片自身的耗电）")
+                               f"合计按 {n} 的{kind}电流 {budget:g} mA 作为这路电源的负载（工况待核，不是芯片自身的耗电）")
             share = None
         elif outs:
+            coverage["unspecifiedPorts"] = outs
             assumptions.append(f"{n} 有对外接口 {'、'.join(outs)}，本工况未指定 externalLoadMa，未仿真外接负载")
+        if unknown and share is not None:
+            coverage["estimated"] = unknown
+            coverage["shareMa"] = share * 1000
+            coverage["budgetKind"] = kind
         for x in ics:
             known = currents[x]
             i_ = known if known is not None else (share or 0)
             if known is None and share is not None:
                 if x in multi_rail_current_refs:
-                    assumptions.append(f"{x} {n} current has no verified exact-model pin value; estimated as {n} {kind} budget share {i_ * 1000:.1f} mA")
+                    assumptions.append(f"{x} {n} current has no verified exact-model pin value, estimated as {n} {kind} budget share {i_ * 1000:g} mA")
                 else:
-                    assumptions.append(f"{x} 没有供电电流参数，按 {n} 的{kind}电流分摊 {i_ * 1000:.0f} mA（偏保守）")
+                    assumptions.append(f"{x} 没有供电电流参数，按 {n} 的{kind}电流分摊 {i_ * 1000:g} mA（预算估算，工况待核）")
             if known is not None or share is not None:
                 lines.append(f"I{x}_{node(n)} {node(n)} 0 DC {i_:g}")
                 if x not in current_profiles:
@@ -606,6 +618,17 @@ def check(model: dict, vals: dict, spec: DesignSpec) -> list[dict]:
     return out
 
 
+def coverage_summary(rails: dict) -> str:
+    """按位号去重。预算分摊、接口合计和缺项都不能证明同时满载。"""
+    notes = []
+    for key, label in (("estimated", "预算分摊"), ("pooled", "与接口合计"),
+                       ("omitted", "未建模"), ("unspecifiedPorts", "外载未指定")):
+        refs = {ref for rail in rails.values() for ref in rail.get(key, [])}
+        if refs:
+            notes.append(f"{label} {len(refs)} 件")
+    return " · ".join(["直流工作点", *notes, "同时满载另核"])
+
+
 def simulate(spec: DesignSpec, parts: dict, out_dir: Path, *, symbols: dict | None = None) -> dict:
     """生成模型、运行 ngspice、核对，并把 sim.cir / sim.log / sim.md 写入 out_dir。"""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -623,10 +646,19 @@ def simulate(spec: DesignSpec, parts: dict, out_dir: Path, *, symbols: dict | No
         (out_dir / "sim.md").write_text("\n".join(md) + "\n", encoding="utf-8")
         return {"ok": False, "skipped": not r.get("log"), "error": r["error"], "checks": [], "assumptions": model["assumptions"],
                 "currentLoads": model["meta"].get("currentLoads", []), "unmappedSupplyCurrents": model["meta"].get("unmappedSupplyCurrents", [])}
+    coverage = model["meta"]["loadCoverage"]
+    md.extend([coverage_summary(coverage), ""])
+    for net, rail in coverage.items():
+        for key, label in (("estimated", "按预算分摊"), ("pooled", "与接口合计"),
+                           ("omitted", "未建模"), ("unspecifiedPorts", "外载未指定")):
+            if key in rail:
+                md.append(f"- {net} {label} {'、'.join(rail[key])}")
+    md.append("")
     md += [("- ✓ " if c["ok"] else "- ✗ ") + f"{c['item']}：{c['message']}" for c in checks]
     md += ["", "## 建模假设", ""] + [f"- {a}" for a in model["assumptions"]] + ["", "模型见 sim.cir，ngspice 输出见 sim.log。"]
     (out_dir / "sim.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "assumptions": model["assumptions"], "exe": r["exe"],
+            "loadCoverage": coverage,
             "currentLoads": model["meta"].get("currentLoads", []), "unmappedSupplyCurrents": model["meta"].get("unmappedSupplyCurrents", [])}
 
 
@@ -643,4 +675,6 @@ def brief(res: dict) -> list[str]:
             continue
         out.append(("✓ " if c["ok"] else "✗ ") + f"{c['item']}：{c['message']}")
     out += [f"✓ {k}核对 {n} 项通过" for k, n in groups.items()]
+    if "loadCoverage" in res:
+        out.append(coverage_summary(res["loadCoverage"]))
     return out

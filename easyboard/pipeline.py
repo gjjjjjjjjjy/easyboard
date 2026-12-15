@@ -99,6 +99,28 @@ def _slots_of(rp: dict) -> list[dict]:
 
 
 
+def apply_local_zones(sess, result, rp, spec, pcb_uuid, root, pads, outline):
+    """实走线完成后按板级图元 ID 更新区域。保留手工区域和内层参考地。"""
+    from .design.physical_zones import routed_keepouts
+    from .eda.cli import _island_file
+
+    path = _island_file(root, pcb_uuid).with_name(f"local-regions-{pcb_uuid}.json")
+    previous = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+    windows = spec.routing.get("reviewWindows", [])
+    if not previous and not rp["differentialPairs"] and not any(w.get("write") for w in windows):
+        return
+    masks = routed_keepouts(rp["differentialPairs"], windows, result["routed"], pads, outline,
+                            rp["layerStack"]["copper"])
+    response = sess.invoke("pcb_local_zones", dict(previous=previous, masks=masks, fills=result["fills"]), 180000)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as f:
+        json.dump(response["records"], f, ensure_ascii=False)
+    Path(f.name).replace(path)
+    result["localRegions"] = response["records"]
+    result.update({k: response[k] for k in ("drc", "fills", "saved")})
+
+
+
 def clean_route_shape(sess, result: dict, rp: dict, pads: dict, board_mil, origin=(0, 0)) -> str:
     """合并补线引擎留下的台阶，再用编辑器回读结果作为图纸和验收数据。"""
     if rp["style"] not in ("chamfer45", "free45"):
@@ -183,12 +205,19 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
         pcb["rotationDirection"] = report["rotationDirection"]
     pcb["bodies"] = body_boxes(source)
     pcb["bodyReadErrors"] = source["errors"]
+    island_ids = set(no_pour_ids(pcb_uuid, log.dir.parent))
+    for region in pcb.get("regions", []):
+        if region["id"] in island_ids and region["layer"] == 1 and region["rules"] == [7]:
+            from .design.stitching import NOPOUR_NAME
+            region["name"] = NOPOUR_NAME
     log.save("critical-copper.json", pcb)
-    report["critical"] = inspect_copper(spec, pcb)
+    from .design.bypass import placement_intent
+    report["critical"] = inspect_copper(spec, pcb, placement_intent(log.dir))
     log.save("critical.json", report["critical"])
     pending = report["critical"]["pending"]
     if pending:
-        print(f"专项待核 {len(pending)} 项 · 运行 easyboard review {log.dir} --brief")
+        from .design.physical_zones import zone_summary
+        print(f"专项待核 {len(pending)} 项 · {zone_summary(report['critical']['zones'])} · easyboard review {log.dir} --brief")
     if not spec.differential_pairs:
         return
     with log.step("differential_check", {"stackup": spec.stackup_name}) as s:
@@ -226,11 +255,11 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
         report["rotationDirection"] = prep["rotation"]
         prep["bodyReadErrors"] = source["errors"]
         s["output"] = prep
-        mismatch = pin_pad_mismatch(spec, prep["footprints"])
+        from .design.route_plan import footprint_mismatches
+        mismatch = footprint_mismatches(spec, prep["footprints"]) + pin_pad_mismatch(spec, prep["footprints"])
         s["ok"] = bool(prep["footprints"]) and prep["rotation"] in ("ccw", "cw") and not mismatch
         s["summary"] = (f"读取 {len(prep['footprints'])} 个器件焊盘；编辑器旋转方向 {prep['rotation']}"
-                        + (("；符号引脚号与封装焊盘号对不上（这个料号的符号与封装没对应好，排布无法按引脚找焊盘）："
-                            + "；".join(mismatch) + "。换同类料号（easyboard common / parts --search），或核对规格里的引脚号") if mismatch else ""))
+                        + ("；核对料号和封装焊盘 " + "；".join(mismatch) if mismatch else ""))
 
     with log.step("plan_pcb", {"mode": pcb_mode, "hints": spec.pcb_placement, "autoBoard": spec.board_auto}) as s:
         pplan = plan_pcb(spec, prep["footprints"], tuple(fixed_mil), prep["rotation"])
@@ -286,6 +315,9 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
                 log.save("layout-quality.json",report["layoutQuality"])
         s["summary"] = (f"规则 {len(chk['rules']) - len(failed)}/{len(chk['rules'])} 通过；飞线 {chk['ratsnestMm']} mm"
                         + (f"；不通过 {failed}" if failed else ""))
+        if chk["filterSpans"]:
+            from .design.pcb_place import filter_summary
+            s["summary"] += " · " + filter_summary(chk["filterSpans"])
     report["pcbCheck"] = out
 
     if route:
@@ -308,6 +340,7 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             route_in["timeoutMs"] = per_job
             r = sess.invoke("pcb_route", route_in, request_ms)
             shape_summary = clean_route_shape(sess, r, rp, pads, board_mil)
+            apply_local_zones(sess, r, rp, spec, ids["pcbUuid"], log.dir.parent, pads, (0,0,*board_mil))
             report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
             s["output"] = {**r, "drcSummary": report["pcbDrc"]}
             cats = report["pcbDrc"].get("byCategory") or {}
@@ -685,7 +718,7 @@ def run_floating_pins(log: RunLog, report: dict, spec: DesignSpec, geom: dict) -
 
 def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict, symbols: dict | None = None) -> None:
     """电源网络仿真（ngspice）。没有 ngspice 时跳过；核对不通过只在摘要中标出，不阻塞 PCB 步骤。"""
-    from .sim import brief, find_ngspice, simulate
+    from .sim import brief, coverage_summary, find_ngspice, simulate
     with log.step("simulate") as s:
         if not find_ngspice():
             s["advisory"] = True
@@ -699,8 +732,11 @@ def run_sim(log: RunLog, report: dict, spec: DesignSpec, parts: dict, symbols: d
         if res.get("error"):  # 仿真没跑成：0 项核对，不能写成通过
             s["summary"] = f"⚠ 仿真失败，没有核对任何一项：{res['error']}；模型 sim/sim.cir，输出 sim/sim.log"
         else:
-            s["summary"] = ("⚠ " + "；".join(bad) if bad else f"全部通过（{len(res['checks'])} 项）") + "；详见 sim/sim.md"
+            verdict = "⚠ " + "；".join(bad) if bad else f"全部通过（{len(res['checks'])} 项）"
+            s["summary"] = f"{verdict} · {coverage_summary(res['loadCoverage'])} · 详见 sim/sim.md"
         report["simulation"] = {"ok": res.get("ok"), "failed": bad, "error": res.get("error")}
+        if "loadCoverage" in res:
+            report["simulation"]["loadCoverage"] = res["loadCoverage"]
 
 
 def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, keep_open: bool | None = None,
@@ -768,6 +804,21 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
             run_floating_pins(log, report, spec, geom)
             check_symbol_names(log, report, spec, geom)
 
+            # 在任何工程写入前完成装箱。工作页先用逻辑页名，创建后再绑定编辑器实际首页。
+            with log.step("plan_schematic", {"layout": spec.layout, "blocks": spec.blocks}) as s:
+                if spec.layout == "manual":
+                    pos = spec.schematic_positions()
+                    plan = {"mode": "manual", "blocks": [], "pages": [{"name": "P1", "zones": [], "parts": [
+                        {"ref": p.ref, "x": pos[p.ref][0], "y": pos[p.ref][1], "rotation": p.rotation} for p in spec.parts]}]}
+                else:
+                    plan = plan_drawing(spec, geom, spec.layout, spec.blocks or None)
+                s["output"] = plan
+                over = [b for pg in plan["pages"] for b in pg.get("overflow", [])]
+                metrics = [pg.get("metrics") for pg in plan["pages"] if pg.get("metrics")]
+                s["summary"] = (f"{plan['mode']}：{len(plan['blocks'])} 个功能块，{len(plan['pages'])} 页"
+                                + (f"；超出图框 {over}" if over else "")
+                                + (f"；可读性 {metrics[0]}" if len(metrics) == 1 else "") + "；文字示意图 schematic_preview.md")
+
             with log.step("create_project", {"name": spec.name, "target": target_mode}) as s:
                 if path:
                     ids = sess.invoke("add_board", {"name": spec.board_name or spec.name}, 240000)
@@ -776,28 +827,17 @@ def build(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, kee
                                                          "description": spec.description}, 180000)
                 s["output"] = ids
                 s["summary"] = f"{ids['boardName']} = {ids['schematicName']}/{ids['pageName']} + PCB"
+                if spec.board_name != ids["boardName"]:
+                    s["summary"] += f" · 原板续跑用 project.board={ids['boardName']}"
             report["ids"] = ids
             if stage == "board" and spec.copper_layers > 2:
                 run_stackup(sess, log, report, spec, ids["pcbUuid"], configure=True)
             loc = {"projectId": ids["projectUuid"], "schematicName": ids["schematicName"], "pageName": ids["pageName"]}
 
-            with log.step("plan_schematic", {"layout": spec.layout, "blocks": spec.blocks}) as s:
-                if spec.layout == "manual":
-                    pos = spec.schematic_positions()
-                    plan = {"mode": "manual", "blocks": [], "pages": [{"name": ids["pageName"], "zones": [], "parts": [
-                        {"ref": p.ref, "x": pos[p.ref][0], "y": pos[p.ref][1], "rotation": p.rotation} for p in spec.parts]}]}
-                else:
-                    plan = plan_drawing(spec, geom, spec.layout, spec.blocks or None)
-                    if spec.layout == "zones":
-                        plan["pages"][0]["name"] = ids["pageName"]
-                s["output"] = plan
-                log.save("schematic_plan.json", plan)
-                log.save("schematic_preview.md", "\n".join(schematic_ascii(pg, geom, spec.pins_by_ref()) for pg in plan["pages"]))
-                over = [b for pg in plan["pages"] for b in pg.get("overflow", [])]
-                metrics = [pg.get("metrics") for pg in plan["pages"] if pg.get("metrics")]
-                s["summary"] = (f"{plan['mode']}：{len(plan['blocks'])} 个功能块，{len(plan['pages'])} 页"
-                                + (f"；超出图框 {over}" if over else "")
-                                + (f"；可读性 {metrics[0]}" if len(metrics) == 1 else "") + "；文字示意图 schematic_preview.md")
+            if spec.layout in ("manual", "zones"):
+                plan["pages"][0]["name"] = ids["pageName"]
+            log.save("schematic_plan.json", plan)
+            log.save("schematic_preview.md", "\n".join(schematic_ascii(pg, geom, spec.pins_by_ref()) for pg in plan["pages"]))
             report["schematicPlan"] = {"mode": plan["mode"], "blocks": plan["blocks"], "pages": [pg["name"] for pg in plan["pages"]],
                                        "readability": [pg.get("metrics") for pg in plan["pages"]]}
 
@@ -1282,6 +1322,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],
                                                   "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil")}, request_ms)
                     shape_summary = clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
+                    apply_local_zones(sess, r, rp, spec, ids["pcbUuid"], log.dir.parent, pp["pads"], box)
+                    report["pours"] = r["fills"]
                     report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
                     cats = report["pcbDrc"].get("byCategory") or {}
                     st_ = r.get("stats") or {}

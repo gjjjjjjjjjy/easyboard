@@ -42,7 +42,7 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
   const cx = st(c, 'X'), cy = st(c, 'Y');
   if (st(c, 'Rotation') !== 0) await eda.pcb_PrimitiveComponent.modify(id, { rotation: 0 });
   const pads = (await readPads(id, ref)).map((p) => ({ ...p, dx: +(p.x - cx).toFixed(3), dy: +(p.y - cy).toFixed(3) }));
-  footprints[ref] = { primitiveId: id, footprint: st(c, 'Footprint'), layer: st(c, 'Layer'), pads };
+  footprints[ref] = { primitiveId: id, lcsc: st(c, 'SupplierId'), footprint: st(c, 'Footprint'), layer: st(c, 'Layer'), pads };
   if (!probe && pads.length >= 2 && pads.some((p) => Math.abs(p.dx) + Math.abs(p.dy) > 1)) probe = { ref, id, cx, cy };
 }
 

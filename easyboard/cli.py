@@ -431,6 +431,41 @@ def cmd_review(a) -> int:
 
     symbol_reader = read_symbols if a.read_symbols or a.symbols else None
     try:
+        if a.recheck_copper:
+            if a.run is None or any((a.trace, a.finding, a.resolve, a.spec, a.release, a.pins,
+                                     a.compare_routing, symbol_reader)):
+                raise ValueError("--recheck-copper 只读构建目录内的规格和原生铜线，可配 --brief、--json")
+            from .review import recheck_copper
+            from .design.physical_zones import zone_summary
+            result = recheck_copper(a.run)
+            if a.brief:
+                from .iteration import handoff, render_handoff
+                context = review_context(None, a.run, None, [])
+                context["critical"] = result
+                short = handoff(context, a.page)
+                short["coverage"]["铜线"] = "同版离线复量"
+                if a.json:
+                    _print(short)
+                else:
+                    print(render_handoff(short))
+                return 0
+            if a.json:
+                _print(result)
+            else:
+                print("离线复量", a.run, zone_summary(result["zones"]))
+                for message in result["pending"]:
+                    print("待核", message)
+            return 0
+        if a.trace:
+            from .review_trace import pin_trace, render_trace
+            if a.run is None or any((a.brief, a.finding, a.resolve, a.pins, a.compare_routing, symbol_reader)):
+                raise ValueError("--trace 用于单独读取构建端点，可配 --spec、--release、--json")
+            trace = pin_trace(a.run, a.trace, a.spec, a.release)
+            if a.json:
+                _print(trace)
+            else:
+                print(render_trace(trace))
+            return 0
         result = review_context(a.spec, a.run, a.release, a.pins, symbol_reader)
         if a.finding or a.resolve:
             from .review import record_findings
@@ -779,6 +814,10 @@ def cmd_plan(a) -> int:
     from .design.route_plan import load_footprints, plan_offline
     spec = DesignSpec.load(a.spec)
     fps, direction = load_footprints(a.footprints,a.pcb_source)
+    unknown = [ref for ref, fp in fps.items() if not fp.get("lcsc") and "sourceLcsc" not in fp]
+    if unknown:
+        print(f"{len(unknown)} 个封装缺来源料号（含 {', '.join(unknown[:5])}），试排仅供几何比较。"
+              "核对换料请用原运行 steps/*_pcb_prepare.json 和同目录上级的 spec.json。", file=sys.stderr)
     if a.stage == "placement":
         from .design.pcb_place import MIL, plan_pcb, pads_from_plan, check_pcb
         from .design.route_plan import spec_footprints
@@ -787,6 +826,7 @@ def cmd_plan(a) -> int:
         pads=pads_from_plan(fps,layout)
         verified=check_pcb(pads,tuple(layout["boardMil"]),spec,layout)
         result={"stage":"placement","placement":layout,"rules":verified["rules"],"ok":verified["ok"],
+                "filterSpans":verified["filterSpans"],
                 "boardMm":[round(n/MIL,3) for n in layout["boardMil"]],
                 "scope":"基于输入封装的离线排布。更换料号后须重新读取实际封装。布线、外壳干涉及原生 DRC 另验。"}
         if "assembly" in verified:
@@ -800,10 +840,13 @@ def cmd_plan(a) -> int:
         if a.out:
             Path(a.out).write_text(text+"\n",encoding="utf-8")
             print(f"离线排布写入 {a.out}，板框 {result['boardMm']} mm")
+            if result["filterSpans"]:
+                from .design.pcb_place import filter_summary
+                print(filter_summary(result["filterSpans"]))
             if "quality" in result:
                 quality = result["quality"]
-                print("装配冲突组",len(result["assembly"]["groups"]),"最大连续空区",quality["largestSpace"],
-                      "关键网焊盘跨度（非铜长）",quality["criticalSpans"])
+                print("装配冲突组",len(result["assembly"]["groups"]),"最大连续空区",
+                      f"{quality['largestSpace']['percent']}%，关键网焊盘跨度见 quality.criticalSpans")
             for row in result["rules"]:
                 if not row["ok"]:
                     detail = row["detail"]
@@ -833,7 +876,18 @@ def cmd_plan(a) -> int:
         print(f"板框 {w:.1f} × {h:.1f} mm（{w * h:.0f} mm²）；排布规则 {len(out['rules']) - len(bad)}/{len(out['rules'])} 通过"
               + (f"，不通过：{bad}" if bad else "") + (f"；连接器板边 {edges}" if edges else ""))
         print(f"器件 {len(out['placement']['placements'])}，直连 {st['direct']}/{st['connections']}"
-              f"（直线 {st['straight']}），地过孔 {len(out['routing']['groundVias']['vias'])}，铺铜 {len(out['pours']['pours'])} 块")
+              f"（直线 {st['straight']}），地过孔 {len(out['routing']['groundVias']['vias'])}，计划铺铜 {len(out['pours']['pours'])} 块")
+        print("计划铺铜网络", sorted({p["net"] for p in out["pours"]["pours"]}), "分区与散热见 pours.regions，实铺见布线后复核")
+        for net, reg in out["pours"]["regions"].items():
+            for part in reg.get("groups", [reg]):
+                if "excludedAnchors" in part:
+                    print(f"{net} 计划铜皮缺锚点", "、".join(part["excludedAnchors"]))
+        ground = out["routing"]["groundVias"]
+        if ground["skipped"]:
+            print("未安排地孔，核回流", "、".join(ground["skipped"]))
+        if "startConflicts" in ground:
+            print("同封装盘心起线间距不足", "、".join(ground["startConflicts"]),
+                  "整体平移无效，见 routing.groundVias.startConflicts")
     else:
         print(text)
     return 0
@@ -981,6 +1035,8 @@ def cmd_reroute(a) -> int:
         r = sess.invoke("pcb_route", route_in, request_ms)
         if a.spec:
             clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
+            from .pipeline import apply_local_zones
+            apply_local_zones(sess, r, rp, spec_for, info["pcbUuid"], Path("runs"), pp["pads"], box)
         si = None
         if a.spec:
             from .design.critical import inspect_copper
@@ -1120,11 +1176,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--release", type=Path, help="单独导出的 release 目录")
     p.add_argument("--compare-routing", type=Path, metavar="上次运行", help="按网络比较同一块板两次首次原生布线的 DRC 明细")
     p.add_argument("--pins", nargs="+", default=[], metavar="位号", help="展开指定器件的引脚")
+    p.add_argument("--trace", nargs="+", metavar="位号或位号.脚号", help="只查实际引脚、同网端点、铜线与同版 IPC")
     symbols = p.add_mutually_exclusive_group()
     symbols.add_argument("--read-symbols", action="store_true", help="草案阶段从编辑器只读获取本批料号的符号")
     symbols.add_argument("--symbols", nargs="+", type=Path, metavar="步骤 JSON", help="草案阶段使用已有 symbol_geometry 记录")
     p.add_argument("--json", action="store_true")
     p.add_argument("--brief", action="store_true", help="只读接续同一 PCB 的故障、未复测项与本版专项检查")
+    p.add_argument("--recheck-copper", action="store_true", help="用构建目录原始回读和规格复量铜线，可配 --brief 分页，不改历史报告")
     p.add_argument("--page", type=int, default=1, help="短评审页码，每页 6 条")
     p.add_argument("--finding", nargs=2, metavar=("KEY", "问题"), action="append", default=[], help="记录本次独立评审发现")
     p.add_argument("--resolve", nargs=2, metavar=("KEY", "证据"), action="append", default=[], help="记录本版复测依据，后续改版重新复核")

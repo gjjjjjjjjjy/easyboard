@@ -41,6 +41,13 @@ class Part:
 
 
 @dataclass(frozen=True)
+class TerminalTap:
+    pin: str
+    at: str
+    max_mm: float
+
+
+@dataclass(frozen=True)
 class DifferentialPair:
     name: str
     positive: str
@@ -50,6 +57,7 @@ class DifferentialPair:
     end_layer: str | None = None
     path: tuple[tuple[str,str], ...] = ()
     router: str = "planned"
+    tap: TerminalTap | None = None
 
 
 @dataclass
@@ -168,6 +176,8 @@ class DesignSpec:
             problems.extend(validate_windows(routing["reviewWindows"], seen, copper_layers))
         pairs = parse_differential_pairs(routing.get("differentialPairs", []), nets, stackup_name, problems)
         pin_names = {r: {str(k): str(v) for k, v in m.items()} for r, m in (d.get("pinNames") or {}).items()}
+        for ref in sorted(pin_names.keys() - refs):
+            problems.append(f"pinNames.{ref} 引用了 parts 中不存在的位号，请同步换料或删件后的引脚表")
 
         blocks, in_block = [], {}
         for i, b in enumerate(d.get("blocks") or []):
@@ -195,6 +205,11 @@ class DesignSpec:
             if not isinstance(hint, dict):
                 problems.append(f"pcb.placement.{r} 需要对象")
                 continue
+            if "atMm" in hint:
+                point = hint["atMm"]
+                if not (isinstance(point, list) and len(point) == 2 and
+                        all(type(v) in (float,int) and math.isfinite(v) for v in point)):
+                    problems.append(f"{r}.atMm 需要两个有限毫米坐标 [x, y]")
             if "rotation" in hint and (type(hint["rotation"]) != int or hint["rotation"] not in (0,90,180,270)):
                 problems.append(f"{r}.rotation 需为 0、90、180 或 270 度")
             if "edge" in hint and hint["edge"] not in ("left","right","top","bottom"):
@@ -322,7 +337,26 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
             problems.append(f"差分对 {name} 需要两个不同的实际网络")
             continue
         path=()
-        if "path" in item:
+        tap = None
+        if "terminalTap" in item:
+            branch = item["terminalTap"]
+            if not isinstance(branch,dict):
+                problems.append(f"差分对 {name} 的 terminalTap 需要 pin、at、maxMm")
+                continue
+            pin, at, limit = (branch.get(k) for k in ("pin","at","maxMm"))
+            if "path" in item or item.get("router","planned") != "planned":
+                problems.append(f"差分对 {name} 的 terminalTap 仅用于 planned 的两站主线")
+                continue
+            if type(limit) not in (float,int) or not math.isfinite(limit) or limit <= 0:
+                problems.append(f"差分对 {name} 的端点支线 maxMm 需要正数")
+                continue
+            if not (isinstance(pin,str) and isinstance(at,str) and pin != at
+                    and any(pin in nets[net] and at in nets[net] for net in (p,n))
+                    and all(len([ep for ep in nets[net] if ep != pin]) == 2 for net in (p,n))):
+                problems.append(f"差分对 {name} 支线 pin 与 at 需在同一极，除支线焊盘外每极各两个端点")
+                continue
+            tap = TerminalTap(pin, at, float(limit))
+        elif "path" in item:
             rows=item["path"]
             if not isinstance(rows,list) or len(rows)<2 or any(not isinstance(row,list) or len(row)!=2 or
                     any(not isinstance(pin,str) for pin in row) for row in rows):
@@ -349,7 +383,7 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
         if router not in ("planned","native"):
             problems.append(f"差分对 {name} 的 router 应为 planned 或 native")
             continue
-        pairs.append(DifferentialPair(name, p, n, float(skew), start, end, path, router))
+        pairs.append(DifferentialPair(name, p, n, float(skew), start, end, path, router, tap))
         names.add(name)
         used.update((p, n))
     return pairs

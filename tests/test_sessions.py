@@ -144,6 +144,32 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(cli.closed, [])
         self.assertEqual(cli.stale_sessions(), [])
 
+    @unittest.skipUnless(os.name == "posix", "终端进程组信号")
+    def test_interrupt_during_open_releases_our_own_session(self):
+        import signal
+        class Interrupted(FakeCli):
+            def run(self, args, timeout_s=120):
+                if args[0] == "open":
+                    signal.raise_signal(signal.SIGINT)
+                return super().run(args, timeout_s)
+        old = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+        cli = Interrupted([sess("foreign")])
+        with self.assertRaises(KeyboardInterrupt):
+            with cli.session(path=PROJ):
+                self.fail("取消后停止，不能进入编辑")
+        self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, set()), old)
+        self.assertEqual(cli.closed, ["new-1"])
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
+
+    def test_unwritable_registry_releases_only_just_opened_window(self):
+        cli = FakeCli([sess("foreign")])
+        with mock.patch.object(ecli, "_sessions_dir", return_value=Path(self.tmp.name)/"file"):
+            (Path(self.tmp.name)/"file").write_text("busy")
+            with self.assertRaises(FileExistsError):
+                with cli.session(path=PROJ):
+                    self.fail("未登记不能继续改板")
+        self.assertEqual(cli.closed, ["new-1"])
+
     def test_pid_alive(self):
         self.assertTrue(ecli._pid_alive(os.getpid()))
         self.assertFalse(ecli._pid_alive(None))

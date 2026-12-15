@@ -60,12 +60,15 @@ if (Array.isArray(a.slotExclusions)) {
 
 }
 
-if (multi && a.createGround === false) {
-  const pours = await eda.pcb_PrimitivePour.getAll();
+if (a.createGround === false) {
+  // 原位重布沿用已经创建的覆铜。收全所有铜层，内层参考地单独核对。
+  for (const p of await eda.pcb_PrimitivePour.getAll()) {
+    const layer = p.getState_Layer();
+    if (copper.includes(layer)) pourIds.push({id: p.getState_PrimitiveId(), net: p.getState_Net(), layer});
+  }
   for (const layer of groundPlanes) {
-    const refs = pours.filter((p) => st(p, 'Layer') === layer && st(p, 'Net') === a.pourNet);
-    if (!refs.length) throw new Error(`EDA 图层 ID ${layer} 缺少 ${a.pourNet} 参考地覆铜，请先按规格重建覆铜`);
-    pourIds.push(...refs.map((p) => ({ id: st(p, 'PrimitiveId'), net: a.pourNet, layer })));
+    if (!pourIds.some(p => p.layer === layer && p.net === a.pourNet))
+      throw new Error(`EDA 图层 ID ${layer} 缺少 ${a.pourNet} 参考地覆铜，请先按规格重建覆铜`);
   }
 }
 

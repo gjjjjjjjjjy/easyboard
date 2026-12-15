@@ -60,7 +60,7 @@ class StageTests(unittest.TestCase):
             "pcb_pads": self.pcb,
             "pcb_import": {"imported": True, "components": [{"ref": r, "lcsc": p} for r, p in parts.items()]},
             "pcb_repour": {"fills": [], "deleted": 0, "drc": []},
-            "pcb_route": {"routed": {"lines": [], "vias": []}, "drc": [], "status": {"state": "completed"}}}
+            "pcb_route": {"routed": {"lines": [], "vias": []}, "fills": [{"net":"GND", "layer":1,"fillCount":2}], "drc": [], "status": {"state": "completed"}}}
         self.calls = {}
 
         def invoke(name, args, *timeout):
@@ -131,6 +131,7 @@ class StageTests(unittest.TestCase):
                 patch.object(pipeline, "render_routing_md", return_value=""):
             r = self.execute("route")
         self.assertTrue(r["ok"], r)
+        self.assertEqual(r["pours"],self.responses["pcb_route"]["fills"])
         self.assertTrue(self.mocks["plan_routing"].call_args.kwargs["make_ground"])
         self.assertEqual(self.calls["pcb_route"]["vias"], [{"x": 27, "y": 40, "fromX": 26, "fromY": 41}])
         self.assertFalse(set(self.calls) & {"pcb_apply", "pcb_import", "pcb_clear", "pcb_silk"})
@@ -168,6 +169,19 @@ class StageTests(unittest.TestCase):
             self.assertEqual(any(i["code"] == "R93" for i in items), not ok)
 
 
+    def test_oversized_block_creates_no_empty_project_or_board(self):
+        self.spec.name = "oversize"
+        self.cli.executable = "lceda"
+        self.cli.version.return_value = "4.1.126"
+        self.cli.doctor.return_value = {}
+        self.cli.run.return_value = {"mode": "HALF_OFFLINE"}
+        self.session.id = "session"
+        with patch.object(pipeline, "plan_drawing", side_effect=ValueError("A4 功能块过大")):
+            r = pipeline.build(self.spec, self.cli, self.root / "runs", stage="schematic")
+        self.assertIn("A4 功能块过大", r["error"])
+        self.assertNotIn("create_project", self.calls)
+        self.assertNotIn("add_board", self.calls)
+
     def test_new_schematic_checks_electrical_and_leaves_pcb_blank(self):
         self.spec.name = "new-logic"
         self.cli.executable = "lceda"
@@ -185,6 +199,7 @@ class StageTests(unittest.TestCase):
         with patch.object(pipeline, "project_tree", return_value={"boards": 1, "boardNames": [self.spec.board_name]}):
             r = pipeline.build(self.spec, self.cli, self.root / "runs", stage="schematic")
         self.assertTrue(r["ok"], r.get("error"))
+        self.assertEqual(self.calls["prepare_pages"]["names"][0], r["ids"]["pageName"])
         self.assertTrue(r["netlist"]["ok"])
         self.mocks["run_sim"].assert_called_once()
         self.mocks["run_release"].assert_not_called()

@@ -1,4 +1,5 @@
 import copy
+from importlib.util import find_spec
 import unittest
 
 from easyboard.design.differential import check_pairs, plan_pairs, plan_return_vias, route_pairs, track_segments
@@ -26,6 +27,109 @@ def fixture(layers=4):
 
 def rect(x0, y0, x1, y1):
     return [x0/10, y0/10, "L", x1/10, y0/10, x1/10, y1/10, x0/10, y1/10]
+
+
+class TerminalTaps(unittest.TestCase):
+    def sample(self, layers=6, polarity=0):
+        raw, pads = fixture(layers)
+        pin = "R8.1"
+        net = ["P", "N"][polarity]
+        host = f"H2.{polarity+1}"
+        raw["parts"].append(dict(ref="R8",lcsc="C1"))
+        raw["nets"][net].insert(1,pin)
+        config = raw["pcb"]["routing"]["differentialPairs"][0]
+        config.update(endLayer="top",terminalTap=dict(pin=pin,at=host,maxMm=2))
+        for part in pads.values():
+            for p in part["pads"]:
+                p.update(layer=1,tht=False,w=24,h=24,shape='RECT',rot=0)
+        land = dict(pads["H2"]["pads"][polarity],num="1",x=1110)
+        pads["R8"] = {"pads":[land]}
+        return raw, pads
+
+    def test_requires_exact_membership_and_explicit_length(self):
+        for tap in [None,{}, dict(at="H2.2",pin="R8.1",maxMm=2),dict(at="H2.1",pin="R8.1",maxMm=0),
+                    dict(at="H2.1",pin="H2.1",maxMm=1),dict(at="H2.1",pin="R5.1",maxMm=1)]:
+            raw, _ = self.sample()
+            config = raw["pcb"]["routing"]["differentialPairs"][0]
+            config["terminalTap"] = tap
+            with self.assertRaises(SpecError):
+                DesignSpec.from_dict(raw)
+        raw,_ = self.sample()
+        del raw["pcb"]["routing"]["differentialPairs"][0]["terminalTap"]
+        with self.assertRaises(SpecError):
+            DesignSpec.from_dict(raw)
+
+    def test_wrong_net_or_layer_never_ignored(self):
+        for change in (dict(net="other"),dict(layer=2),dict(tht=True)):
+            raw, pads = self.sample()
+            pads["R8"]["pads"][0].update(change)
+            spec = DesignSpec.from_dict(raw)
+            with self.assertRaisesRegex(ValueError,"支线"):
+                plan_pairs(spec,pads,routing_stack(6,spec.stackup_name),"GND")
+
+    def layout(self,layers,polarity):
+        raw,pads = self.sample(layers,polarity)
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(layers,spec.stackup_name),"GND")
+        tracks,holes=route_pairs(pairs,pads,(1200,800),[],[],[])
+        self.assertFalse(holes)
+        return pairs,dict(lines=track_segments(tracks),vias=[],arcNets=[],
+                  fills=[dict(layer=15,net="GND",polygon=[rect(10,10,1190,790)])])
+
+    @unittest.skipUnless(find_spec("shapely"), "CAM 依赖")
+    def test_positive_and_negative_spur_are_separate_from_skew(self):
+        for layers in (4,6):
+            for polarity in (0,1):
+                pairs,data = self.layout(layers,polarity)
+                result = check_pairs(pairs,data,"GND",1.6)
+                self.assertTrue(result["ok"], result)
+                pair, = result["pairs"]
+                self.assertAlmostEqual(pair["terminalTap"]["lengthMm"],1.524)
+                self.assertEqual(pair["skewMm"],0)
+                data["lines"][-1]["x0"],data["lines"][-1]["x1"]=1110,1050
+                self.assertTrue(check_pairs(pairs,data,"GND",1.6)["ok"])
+
+    @unittest.skipUnless(find_spec("shapely"), "CAM 依赖")
+    def test_two_semicircle_voids_are_not_solid_reference_copper(self):
+        pairs,data = self.layout(6,0)
+        # Coded as two 180° arcs. Replacing the arcs with chords collapses the hole.
+        data["fills"][0]["polygon"].append([107,45,"ARC",180,109,45,"ARC",180,107,45])
+        result = check_pairs(pairs,data,"GND",1.6)
+        self.assertFalse(result["ok"])
+        self.assertIn("支线参考地不连续",str(result["pairs"][0]["problems"]))
+        data["fills"][0]["polygon"].pop()
+        data["fills"][0]["fill"]=False
+        self.assertFalse(check_pairs(pairs,data,"GND",1.6)["ok"])
+
+    @unittest.skipUnless(find_spec("shapely"), "CAM 依赖")
+    def test_disconnected_extra_overlong_and_missing_reference_fail(self):
+        for issue in ("missing","extra","overlong","wrong-width","plane","extra-via"):
+            pairs,data = self.layout(6,0)
+            row=data["lines"][-1]
+            if issue=="missing":
+                data["lines"].pop()
+            if issue=="extra":
+                data["lines"].append(dict(row,x1=1120,y1=500))
+            if issue=="wrong-width":
+                row["width"]=2
+            if issue=="overlong":
+                pairs[0]["terminalTap"]["maxMm"]=1
+            if issue=="plane":
+                data["fills"][0]["polygon"].append(rect(1080,440,1100,460))
+            if issue=="extra-via":
+                data["vias"].append(dict(type=0,x=1110,y=450,net="P",d=12))
+            self.assertFalse(check_pairs(pairs,data,"GND",1.6)["ok"],issue)
+
+    @unittest.skipUnless(find_spec("shapely"), "CAM 依赖")
+    def test_planner_respects_cutouts_and_maximum(self):
+        raw,pads=self.sample()
+        spec=DesignSpec.from_dict(raw)
+        pairs=plan_pairs(spec,pads,routing_stack(6,spec.stackup_name),"GND")
+        with self.assertRaisesRegex(ValueError,"支线"):
+            route_pairs(pairs,pads,(1200,800),[],[],[dict(kind="circle",c=(1080,450),r=8)])
+        pairs[0]["terminalTap"]["maxMm"]=1
+        with self.assertRaisesRegex(ValueError,"支线"):
+            route_pairs(pairs,pads,(1200,800),[],[],[])
 
 
 class DifferentialTest(unittest.TestCase):

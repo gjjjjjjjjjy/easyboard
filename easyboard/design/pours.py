@@ -42,6 +42,11 @@ def plan_pours(props: dict[str, dict], pads: dict, board_mil: tuple[float, float
         record = {"rect": rr, "rule": reg["rule"], "reason": reg["reason"], "areaMm2": reg.get("areaMm2Actual"),
                                    "padsInside": inside, "padsOutside": outside}
         net = reg["net"]
+        missing = [f"{r}.{num}" for r,num in reg.get("anchor", [])
+                   if num is not None and f"{r}.{num}" not in inside]
+        if missing:
+            record["excludedAnchors"] = missing
+            notes.append(f"{net} 局部铺铜分界未覆盖指定锚点 {missing}，核对功能分组与相邻电源区")
         if net in out_regions:
             previous = out_regions[net]
             if "groups" not in previous:
@@ -69,5 +74,8 @@ def plan_pours(props: dict[str, dict], pads: dict, board_mil: tuple[float, float
                 pours.append({"net": net, "layer": BOTTOM, "rect": r, "priority": 1, "role": f"独立地域（{p.get('domain') or '分区'}）"})
                 notes.append(f"{net} 与 {main_ground} 分区铺铜，按隔离要求和原理图核对回流边界与连接点")
     if not regions:
-        notes.append("没有电源需要铺铜（无散热、无 ≥ 1 A 大电流、规格未指定），电源全部走线")
+        if reference_layers:
+            notes.append("未规划局部电源铜。按入口、变换器和支路核对 pourGroups 或走线承载及压降")
+        else:
+            notes.append("没有电源需要铺铜（无散热、无 ≥ 1 A 大电流、规格未指定），电源全部走线")
     return {"pours": pours, "regions": out_regions, "notes": notes, "splitPower": False, "domains": {}}

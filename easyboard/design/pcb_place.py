@@ -295,10 +295,8 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             distances = {"left": left, "bottom": bottom, "right": board.w-right, "top": board.h-top}
             place[ref]["edge"] = min(distances, key=distances.get)
     two_pad = [r for r in refs if r != main and r not in connectors and len(fps[r]["pads"]) == 2]
-    from ..library import parts as catalog_parts
-    types = {p["lcsc"]:p["kind"] for p in catalog_parts()}
-    capacitors = {p.ref for p in spec.parts if types.get(p.lcsc) == "C"
-                  or (p.lcsc not in types and re.match(r"^(?:C|CAP|EC)(?:[0-9]|_)", p.ref, re.I))}
+    from .bypass import capacitor_refs
+    capacitors = capacitor_refs(spec)
     all_decaps = [r for r in two_pad if r in capacitors
                   and {net_kind(n, spec.net_props) for n in pins[r].values()} == {"power","ground"}]
     hubs = [r for r in refs if r != main and r not in connectors and r not in crystals and len(fps[r]["pads"]) >= 3]  # 次级芯片，如稳压器
@@ -319,8 +317,9 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
             return main
         return max(cands, key=lambda r: (block_of.get(r) == block_of.get(cap), r not in connectors,
                                          sum(v == pnet for v in pins[r].values()), r))
-    decaps = [c for c in all_decaps if owner_of(c) == main]
-    hub_caps = [c for c in all_decaps if c not in decaps]
+    services = {c: owner_of(c) for c in all_decaps}
+    decaps = [c for c, owner in services.items() if owner == main]
+    hub_caps = {c: owner for c, owner in services.items() if owner != main}
 
     def reserve_entry(ref: str, nv: tuple[int, int]) -> None:
         """P8：连接器非地电源脚前方朝板内预留出线走廊。"""
@@ -854,8 +853,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
 
     def place_caps() -> None:
         """P3b：非主芯片的滤波电容放在其服务器件（稳压器、连接器）的对应引脚旁。服务器件尚未放置的跳过，之后再放。"""
-        for cap in hub_caps:
-            owner = owner_of(cap)
+        for cap, owner in hub_caps.items():
             if owner not in place or cap in place:
                 continue
             pnet = next(v for v in pins[cap].values() if is_power(v))
@@ -1179,6 +1177,7 @@ def _plan_pcb_once(spec: DesignSpec, fps: dict[str, dict], board_mil: tuple[floa
         notes.append(f"自动板框 {w / MIL:.1f}×{h / MIL:.1f} mm（器件占用 {(x1 - x0) / MIL:.1f}×{(y1 - y0) / MIL:.1f} mm，四周留边 {spec.board_margin} mm）")
 
     return {"placements": list(place.values()), "decapPairs": decap_pairs, "main": main, "notes": notes,
+            "filterOwners": hub_caps,
             **({"bodies": bodies} if bodies else {}),
             "rotationDirection": direction, "boardMil": list(board_mil), "autoBoard": auto,
             "entryKeep": sorted(board.keep)}
@@ -1258,6 +1257,9 @@ def pads_from_plan(fps: dict[str, dict], plan: dict) -> dict:
             ps.append({"num": p["num"], "x": round(pl["x"] + dx, 2), "y": round(pl["y"] + dy, 2),
                        "rot": ((p["rot"] or 0) + pl["rotation"]) % 360, "w": p["w"], "h": p["h"], "net": p["net"], "tht": p.get("tht", False), **{k:p[k] for k in ("layer","shape") if k in p}})
         out[pl["ref"]] = {"x": pl["x"], "y": pl["y"], "rotation": pl["rotation"], "pads": ps}
+        footprint = fp.get("footprint")
+        if footprint:
+            out[pl["ref"]]["footprintName"] = footprint["name"] if isinstance(footprint, dict) else footprint
     return out
 
 
@@ -1279,6 +1281,12 @@ def _mst(points: list[tuple[float, float]]) -> tuple[float, list]:
             if dk < best[k][0]:
                 best[k] = (dk, i)
     return total, edges
+
+
+def filter_summary(spans: list) -> str:
+    """突出最远的一组，保留其余候选以便结合器件应用图判断。"""
+    worst = spans[0]
+    return f"P3b {len(spans)} 组，最远 {worst['cap']}→{worst['target']} 盘心 {worst['centerMm']} mm，核回路"
 
 
 def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan: dict | None = None) -> dict:
@@ -1316,6 +1324,7 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
                   "ok": not close, "detail": close})
     by = {r: {p["num"]: p for p in c["pads"]} for r, c in pads.items()}
     pins = spec.pins_by_ref()
+    filter_spans = []
     if plan:
         # P8 电源出线走廊：排布时不让别的网络的器件挡在连接器电源脚前面；检查按读回的实际焊盘位置重算走廊再核对，
         # 规格里用 atMm 指定坐标的器件同样要满足
@@ -1347,6 +1356,21 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
                         blocked.append(f"{other} 挡在 {ref}.{q['num']}（{net}）出线走廊")
         rules.append({"id": "P8", "rule": f"连接器电源脚前 {ENTRY_LEN / MIL:.1f} mm 出线走廊里没有别的网络的器件", "ok": not blocked, "detail": blocked})
         main = plan["main"]
+        # P3b 同时复核规则放置和 atMm。多个同网焊盘按 near 或最近候选记录，盘心距仅供比较。
+        for cap, owner in plan.get("filterOwners", {}).items():
+            num, net = next((k, v) for k, v in pins[cap].items() if is_power(v))
+            a = by[cap][num]
+            near = spec.pcb_placement.get(cap, {}).get("near")
+            target_pin = near.split(".", 1)[1] if near and near.startswith(owner + ".") else None
+            candidates = [(math.hypot(a["x"]-b["x"], a["y"]-b["y"]), pin)
+                          for pin,b in by[owner].items() if pins[owner].get(pin) == net
+                          and target_pin in (None, pin)]
+            if not candidates:
+                raise SpecError([f"P3b {cap}.{num} 缺少 {owner} 的 {net} 目标焊盘，核对 near 和封装"])
+            distance, pin = min(candidates)
+            filter_spans.append(dict(cap=f"{cap}.{num}", target=f"{owner}.{pin}", net=net,
+                                     centerMm=round(distance / MIL, 3)))
+        filter_spans.sort(key=lambda s: s["centerMm"], reverse=True)
         for cap, pr in plan.get("decapPairs", {}).items():
             pwr = next(k for k, v in pins[cap].items() if is_power(v))
             d = math.dist((by[cap][pwr]["x"], by[cap][pwr]["y"]), (by[main][pr["vdd"]]["x"], by[main][pr["vdd"]]["y"])) / MIL
@@ -1364,6 +1388,6 @@ def check_pcb(pads: dict, board_mil: tuple[float, float], spec: DesignSpec, plan
                 nets.setdefault(p["net"], []).append((p["x"], p["y"]))
     rats = {n: _mst(pts) for n, pts in nets.items()}
     return {**({"assembly": assembly} if assembly else {}), "ok": all(r["ok"] for r in rules), "rules": rules,
-            "ratsnestMm": round(sum(v[0] for v in rats.values()) / MIL, 1),
+            "filterSpans": filter_spans, "ratsnestMm": round(sum(v[0] for v in rats.values()) / MIL, 1),
             "ratsnestByNet": {n: round(v[0] / MIL, 1) for n, v in rats.items()}, "rects": rect,
             "ratsEdges": {n: v[1] for n, v in rats.items()}}
