@@ -2,7 +2,7 @@
 
 数据全部取自运行目录：焊盘和板框（pcb_apply、pcb_plan.json 或原位修改的 pcb_pads）、走线与过孔（pcb_route / pcb_reroute 读回）、
 覆铜区域（pcb_route 输入）、泪滴、缝合过孔（pcb_stitch）、槽孔（fp_slots）。
-覆铜按「区域减去其他网络铜外扩间距」画出（SVG mask），与编辑器实际铺出的形状相近但不逐点相同；这是示意图，不是制造文件。
+局部改线从最终整板回读绘制覆铜轮廓与热焊盘辐条。原建板记录按区域和网络间距绘制覆铜示意。
 """
 from __future__ import annotations
 
@@ -49,8 +49,16 @@ def load_geometry(run: Path) -> dict | None:
     routed = rout.get("routed") or {}
     lines, vias = routed.get("lines") or [], routed.get("vias") or []
     ox, oy = (0.0, 0.0)
+    local = reroute is not None and rin.get("mode") == "local"
+    fills = []
     if reroute is not None:
-        readback = (_step(run, "pcb_pads") or {}).get("output") or {}
+        if local:
+            # 局部改线步骤只记录变更，整板及实铺轮廓以改线后的编辑器回读为准。
+            readback = json.loads((run / "critical-copper.json").read_text(encoding="utf-8"))
+            lines, vias = readback["lines"], readback["vias"]
+            fills = readback["fills"]
+        else:
+            readback = (_step(run, "pcb_pads") or {}).get("output") or {}
         outline = readback.get("outline")
         if outline is None:
             return None
@@ -59,7 +67,7 @@ def load_geometry(run: Path) -> dict | None:
         pads = {ref: {**c, "x": c["x"] - ox, "y": c["y"] - oy,
                       "pads": [{**q, "x": q["x"] - ox, "y": q["y"] - oy} for q in c["pads"]]}
                 for ref, c in readback["pads"].items()}
-        rp = _load(run / "routing_plan.json") or {}
+        rp = {} if local else _load(run / "routing_plan.json") or {}
         rin = {"pours": rp.get("pours", {}).get("pours", []), "pourNet": rp.get("groundNet"),
                "diameterMil": rp.get("groundVias", {}).get("diameterMil")}
         tds = rp.get("teardrops", [])
@@ -85,7 +93,7 @@ def load_geometry(run: Path) -> dict | None:
              for l in lines]
     vias = [{**v, "x": v["x"] - ox, "y": v["y"] - oy} for v in vias]
     pours = [{**q, "rect": [q["rect"][0] - ox, q["rect"][1] - oy, q["rect"][2] - ox, q["rect"][3] - oy]} for q in (rin.get("pours") or [])]
-    st = (_step(run, "pcb_stitch") or {}).get("output") or {}
+    st = {} if local else (_step(run, "pcb_stitch") or {}).get("output") or {}
     gnd = rin.get("pourNet") or "GND"
     d = rin.get("diameterMil") or 23.62
     for key in ("stitch", "islandVias", "thermal"):
@@ -97,7 +105,7 @@ def load_geometry(run: Path) -> dict | None:
         for q in f.get("pads") or []:
             shapes[(ref, str(q.get("num")))] = q.get("shape")
     return {"board": board, "pads": pads, "lines": lines, "vias": vias, "pours": pours, "teardrops": tds,
-            "slots": slots, "shapes": shapes, "pourNet": gnd}
+            "slots": slots, "shapes": shapes, "pourNet": gnd, "fills": fills, "origin": (ox, oy)}
 
 
 def _f(v: float) -> str:
@@ -122,6 +130,26 @@ def _layer_objects(g: dict, layer: int):
     return pads, lines, tds
 
 
+def _fill_paths(g: dict, layer: int) -> list[str]:
+    """用奇偶填充保留实铺孔洞，热焊盘辐条按原宽度描线。"""
+    from .design.physical_zones import pour_paths
+
+    ox, oy = g["origin"]
+    paths = []
+    for item in g["fills"]:
+        if item["layer"] != layer:
+            continue
+        rings = pour_paths(item["polygon"])
+        parts = ["M" + " ".join(f"{_f(x-ox)},{_f(y-oy)}" for x, y in ring) for ring in rings]
+        color = COLORS["mask_cu"]
+        if item["fill"] is False:
+            width = _f(item["lineWidth"] * 10)
+            paths.append(f'<path d="{"".join(parts)}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"/>')
+        else:
+            paths.append(f'<path d="{"Z".join(parts)}Z" fill="{color}" fill-rule="evenodd"/>')
+    return paths
+
+
 def render_svg(g: dict, layer: int = 1, labels: bool = True) -> str:
     """一层的实物风格视图。layer 1 顶层（带丝印），2 底层（从顶面透视看，不镜像）。"""
     W, H = g["board"]
@@ -131,7 +159,7 @@ def render_svg(g: dict, layer: int = 1, labels: bool = True) -> str:
     defs = ['<linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3d98b"/>'
             '<stop offset=".55" stop-color="#d6ab4a"/><stop offset="1" stop-color="#b88a2e"/></linearGradient>',
             f'<clipPath id="bd{layer}"><rect x="0" y="0" width="{_f(W)}" height="{_f(H)}" rx="8"/></clipPath>']
-    body = []
+    body = _fill_paths(g, layer)
     # 覆铜：区域减去（其他网络铜外扩间距）与（优先级更高的其他网络区域）
     for i, q in enumerate(pours):
         x0, y0, x1, y1 = q["rect"]

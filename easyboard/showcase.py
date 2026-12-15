@@ -7,7 +7,7 @@
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
   · meta.json：{slug, title, wish, dialog?（原话之后、结果之前的确认问答：[{role: user|agent, text}]）, releaseRun?（下单文件由另一次 release 运行导出时给出其运行目录）, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
                 stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（Demo 按编号升序，同题版本和未编号项目按 order 从大到小排列）,
-                placementRun?（沿用摆位的原排布运行目录）, automaticPlacement?（确认无人工摆放的展示）, showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
+                placementRun?（沿用摆位的原排布运行目录）, automaticPlacement?（确认无人工摆放的展示）, nativeViews?（使用同次运行目录下的 pcb-3d.png 和 pcb-native.png）, review?（原板复核说明及专题页）, showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ STEP_LABELS = {
     "pcb_prepare": "导入器件与焊盘", "pcb_pads": "读取焊盘", "pcb_new_parts": "新增器件", "plan_pcb": "规则排布",
     "pcb_autolayout": "自动布局（对照）", "pcb_apply": "写入排布", "pcb_outline": "板框", "check_pcb": "排布规则检查",
     "fp_slots": "读取槽孔 / 定位孔", "plan_routing": "布线规划", "pcb_route": "布线与铺铜", "pcb_reroute": "重新布线",
+    "pcb_stackup": "回读叠层", "floating_pins": "未连接引脚核对", "pcb_inspect": "原生 PCB 检查", "differential_check": "差分走线核对",
     "pcb_repour": "重新铺铜", "pcb_stitch": "缝合过孔与 DRC", "pcb_silk": "丝印位号", "via_in_pad": "过孔压焊盘检查", "release": "发版核对（Gerber / BOM / 坐标）",
 }
 IMAGES = [("pcb_preview.png", "PCB 排布（规则排布，不用编辑器自动布局）"),
@@ -68,9 +69,10 @@ def sanitize(text: str, run_dir: Path | None = None) -> str:
     """去掉本机信息：用户目录 → ~，运行目录前缀去掉。"""
     s = str(text)
     home = str(Path.home())
-    s = s.replace(home, "~")
     if run_dir is not None:
         s = s.replace(str(run_dir) + "/", "").replace(f"runs/{run_dir.name}/", "")
+    s = s.replace(home, "~")
+    s = re.sub(r"手册在 ~/.cache/easyboard/datasheets/(C\d+)[.]pdf，找「引脚」「Pin」表，核对后把用到的引脚名写进规格 pinNames", r"\1 引脚表", s)
     return re.sub(r"runs/\d{8}-\d{6}-[\w.-]+/", "", s)
 
 
@@ -135,12 +137,15 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
         out.append(("网表核对", f"{m.group(1)}/{m.group(2)}" if m else ("通过" if by["verify_netlist"]["ok"] else "未通过"), "回读编辑器网表，逐脚与规格比对"))
     d = r.get("derating") or {}
     if d.get("checked"):
-        out.append(("器件降额", f"{d.get('passed')}/{d.get('checked')}", "电容耐压、稳压器、二极管等按规格电压电流核对"))
+        detail = "电容耐压、稳压器、二极管等按规格电压电流核对"
+        if d.get("skipped"):
+            detail = f'已检查的项目通过数，另有 {len(d["skipped"])} 项缺少检查条件'
+        out.append(("器件降额", f"{d.get('passed')}/{d.get('checked')}", detail))
     if "simulate" in by:
         summary = by["simulate"]["summary"]
         sim = r.get("simulation")
         verdict = "未取得结果"
-        detail = summary
+        detail = summary.removesuffix(" · 详见 sim/sim.md")
         if sim is not None:
             if sim.get("error"):
                 verdict = "仿真执行失败"
@@ -152,6 +157,7 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
                 count = re.search(r"全部通过（([1-9]\d*) 项）", summary)
                 if count:
                     verdict = count[0]
+                    detail = detail.removeprefix(verdict + " · ")
         out.append(("电源仿真", verdict, detail))
     if run.get("placed"):
         out.append(("器件数量", f"{run['placed']} 件", ""))
@@ -161,17 +167,20 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
             out.append(("固定脚本直连", f"{m.group(1)}/{m.group(2)}", "其余连接交给编辑器布线引擎"))
     rel = r.get("release")
     if rel:
-        out.append(("发版核对", "通过" if rel.get("ok") else "有问题", "Gerber / BOM / 坐标 / IPC 网表导出并核对"))
+        detail = "Gerber / BOM / 坐标 / IPC 网表导出并核对"
+        if rel.get("warnings"):
+            detail += f'，保留 {len(rel["warnings"])} 条提示'
+        out.append(("发版核对", "通过" if rel.get("ok") else "有问题", detail))
     return out
 
 
 PHASES = [
-    ("规格与选型", {"lint", "environment", "claim_session", "create_project", "find_board", "project_tree", "resolve_parts", "symbol_geometry", "pin_names"}),
+    ("规格与选型", {"lint", "environment", "claim_session", "create_project", "find_board", "project_tree", "pcb_stackup", "resolve_parts", "symbol_geometry", "floating_pins", "pin_names"}),
     ("原理图", {"prepare_pages", "sch_scan", "plan_schematic", "place_parts", "sch_refresh", "draw_zones", "draw_wires", "wire_nets", "schematic_check"}),
     ("核对与仿真", {"verify_netlist", "datasheet_pins", "derating", "simulate"}),
     ("PCB 排布", {"pcb_clear", "pcb_import", "pcb_prepare", "pcb_pads", "pcb_new_parts", "plan_pcb", "pcb_autolayout", "pcb_apply", "pcb_outline",
                  "check_pcb", "fp_slots"}),
-    ("布线与铺铜", {"plan_routing", "pcb_route", "pcb_reroute", "pcb_repour", "pcb_stitch", "pcb_silk", "via_in_pad"}),
+    ("布线与铺铜", {"plan_routing", "pcb_route", "pcb_reroute", "pcb_inspect", "differential_check", "pcb_repour", "pcb_stitch", "pcb_silk", "via_in_pad"}),
     ("发版", {"release"}),
 ]
 
@@ -280,6 +289,19 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .card .pic{background:linear-gradient(160deg,var(--mask2),var(--mask));padding:22px;display:flex;justify-content:center}
 .card .pic img{height:210px;width:auto;filter:drop-shadow(0 12px 16px rgba(0,0,0,.35))}
 .card .pic img[src$=".png"]{width:100%;object-fit:contain}
+.card .pic.native{background:#000;position:relative;padding:4px 8px}
+.card .pic.native img{filter:none;height:232px}
+.show-head{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:12px}
+.show-head h2{margin:0}.show-head .toggle{margin:0;background:var(--ok-soft)}
+.show-head .toggle button{color:var(--ok)}
+.show-head .toggle button[aria-pressed="true"]{background:var(--mask);color:#fff}
+.show-head .toggle button:focus-visible{outline:3px solid var(--copper)}
+.hero h1.entry{text-wrap:balance}
+.card .t{text-wrap:pretty}
+.card .pic.native:after{content:"";position:absolute;inset:auto 0 0;height:3px;background:linear-gradient(to right,var(--ok),var(--copper))}
+.review-note{border:1px solid #ead8ae;border-left:4px solid #c99431;background:#fff8e8;color:#512e15;padding:16px 20px;border-radius:12px;margin-top:22px}
+.review-note p{margin:.35rem 0}.review-note a{color:#0a6147;font-weight:650}
+.hero .review-note{font-size:15px}.hero .review-note a{color:#0a6147}
 .card .body{padding:16px 18px 18px}
 .card .t{font-weight:800;font-size:18px;margin:8px 0 4px}
 .card .m{font-size:14px;color:var(--muted)}
@@ -324,6 +346,13 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .viewer{text-align:center;min-width:0}
 .viewer img{width:100%;max-width:520px;filter:drop-shadow(0 26px 34px rgba(0,0,0,.45))}
 .viewer img[src$=".png"]{border-radius:10px}
+.board-window:not(.is-zoomed) img{display:block;object-fit:contain;aspect-ratio:4/3;margin:auto}
+.viewer .board-zoom{display:inline-block;text-decoration:none;font-size:13px;line-height:1.5}
+.viewer a.board-zoom{margin-left:8px}
+.viewer .toggle{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:460px;margin:14px auto 0;gap:3px}
+.viewer .toggle button{padding:7px 2px;font-size:clamp(12px,2.9vw,14px)}
+.viewer .toggle button:hover,.viewer .board-zoom:hover{box-shadow:inset 0 0 0 1px #cde1d0}
+.viewer .toggle button:focus-visible,.board-zoom:focus-visible{outline:3px solid #ffd066}
 .board-window.is-zoomed{overflow:auto;max-height:min(65vh,520px);text-align:left;background:#12382b;border-radius:12px}
 .board-window.is-zoomed img{width:400%;max-width:none;display:block}
 .toggle{display:inline-flex;flex-wrap:wrap;justify-content:center;background:rgba(0,0,0,.25);border-radius:16px;padding:4px;margin-top:16px}
@@ -332,6 +361,8 @@ h2{font-size:26px;line-height:1.3;margin:0 0 8px;letter-spacing:-.005em}
 .board-zoom{margin-top:8px;border:1px solid rgba(255,255,255,.28)}
 .vnote{font-size:12.5px;color:#b9cfc2;margin-top:8px}
 
+summary{cursor:pointer;padding:12px 16px;color:var(--ok);font-weight:650;background:var(--ok-soft);border-radius:12px;margin-bottom:14px}
+.step details summary{margin:0;padding:4px 8px}
 /* 图、表 */
 figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow)}
 figure img{display:block;width:100%;height:auto;border-radius:8px;background:#fff;cursor:zoom-in}
@@ -397,10 +428,25 @@ footer .tags span{margin-right:14px;color:#cfe0d6}
 
 JS = """
 (function(){
+  var modes=document.querySelectorAll('[data-gallery]');
+  modes.forEach(function(button){button.addEventListener('click',function(){
+    modes.forEach(function(other){other.setAttribute('aria-pressed',String(other===button))});
+    document.querySelectorAll('.pic.native img').forEach(function(photo){
+      photo.src=new URL(button.dataset.gallery,photo.src).href;
+      photo.alt=photo.closest('.card').querySelector('.t').textContent+' · '+button.textContent;
+    });
+  });});
   var t=document.querySelectorAll('[data-layer]');
   var img=document.getElementById('board'), view=document.getElementById('board-window'), zoom=document.getElementById('board-zoom');
+  var source=document.getElementById('board-source');
+  function centerBoard(){
+    view.scrollLeft=(view.scrollWidth-view.clientWidth)/2;
+    view.scrollTop=(view.scrollHeight-view.clientHeight)/2;
+  }
+  if(img)img.addEventListener('load',function(){if(view.classList.contains('is-zoomed'))centerBoard();});
   t.forEach(function(b){b.addEventListener('click',function(){
     img.src=b.getAttribute('data-layer');img.alt=b.textContent;
+    source.href=img.src;
     t.forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});
     var n=document.getElementById('vnote');if(n)n.textContent=b.getAttribute('data-note')||'';});});
   if(zoom)zoom.addEventListener('click',function(){
@@ -408,7 +454,7 @@ JS = """
     zoom.setAttribute('aria-pressed',String(active));
     zoom.textContent=active?'恢复原图':'放大 4×';
     view.tabIndex=active?0:-1;
-    if(active){view.scrollLeft=(view.scrollWidth-view.clientWidth)/2;view.scrollTop=(view.scrollHeight-view.clientHeight)/2;view.focus({preventScroll:true});}
+    if(active){centerBoard();view.focus({preventScroll:true});}
   });
   var w=document.createElement('div');w.className='lb-wrap';w.innerHTML='<img alt="">';document.body.appendChild(w);
   document.querySelectorAll('figure img').forEach(function(i){i.addEventListener('click',function(){w.firstChild.src=i.src;w.firstChild.alt=i.alt;w.classList.add('on');});});
@@ -445,7 +491,7 @@ def _page(title: str, hero: str, body: str, depth: int, desc: str = "") -> str:
     <p>欢迎分享想做的板卡、复现时遇到的问题和改进建议。<a href="{REPO}/issues">到 GitHub Issues 留言</a></p>
   </section>
   <div class="tags">{''.join(f'<span>{_e(t)}</span>' for t in TAGS)}</div>
-  <p>EasyBoard 是第三方社区项目，只使用嘉立创 EDA 专业版内置的官方 CLI，非嘉立创官方产品。页面由 <code>easyboard showcase</code> 从运行记录生成；板图为示意渲染，以下单文件为准。
+  <p>EasyBoard 是第三方社区项目，只使用嘉立创 EDA 专业版内置的官方 CLI，非嘉立创官方产品。页面根据 EasyBoard 运行记录生成。嘉立创 3D 和 PCB 原图取自编辑器，分层图为辅助示意。制造前请复核工程和下单文件。
   源码：<a href="{REPO}">{REPO}</a></p>
 </div></footer>
 <script src="{up}assets/site.js"></script>
@@ -498,12 +544,14 @@ def _design_sections(design: dict, board_mm: list[float], meta_dir: Path, run_di
                        for number, signal in design["pins"])
         pinout = ('<p class="case-detail">顶面朝上、USB-C 在左时，排针从左到右如下。方焊盘标记 1 脚。</p>'
                   f'<ol class="pinout" aria-label="排针从左到右的针脚">{pins}</ol>')
-    content = ('<section class="wrap" id="design"><nav class="case-nav" aria-label="案例内容">'
-               '<a href="#layout">尺寸对照</a><a href="#verification">验证记录</a><a href="#files">下单文件</a></nav>'
+    reference_run = (meta_dir / design["layoutReferenceRun"]).resolve() if design.get("layoutReferenceRun") else None
+    compare = reference_run is not None and reference_run != run_dir.resolve()
+    layout_link = '<a href="#layout">尺寸对照</a>' if compare else ""
+    content = (f'<section class="wrap" id="design"><nav class="case-nav" aria-label="案例内容">{layout_link}'
+               '<a href="#verification">验证记录</a><a href="#files">下单文件</a></nav>'
                f'<h2>设计与接口</h2><div class="checks">{rows}</div>{pinout}</section>')
 
-    reference_run = (meta_dir / design["layoutReferenceRun"]).resolve() if design.get("layoutReferenceRun") else None
-    if reference_run is None or reference_run == run_dir.resolve():   # 没有另一次运行可比：不出尺寸对照（自己比自己没有意义）
+    if not compare:
         return content
     reference_mm = json.loads((reference_run / "report.json").read_text(encoding="utf-8"))["boardMm"]
     max_dimension = max(*reference_mm, *board_mm)
@@ -550,6 +598,11 @@ def _passing_facts(facts):
             and re.fullmatch(r"全部通过（[1-9]\d* 项）", values.get("电源仿真", "")) is not None)
 
 
+def _model_label(entry):
+    label = _e(entry["model"])
+    return f'{label} · {_e(entry["issue"])}' if "issue" in entry else label
+
+
 def _model_choices(site, entries):
     """为同题的合格版本生成普通链接。整页跳转，同时切换几何、运行与制造资料。"""
     groups = {}
@@ -565,7 +618,7 @@ def _model_choices(site, entries):
             links = []
             for v in variants:
                 active = ' aria-current="page"' if v is current else ''
-                links.append(f'<a{active} href="../{_e(v["slug"])}/index.html">{_e(v["model"])}</a>')
+                links.append(f'<a{active} href="../{_e(v["slug"])}/index.html">{_model_label(v)}</a>')
             nav = ('<!--model-picker--><nav class="model-picker" aria-label="选择设计模型"><b>设计模型</b>'
                    + "".join(links) + '</nav><!--/model-picker-->')
             anchor = '<div class="hero-grid">'
@@ -602,6 +655,42 @@ def _external_load_replay(run_dir, case, original_report):
         return {name: (dest / name).read_bytes() for name in ("sim.md", "sim.cir", "sim.log")}
 
 
+NATIVE_VIEWS = [
+    ("pcb-3d.png", "嘉立创 3D", "嘉立创 EDA 专业版原生 3D 预览。器件外观取决于封装库中的模型。"),
+    ("pcb-native.png", "PCB 原图", "嘉立创 EDA 专业版 PCB 编辑器原始画布，保留工程的图层颜色和丝印。"),
+]
+LAYER_VIEWS = [
+    ("board_top.svg", "顶层示意", "顶层焊盘、走线与覆铜示意。丝印和外形为示意。"),
+    ("board_bottom.svg", "底层示意", "从顶面透视的底层走线与覆铜示意。"),
+    ("traces_top.svg", "顶层走线", "顶层走线中心线、焊盘和过孔。此视图隐藏铺铜。"),
+    ("traces_bottom.svg", "底层走线", "底层走线中心线，从顶面透视。此视图隐藏铺铜。"),
+]
+
+
+def _viewer(views):
+    """原生画布、3D 与分层示意图共用切换和缩放控件。"""
+    if not views:
+        return ""
+    primary, primary_label, note = views[0]
+    tabs = "".join(
+        f'<button type="button" data-layer="{name}" data-note="{_e(caption)}" aria-pressed="{str(i == 0).lower()}">{label}</button>'
+        for i, (name, label, caption) in enumerate(views)
+    )
+    return (f'<div class="viewer"><div class="board-window" id="board-window" tabindex="-1" role="region" aria-label="PCB 视图">'
+            f'<img id="board" src="{primary}" alt="{primary_label}"></div>'
+            f'<div><div class="toggle" role="group" aria-label="PCB 视图">{tabs}</div></div>'
+            f'<button class="board-zoom" id="board-zoom" type="button" aria-controls="board-window" aria-pressed="false">放大 4×</button>'
+            f'<a class="board-zoom" id="board-source" href="{primary}" target="_blank" rel="noopener">打开原图 ↗</a>'
+            f'<div class="vnote" id="vnote" aria-live="polite">{_e(note)}</div></div>')
+
+
+def _step_detail(step):
+    text = _e(step["summary"].replace("详见 sim/sim.md", "详见电源仿真逐项结果"))
+    if len(text) <= 600:
+        return text
+    return f'<details><summary>展开{_e(step["label"])}的明细和提示</summary>{text}</details>'
+
+
 def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     from .pcb_svg import write_board_svgs
     run_dir, meta_path, site = Path(run_dir), Path(meta_path), Path(site)
@@ -623,6 +712,9 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     load_evidence = None
     if "fullLoadCase" in meta:
         load_evidence = _external_load_replay(run_dir, meta["fullLoadCase"], run["report"])
+    native = meta.get("nativeViews")
+    if native:
+        originals = {name: (run_dir / name).read_bytes() for name, _, _ in NATIVE_VIEWS}
     out = site / "showcase" / slug
     if out.exists():
         shutil.rmtree(out)
@@ -662,34 +754,24 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         (meta.get("model", "") + (f" · {meta['effort']}" if meta.get("effort") else ""), " cu"), (layers_zh(layers), ""),
         (f"{r['boardMm'][0]:g} × {r['boardMm'][1]:g} mm" if r.get("boardMm") else "", ""), (meta.get("date", ""), "")] if t)
     views = []
+    if native:
+        for name, data in originals.items():
+            (out / name).write_bytes(data)
+        views.extend(NATIVE_VIEWS)
     if meta.get("showRoutedFirst"):
         routed_name = next(name for name, _ in imgs if name == "pcb_routed.png")
         views.append((routed_name, "布线总览", f"本次工程的布线图。{routed_caption(layers)}。"))
     if boards:
-        views.extend([
-            ("board_top.svg", "顶层示意", "顶层焊盘、走线、地铜与丝印的示意图。"),
-            ("board_bottom.svg", "底层示意", "从顶面透视的底层走线与地铜示意图。"),
-            ("traces_top.svg", "顶层走线", "实际回读的走线中心线、焊盘与过孔。放大可查看短倒角。"),
-            ("traces_bottom.svg", "底层走线", "从顶面透视的底层走线中心线。放大可查看短倒角。"),
-        ])
-    viewer = ""
-    if views:
-        primary, primary_label, note = views[0]
-        tabs = "".join(
-            f'<button type="button" data-layer="{name}" data-note="{_e(caption)}" aria-pressed="{str(i == 0).lower()}">{label}</button>'
-            for i, (name, label, caption) in enumerate(views)
-        )
-        viewer = (f'<div class="viewer"><div class="board-window" id="board-window" tabindex="-1" role="region" aria-label="PCB 视图">'
-                  f'<img id="board" src="{primary}" alt="{primary_label}"></div>'
-                  f'<div><div class="toggle" role="group" aria-label="PCB 视图">{tabs}</div></div>'
-                  f'<button class="board-zoom" id="board-zoom" type="button" aria-controls="board-window" aria-pressed="false">放大 4×</button>'
-                  f'<div class="vnote" id="vnote">{_e(note)}</div></div>')
+        views.extend(LAYER_VIEWS)
+    viewer = _viewer(views)
+    review = meta.get("review")
+    summary = review["summary"] if review else _reply(facts, layers)
     hero = (f'<div class="hero-grid"><div><div class="crumb"><a href="../../index.html#showcase">全部展示</a> / {_e(meta["title"])}</div>'
             f'<h1 class="entry">{_e(meta["title"])}</h1><div class="chips">{chips}</div>'
             f'<div class="chat"><div class="msg user"><small>{_e(meta.get("wishLabel") or "用户")}</small>{_e(meta["wish"])}</div>'
             + "".join(f'<div class="msg {"user" if d.get("role") == "user" else "bot"}"><small>{_e("用户" if d.get("role") == "user" else (meta.get("model") or "Agent"))}</small>'
                       f'{_e(d["text"])}</div>' for d in meta.get("dialog") or [])
-            + f'<div class="msg bot"><small>EasyBoard 运行摘要</small>{_e(_reply(facts, layers))}</div></div></div>'
+            + f'<div class="msg bot"><small>EasyBoard 运行摘要</small>{_e(summary)}</div></div></div>'
             f'{viewer}</div>')
 
     kpis = "".join(f'<div class="kpi{" good" if good(v) else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div>'
@@ -697,12 +779,17 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     placement_note = _placement_html(placement) if placement else ""
     body = f'<div class="wrap band"><div class="grid">{kpis}</div>{placement_note}</div>'
 
+    if review:
+        body += (f'<aside class="wrap review-note"><strong>{_e(review["title"])}</strong><p>{_e(review["detail"])}</p>'
+                 f'<a href="../../assets/{slug}/index.html">查看改线前后对照与复核记录 →</a></aside>')
+
     sim_file = run_dir / "sim" / "sim.md"
     if sim_file.is_file():
         for name in ("sim.cir", "sim.log"):
             shutil.copy2(sim_file.parent / name, out / name)
         text = sim_file.read_text(encoding="utf-8").replace("模型见 sim.cir，ngspice 输出见 sim.log。",
                      "[SPICE 输入](sim.cir) · [ngspice 原始输出](sim.log)")
+        text = re.sub(r"^引擎：.*/ngspice$", "引擎为 ngspice", text, flags=re.M)
         (out / "power-simulation.md").write_text(text, encoding="utf-8")
         body += '<section class="wrap"><h2>电源仿真</h2><p class="sub"><a href="power-simulation.md">查看这块板的 ngspice 逐项结果与建模假设</a> · <a href="sim.cir">SPICE 输入</a> · <a href="sim.log">求解器输出</a>。板级通信、温升与热插拔仍需样机验证。</p></section>'
     if load_evidence is not None:
@@ -723,8 +810,8 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
                      for k, v in arows if v not in (None, ""))
     notes = "".join(f"<li>{_e(n)}</li>" for n in meta.get("notes") or [])
     if atiles:
-        body += (f'<section class="wrap"><h2>Agent 怎么做的</h2><p class="sub">模型只负责理解需求、选型和写设计规格；画图、核对、仿真、排布布线、出下单文件由固定程序完成，'
-                 f'每一步把结果回读核对，出错就把原因交回模型。</p><div class="agent">{atiles}</div>'
+        method = review["method"] if review else "模型理解需求、选型和编写设计规格，调用 EasyBoard 画图、仿真、排布布线、逐步核对和导出下单文件。"
+        body += (f'<section class="wrap"><h2>Agent 怎么做的</h2><p class="sub">{_e(method)}</p><div class="agent">{atiles}</div>'
                  + (f'<ul class="notes">{notes}</ul>' if notes else "") + "</section>")
     if len(schematics) == 1:
         name, caption = schematics[0]
@@ -733,8 +820,11 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     elif schematics:
         figures = "".join(f'<figure><img src="{n}" alt="{c}" loading="lazy"><figcaption>{c}</figcaption></figure>'
                           for n, c in schematics)
+        gallery = f'<div class="two">{figures}</div>'
+        if len(schematics) > 6:
+            gallery = f'<details><summary>展开 {len(schematics)} 页原理图</summary>{gallery}</details>'
         body += ('<section class="wrap"><h2>原理图</h2><p class="sub">按功能块分区绘制，回读网表逐脚核对。点图放大。</p>'
-                 f'<div class="two">{figures}</div></section>')
+                 f'{gallery}</section>')
     if imgs:
         body += ('<section class="wrap"><h2>工程视图</h2><p class="sub">程序生成的排布与布线检查图，与编辑器读回的数据一致。点图放大。</p><div class="two">'
                  + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in imgs) + "</div></section>")
@@ -753,7 +843,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     for ph, ss in groups:
         ok = sum(1 for s in ss if s["ok"])
         rows = "".join(f'<div class="step"><div class="ic{"" if s["ok"] else " bad"}">{"✓" if s["ok"] else "✗"}</div><div class="lb">{_e(s["label"])}</div>'
-                       f'<div class="tm num">{s["seconds"]:.1f} s</div><div class="sm">{_e(s["summary"])}</div></div>' for s in ss)
+                       f'<div class="tm num">{s["seconds"]:.1f} s</div><div class="sm">{_step_detail(s)}</div></div>' for s in ss)
         ph_html += f'<div class="phase"><header>{_e(ph)}<span>{ok}/{len(ss)} 通过 · {sum(s["seconds"] for s in ss):.1f} 秒</span></header>{rows}</div>'
     total = sum(s["seconds"] for s in run["steps"])
     release_note = "下单文件由一次独立的发版运行导出，记录附在各阶段之后。" if run["releaseSteps"] else ""
@@ -763,10 +853,12 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         rows = "".join(f"<tr><td class='wrap'>{_e(', '.join(b.get('refs') or []))}</td><td>{_e(b.get('value') or b.get('comment', ''))}</td>"
                        f"<td>{_e(b.get('footprint', ''))}</td><td class='mono'>{_e(b.get('lcsc', ''))}</td><td class='num'>{_e(b.get('quantity', ''))}</td></tr>"
                        for b in run["bom"])
-        body += ('<section class="wrap"><h2>物料清单</h2><p class="sub">立创编号逐个核对过型号、封装与基础库 / 扩展库。</p><div class="scroll"><table><thead><tr>'
+        body += ('<section class="wrap"><h2>物料清单</h2><p class="sub">来自同版工程导出的 BOM，按立创编号汇总。</p><div class="scroll"><table><thead><tr>'
                  f'<th>位号</th><th>值 / 型号</th><th>封装</th><th>立创编号</th><th>数量</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
     if files:
-        body += ('<section class="wrap" id="files"><h2>下单文件</h2><p class="sub">导出后核对过：层齐全、BOM 与规格一致、坐标在板框内、IPC 网表与规格一致。</p><div class="files">'
+        heading = "工程复核文件" if review else "下单文件"
+        notice = review["fileNote"] if review else "已核对铜层、BOM、坐标及 IPC 网表。"
+        body += (f'<section class="wrap" id="files"><h2>{heading}</h2><p class="sub">{_e(notice)}</p><div class="files">'
                  + "".join(f'<a class="file" href="{_e(n)}" download><i>{_ext(n)}</i><div>{_e(n)}<small>{sz / 1024:.0f} KB</small></div></a>' for n, sz in files)
                  + "</div></section>")
     links = [f'<a href="{n}">{c} PNG</a>' for n, c in schematics]      # 本页自带的原理图各页：一定有效
@@ -781,7 +873,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
         else:
             import sys
             print(f"警告：{design['sourceDir']}/release 与本次运行导出的下单文件不一致（不是同一版），不放该目录的链接", file=sys.stderr)
-    if design is not None and links:
+    if design is not None and links and not review:
         body += '<p class="wrap">' + " · ".join(links) + "</p>"
     body += ('<section class="wrap"><h2>自己试一下</h2><p class="sub">需要嘉立创 EDA 专业版桌面客户端（保持打开）与 Python 3.10+。</p><pre><code>'
              f'git clone {REPO}.git && cd easyboard\n'
@@ -795,6 +887,8 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
              "boardMm": r.get("boardMm"), "layers": layers, "facts": facts, "steps": len(run["steps"]),
              "thumb": views[0][0] if views else ("pcb_routed.png" if (out / "pcb_routed.png").exists() else None),
              "order": meta.get("order", 0)}
+    if review:
+        entry["scope"] = review["title"]
     if placement:
         entry["placement"] = placement
     if "family" in meta:
@@ -808,7 +902,7 @@ def _showcase_order(entry):
     """题号决定首页位置，模型的展示优先级只决定同题默认版本。"""
     demo = re.match(r"demo([0-9]+)(?:-|$)", entry["slug"])
     number = int(demo[1]) if demo else float("inf")
-    return number, -entry.get("order", 0), entry.get("date") or "", entry["slug"]
+    return number, "issue" in entry, -entry.get("order", 0), entry.get("date") or "", entry["slug"]
 
 
 def build_index(site: Path) -> Path:
@@ -851,9 +945,10 @@ def build_index(site: Path) -> Path:
         e = variants[0]
         fact = {k: v for k, v, _ in e.get("facts") or []}
         meta_line = " · ".join(x for x in [f"{e['boardMm'][0]:g} × {e['boardMm'][1]:g} mm" if e.get("boardMm") else None,
-                                           f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, fact.get("闭环步骤"), e.get("date"), fact.get("满载复核")] if x)
-        img = f'<div class="pic"><img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])}" loading="lazy"></div>' if e.get("thumb") else ""
-        mchip = "".join(f'<span class="chip cu">{_e(v["model"])}</span>' for v in variants if v.get("model"))
+                                           f"DRC {fact['PCB DRC']}" if fact.get("PCB DRC") else None, fact.get("闭环步骤"), e.get("date"), fact.get("满载复核"), e.get("scope")] if x)
+        pic = "pic native" if e.get("thumb") == "pcb-3d.png" else "pic"
+        img = f'<div class="{pic}"><img src="showcase/{e["slug"]}/{e["thumb"]}" alt="{_e(e["title"])}" loading="lazy"></div>' if e.get("thumb") else ""
+        mchip = "".join(f'<span class="chip cu">{_model_label(v)}</span>' for v in variants if v.get("model"))
         cards += (f'<a class="card" href="showcase/{e["slug"]}/index.html">{img}<div class="body">'
                   f'<div>{mchip}<span class="chip">{layers_zh(e.get("layers") or 2)}</span></div>'
                   f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
@@ -861,7 +956,12 @@ def build_index(site: Path) -> Path:
     placement_intro = ""
     if any("placement" in e for e in entries):
         placement_intro = "标注坐标来源的版本均由模型调用 EasyBoard 自动摆放，无人工摆放。模型给定和脚本计算分别统计规格中已有坐标、由排布脚本计算坐标的器件数。"
-    body += (f'<section class="wrap" id="showcase"><h2>展示</h2><p class="sub">{placement_intro}各版均通过原生 PCB DRC 和常规电源仿真。额外满载工况及预算偏差见详情。有多个模型版本的题目，可在详情页切换板图、指标与下单包。</p>'
+    gallery = ""
+    if families and all(group[0].get("thumb") == "pcb-3d.png" for group in families):
+        gallery = ('<div class="toggle" role="group" aria-label="切换展示封面">'
+                   '<button type="button" data-gallery="pcb-3d.png" aria-pressed="true">嘉立创 3D</button>'
+                   '<button type="button" data-gallery="pcb-native.png" aria-pressed="false">PCB 原图</button></div>')
+    body += (f'<section class="wrap" id="showcase"><div class="show-head"><h2>展示</h2>{gallery}</div><p class="sub">{placement_intro}详情页可以切换嘉立创原生 3D、PCB 原图和分层走线。DRC 和直流仿真结果按版本列出，插拔空间、满载工况与样机验证请看各版说明。</p>'
              + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
     body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
              + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")

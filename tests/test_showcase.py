@@ -180,6 +180,37 @@ class ShowcaseTest(unittest.TestCase):
             self.assertEqual(replay.call_args.args[1], case)
             self.assertEqual(page.read_text(), "正在复核")
 
+    def test_native_previews_and_model_review(self):
+        from easyboard.showcase import build_index
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.make_run(root)
+            site, meta = root / "site", root / "meta.json"
+            data = {"title": "扩展板", "wish": "双口 USB", "family": "hub", "nativeViews": True}
+            for model, slug, order in [("Luna", "demo6-luna", 8), ("DeepSeek", "demo6-ds", 5)]:
+                meta.write_text(json.dumps(dict(data, model=model, slug=slug, order=order)))
+                for name in ["pcb-3d.png", "pcb-native.png"]:
+                    (run / name).write_bytes((slug + name).encode())
+                page = build_entry(run, meta, site)
+                markup = page.read_text()
+                self.assertIn('id="board" src="pcb-3d.png"', markup)
+                self.assertIn('data-layer="pcb-native.png"', markup)
+                self.assertIn('id="board-source" href="pcb-3d.png"', markup)
+                for name in ["pcb-3d.png", "pcb-native.png"]:
+                    self.assertEqual((page.parent / name).read_bytes(), (slug + name).encode())
+            entry = site / "showcase/demo6-luna/entry.json"
+            entry.write_text(json.dumps(dict(json.loads(entry.read_text()), issue="插口待修")))
+            build_index(site)
+            self.assertIn('src="showcase/demo6-ds/pcb-3d.png"', (site / "index.html").read_text())
+            self.assertIn("Luna · 插口待修", page.read_text())
+            self.assertIn('data-gallery="pcb-native.png"', (site / "index.html").read_text())
+            published = page.read_bytes()
+            (run / "pcb-native.png").unlink()
+            with self.assertRaises(FileNotFoundError):
+                build_entry(run, meta, site)
+            self.assertEqual(page.read_bytes(), published)
+
     def test_bad_slug_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

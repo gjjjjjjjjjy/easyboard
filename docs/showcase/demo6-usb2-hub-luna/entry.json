@@ -52,11 +52,12 @@
     ]
   ],
   "steps": 31,
-  "thumb": "board_top.svg",
+  "thumb": "pcb-3d.png",
   "order": 9.1,
   "family": "demo6",
   "placement": {
     "model": 33,
     "script": 21
-  }
+  },
+  "issue": "插口待修"
 }

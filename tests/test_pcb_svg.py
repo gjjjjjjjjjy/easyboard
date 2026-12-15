@@ -77,6 +77,30 @@ class PcbSvgTest(unittest.TestCase):
             self.assertEqual((g["lines"][0]["x0"], g["lines"][0]["y0"]), (80, 150))
             self.assertEqual(g["pours"][0]["rect"][:2], [10, 10])
 
+    def test_local_reroute_draws_complete_final_copper_with_cutouts_and_spokes(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = make_run(Path(d))
+            steps = run / "steps"
+            (steps / "24_pcb_reroute.json").write_text(json.dumps({"input": {"mode": "local"}, "output": {"delta": {}}}))
+            (steps / "20_pcb_pads.json").write_text(json.dumps({"output": {"count": 1}}))
+            pads = json.loads((steps / "20_pcb_apply.json").read_text())["output"]["pads"]
+            data = json.loads((steps / "24_pcb_route.json").read_text())["output"]["routed"]
+            data.update(pads=pads, outline=[10, 20, 410, 320], fills=[
+                {"layer": 1, "fill": True, "polygon": [[2, 3, "L", 8, 3, 8, 9, 2, 9], [3, 4, "L", 5, 4, 5, 6]]},
+                {"layer": 2, "fill": False, "lineWidth": 0.65, "polygon": [[3, 4, "L", 4, 4]]},
+            ])
+            (run / "critical-copper.json").write_text(json.dumps(data))
+            g = load_geometry(run)
+            self.assertEqual(len(g["vias"]), 1)
+            self.assertEqual(len(g["lines"]), len(data["lines"]))
+            self.assertEqual(g["pads"]["R1"]["pads"][0]["x"], 70)
+            top, bottom = render_svg(g, 1), render_svg(g, 2)
+            self.assertIn('M10,10 70,10 70,70 10,70ZM20,20 40,20 40,40Z', top)
+            self.assertIn('fill-rule="evenodd"', top)
+            self.assertNotIn('fill-rule="evenodd"', bottom)
+            self.assertIn('d="M20,20 30,20"', bottom)
+            self.assertIn('stroke-width="6.5"', bottom)
+
     def test_missing_data_returns_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "steps").mkdir()
