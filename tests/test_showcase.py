@@ -220,6 +220,36 @@ class ShowcaseTest(unittest.TestCase):
             self.assertEqual(replay.call_args.args[1], case)
             self.assertEqual(page.read_text(), "正在复核")
 
+    def test_design_showcase_keeps_original_request_and_final_findings(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.make_run(root)
+            report = run / "report.json"
+            data = json.loads(report.read_text())
+            data["steps"].append({"name": "pcb_reroute", "ok": True, "summary": "修复过程中的局部走线"})
+            data["release"] = {"ok": True, "files": [], "warnings": [{"message": "核对连接器外形"}]}
+            data["schematicOverlaps"] = {"pages": 3}
+            data["schematicDrc"] = {"items": 2, "errors": 0}
+            report.write_text(json.dumps(data))
+            meta = root / "meta.json"
+            wish = "做一块便携记录仪。存到卡里，固件另做。"
+            review = {"title": "硬件设计", "method": "DeepSeek 通过 DSH 完成。", "summary": "设计完成。", "detail": "样机待测。"}
+            meta.write_text(json.dumps({"slug": "logger", "title": "记录仪", "wish": wish, "model": "DeepSeek",
+                                        "host": "DeepSeek Harness", "showProcess": False, "review": review}))
+            page = build_entry(run, meta, root / "site")
+            html = page.read_text()
+            index = (root / "site/index.html").read_text()
+            for content in (html, index):
+                self.assertIn(wish, content)
+                self.assertIn("DeepSeek", content)
+                self.assertNotIn("修复过程", content)
+                self.assertNotIn("改线前后", content)
+            self.assertIn("3 页", html)
+            self.assertIn("核对连接器外形", html)
+            self.assertIn('id="verification"', html)
+            self.assertNotIn('href="../../assets/logger/', html)
+            self.assertNotIn('class="phases"', html)
+
     def test_native_previews_and_model_review(self):
         from easyboard.showcase import build_index
 

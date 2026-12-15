@@ -7,7 +7,7 @@
   · 公开前去掉本机信息：本机用户目录换成 ~，运行目录前缀去掉。
   · meta.json：{slug, title, wish, dialog?（原话之后、结果之前的确认问答：[{role: user|agent, text}]）, releaseRun?（下单文件由另一次 release 运行导出时给出其运行目录）, wishLabel?（默认「用户」；不是用户原话时写明出处，如「需求（取自设计规格）」）, model, effort?, host?, date?,
                 stats?: {turns, steps, tokens, cacheHit, tokPerSec, minutes | duration}, order?（Demo 按编号升序，同题版本和未编号项目按 order 从大到小排列）,
-                placementRun?（沿用摆位的原排布运行目录）, automaticPlacement?（确认无人工摆放的展示）, nativeViews?（使用同次运行目录下的 pcb-3d.png 和 pcb-native.png）, review?（原板复核说明及专题页）, showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
+                placementRun?（沿用摆位的原排布运行目录）, automaticPlacement?（确认无人工摆放的展示）, nativeViews?（使用同次运行目录下的 pcb-3d.png 和 pcb-native.png）, review?（复核说明及专题页）, showProcess?（默认展示运行步骤与改线对照，设为 false 时只列最终结果和发版提示）, showRoutedFirst?（首图与首页缩略图使用运行导出的布线图）, design?: {rows, pins?, sourceDir, layoutReferenceRun, layoutNote}, notes?: [..], screenshots?: [{path, caption}]}；路径相对 meta.json 所在目录。
 """
 from __future__ import annotations
 
@@ -138,14 +138,20 @@ def load_run(run_dir: Path, release_run: Path | None = None, placement_run: Path
             "placed": len(placed), "layers": layer_count(report)}
 
 
-def _facts(run: dict) -> list[tuple[str, str, str]]:
+def _facts(run: dict, *, show_process: bool = True) -> list[tuple[str, str, str]]:
     """（标题，数值，说明）。"""
     r, by = run["report"], run["by"]
     steps = run["steps"]
     count = sum(1 for step in steps if step["ok"])
     seconds = sum(step["seconds"] for step in steps)
     scope = "局部修订验收" if "native_local_revision" in by else "本次运行"
-    out = [("闭环步骤", f"{count}/{len(steps)} 通过", f"{scope} · {seconds:.0f} 秒")]
+    out = []
+    if show_process:
+        out.append(("闭环步骤", f"{count}/{len(steps)} 通过", f"{scope} · {seconds:.0f} 秒"))
+    elif "schematicOverlaps" in r and "items" in r["schematicDrc"]:
+        drc = r["schematicDrc"]
+        out.append(("原理图", f'{r["schematicOverlaps"]["pages"]} 页',
+                    f'原理图 DRC 共 {drc["items"]} 条记录，含 {drc["errors"]} 个错误'))
     mm = r.get("boardMm")
     if mm:
         out.append(("板框", f"{mm[0]:g} × {mm[1]:g} mm", "编辑器读回的 PCB 板框"))
@@ -718,6 +724,32 @@ def _step_detail(step):
     return f'<details><summary>展开{_e(step["label"])}的明细和提示</summary>{text}</details>'
 
 
+def _verification(run: dict, show_process: bool) -> str:
+    if not show_process:
+        warnings = run["report"]["release"]["warnings"]
+        items = "".join(f'<li>{_e(sanitize(w["message"]))}</li>' for w in warnings)
+        return (f'<section class="wrap" id="verification"><h2>发版提示</h2>'
+                f'<details><summary>查看 {len(warnings)} 条核对提示</summary><ul class="notes">{items}</ul></details></section>')
+    # 闭环步骤，按阶段分组（保持原顺序）
+    groups: list[tuple[str, list]] = []
+    for s in run["steps"] + run["releaseSteps"]:
+        ph = next((p for p, names in PHASES if s["name"] in names), "其他")
+        if groups and groups[-1][0] == ph:
+            groups[-1][1].append(s)
+        else:
+            groups.append((ph, [s]))
+    ph_html = ""
+    for ph, ss in groups:
+        ok = sum(1 for s in ss if s["ok"])
+        rows = "".join(f'<div class="step"><div class="ic{"" if s["ok"] else " bad"}">{"✓" if s["ok"] else "✗"}</div><div class="lb">{_e(s["label"])}</div>'
+                       f'<div class="tm num">{s["seconds"]:.1f} s</div><div class="sm">{_step_detail(s)}</div></div>' for s in ss)
+        ph_html += f'<div class="phase"><header>{_e(ph)}<span>{ok}/{len(ss)} 通过 · {sum(s["seconds"] for s in ss):.1f} 秒</span></header>{rows}</div>'
+    total = sum(s["seconds"] for s in run["steps"])
+    release_note = "下单文件由一次独立的发版运行导出，记录附在各阶段之后。" if run["releaseSteps"] else ""
+    return (f'<section class="wrap" id="verification"><h2>闭环验证</h2><p class="sub">{len(run["steps"])} 步，程序执行共 {total:.0f} 秒。'
+            f'{release_note}</p><div class="phases">{ph_html}</div></section>')
+
+
 def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     from .pcb_svg import write_board_svgs
     run_dir, meta_path, site = Path(run_dir), Path(meta_path), Path(site)
@@ -733,7 +765,8 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     placement = None
     if meta.get("automaticPlacement") and run["placed"]:
         placement = {"model": run["pinned"], "script": run["placed"] - run["pinned"]}
-    facts = _facts(run)
+    show_process = meta.get("showProcess", True)
+    facts = _facts(run, show_process=show_process)
     if run["report"].get("ok") is not True or not _passing_facts(facts):
         raise ValueError("公开展示需要本次设计成功、原生 PCB DRC 为零、同版电源仿真实际检查全部通过")
     load_evidence = None
@@ -760,7 +793,8 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
             shutil.copy2(run_dir / name, out / name)
             imgs.append((name, cap.format(routed=routed_caption(layers))))
     shots = []
-    for i, sh in enumerate(meta.get("screenshots") or []):
+    screenshots = meta.get("screenshots", []) if show_process else []
+    for i, sh in enumerate(screenshots):
         src = (meta_path.parent / sh["path"]).resolve()
         if src.exists():
             dst = f"shot{i + 1}{src.suffix.lower()}"
@@ -807,8 +841,10 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     body = f'<div class="wrap band"><div class="grid">{kpis}</div>{placement_note}</div>'
 
     if review:
+        link = (f'<a href="../../assets/{slug}/index.html">查看改线前后对照与复核记录 →</a>'
+                if show_process else '<a href="#verification">查看发版提示 →</a>')
         body += (f'<aside class="wrap review-note"><strong>{_e(review["title"])}</strong><p>{_e(review["detail"])}</p>'
-                 f'<a href="../../assets/{slug}/index.html">查看改线前后对照与复核记录 →</a></aside>')
+                 f'{link}</aside>')
 
     sim_file = run_dir / "sim" / "sim.md"
     if sim_file.is_file():
@@ -858,24 +894,7 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     if shots:
         body += ('<section class="wrap"><h2>过程截图</h2><div class="two">'
                  + "".join(f'<figure><img src="{n}" alt="{_e(c)}" loading="lazy"><figcaption>{_e(c)}</figcaption></figure>' for n, c in shots) + "</div></section>")
-    # 闭环步骤，按阶段分组（保持原顺序）
-    groups: list[tuple[str, list]] = []
-    for s in run["steps"] + run["releaseSteps"]:
-        ph = next((p for p, names in PHASES if s["name"] in names), "其他")
-        if groups and groups[-1][0] == ph:
-            groups[-1][1].append(s)
-        else:
-            groups.append((ph, [s]))
-    ph_html = ""
-    for ph, ss in groups:
-        ok = sum(1 for s in ss if s["ok"])
-        rows = "".join(f'<div class="step"><div class="ic{"" if s["ok"] else " bad"}">{"✓" if s["ok"] else "✗"}</div><div class="lb">{_e(s["label"])}</div>'
-                       f'<div class="tm num">{s["seconds"]:.1f} s</div><div class="sm">{_step_detail(s)}</div></div>' for s in ss)
-        ph_html += f'<div class="phase"><header>{_e(ph)}<span>{ok}/{len(ss)} 通过 · {sum(s["seconds"] for s in ss):.1f} 秒</span></header>{rows}</div>'
-    total = sum(s["seconds"] for s in run["steps"])
-    release_note = "下单文件由一次独立的发版运行导出，记录附在各阶段之后。" if run["releaseSteps"] else ""
-    body += (f'<section class="wrap" id="verification"><h2>闭环验证</h2><p class="sub">{len(run["steps"])} 步，程序执行共 {total:.0f} 秒。'
-             f'{release_note}</p><div class="phases">{ph_html}</div></section>')
+    body += _verification(run, show_process)
     if run["bom"]:
         rows = "".join(f"<tr><td class='wrap'>{_e(', '.join(b.get('refs') or []))}</td><td>{_e(b.get('value') or b.get('comment', ''))}</td>"
                        f"<td>{_e(b.get('footprint', ''))}</td><td class='mono'>{_e(b.get('lcsc', ''))}</td><td class='num'>{_e(b.get('quantity', ''))}</td></tr>"
