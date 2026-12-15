@@ -49,9 +49,10 @@ def load_geometry(run: Path) -> dict | None:
     routed = rout.get("routed") or {}
     lines, vias = routed.get("lines") or [], routed.get("vias") or []
     ox, oy = (0.0, 0.0)
-    local = reroute is not None and rin.get("mode") == "local"
+    revision = _step(run, "native_local_revision") is not None
+    local = revision or (reroute is not None and rin.get("mode") == "local")
     fills = []
-    if reroute is not None:
+    if revision or reroute is not None:
         if local:
             # 局部改线步骤只记录变更，整板及实铺轮廓以改线后的编辑器回读为准。
             readback = json.loads((run / "critical-copper.json").read_text(encoding="utf-8"))
@@ -67,6 +68,10 @@ def load_geometry(run: Path) -> dict | None:
         pads = {ref: {**c, "x": c["x"] - ox, "y": c["y"] - oy,
                       "pads": [{**q, "x": q["x"] - ox, "y": q["y"] - oy} for q in c["pads"]]}
                 for ref, c in readback["pads"].items()}
+        if revision:
+            assembly = _step(run, "native_assembly")["output"]
+            for ref, part in assembly["connectors"].items():
+                pads[ref]["mountLayer"] = part["layer"]
         rp = {} if local else _load(run / "routing_plan.json") or {}
         rin = {"pours": rp.get("pours", {}).get("pours", []), "pourNet": rp.get("groundNet"),
                "diameterMil": rp.get("groundVias", {}).get("diameterMil")}
@@ -210,11 +215,15 @@ def render_svg(g: dict, layer: int = 1, labels: bool = True) -> str:
                                                        for s in g["slots"] if s.get("kind") == "circle") + "</g>")
     # 丝印：器件外框（焊盘外接框外扩）与位号；文字不随坐标翻转，单独放
     silk, texts = [], []
-    if layer == 1 and labels:
+    if labels:
         fs = max(min(W, H) * 0.03, 22)
         boxes = {}
         for ref, c in sorted(g["pads"].items()):
-            ps = [q for q in c["pads"] if q.get("tht") or q.get("layer", 1) == 1]
+            # 插件的通孔在两面都有铜，器件外框和位号只标在装配面。
+            side = 2 if c.get("mountLayer") == 2 else 1
+            if side != layer:
+                continue
+            ps = [q for q in c["pads"] if q.get("tht") or q.get("layer", 1) == layer]
             if not ps:
                 continue
             xs = [q["x"] + s * (q["w"] if round((q.get("rot") or 0) / 90) % 2 == 0 else q["h"]) / 2 for q in ps for s in (-1, 1)]

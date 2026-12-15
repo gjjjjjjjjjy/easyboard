@@ -43,6 +43,46 @@ class ShowcaseTest(unittest.TestCase):
         step["summary"] = "全部通过（4 项）；详见 sim/sim.md"
         self.assertEqual(value("电源仿真"),"全部通过（4 项）")
 
+    def test_local_revision_uses_native_copper_and_mount_side(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.make_run(root)
+            steps = run / "steps"
+            steps.mkdir()
+            p = run / "report.json"
+            data = json.loads(p.read_text())
+            del data["boardMm"]
+            data["simulation"]["loadCoverage"] = {"VBUS_A1": {"externalMa": 500}, "VBUS_A2": {"externalMa": 500}}
+            drc = {"state": "passed", "totalCount": 0}
+            data["pcbDrc"] = drc
+            data["steps"].append({"name": "native_local_revision", "ok": True, "summary": "原板已保存"})
+            p.write_text(json.dumps(data))
+            detail = dict(drc, failedItems=0, violations=[], groups=[{"name": "Connection Error", "count": 0}])
+            record = steps / "01_native_local_revision.json"
+            record.write_text(json.dumps({"output": {"saved": True, "drc": detail}}))
+            (steps / "02_native_assembly.json").write_text(json.dumps({"output": {"connectors": {"J3": {"layer": 2}}}}))
+            pad = {"num": "1", "x": 400, "y": 310, "w": 32, "h": 32, "tht": True}
+            readback = {"outline": [10, 20, 1010, 820], "copper": [1, 15, 16, 2], "fills": [], "vias": [], "lines": [],
+                        "pads": {"J3": {"x": 400, "y": 310, "pads": [pad]}}}
+            (run / "critical-copper.json").write_text(json.dumps(readback))
+            (run / "spec.json").write_text(json.dumps({"pcb": {"placement": {"J3": {"atMm": [10, 8]}}}}))
+            meta = root / "meta.json"
+            meta.write_text(json.dumps({"slug": "revised", "title": "修订", "wish": "USB", "automaticPlacement": True}))
+            page = build_entry(run, meta, root / "site")
+            entry = json.loads((page.parent / "entry.json").read_text())
+            self.assertEqual(entry["layers"], 4)
+            self.assertIn("局部修订验收", page.read_text())
+            self.assertIn("VBUS_A1 500 mA、VBUS_A2 500 mA", page.read_text())
+            self.assertEqual(entry["boardMm"], [25.4, 20.3])
+            self.assertEqual(entry["placement"], {"model": 1, "script": 0})
+            self.assertNotIn(">J3</text>", (page.parent / "board_top.svg").read_text())
+            self.assertIn(">J3</text>", (page.parent / "board_bottom.svg").read_text())
+            for field, value in (("totalCount", 1), ("state", "failed"), ("failedItems", 1),
+                                 ("violations", [{"errorType": "No Connection"}]), ("groups", [])):
+                record.write_text(json.dumps({"output": {"saved": True, "drc": {**detail, field: value}}}))
+                with self.assertRaisesRegex(ValueError, "DRC"):
+                    build_entry(run, meta, root / "site")
+
     def test_model_versions_and_rejected_candidate(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);run=self.make_run(root);meta=root/"meta.json";site=root/"site"

@@ -22,6 +22,7 @@ REPO = "https://github.com/gjjjjjjjjjy/easyboard"
 TAGS = ["#嘉立创EDA AI生态热身赛", "#嘉立创EDA CLI API AI硬件开发工具生态热身赛"]
 
 STEP_LABELS = {
+    "native_local_revision": "原板局部修订", "native_assembly": "装配方向与间距",
     "lint": "规格检查", "environment": "运行环境", "claim_session": "占用编辑器会话", "create_project": "新建工程",
     "find_board": "定位板子", "project_tree": "读取工程结构", "resolve_parts": "解析料号", "symbol_geometry": "读取符号几何",
     "pin_names": "引脚名核对", "prepare_pages": "准备图页", "sch_scan": "扫描原理图", "plan_schematic": "规划原理图",
@@ -95,6 +96,23 @@ def load_run(run_dir: Path, release_run: Path | None = None, placement_run: Path
             rel_dir = release_run
             release_steps = [mk(s, release_run, "（单独运行）") for s in rr.get("steps", []) if s["name"] == "release"]
     by = {s["name"]: s for s in steps}
+    revision = "native_local_revision" in by
+    if revision:
+        # 原生局部修订用详细 DRC 总数，板框与层数取自导出前的实板回读。
+        (step_path,) = (run_dir / "steps").glob("*_native_local_revision.json")
+        output = json.loads(step_path.read_text(encoding="utf-8"))["output"]
+        detail, drc = output["drc"], report["pcbDrc"]
+        if (output["saved"] and detail["state"] == drc["state"] == "passed"
+                and detail["totalCount"] == drc["totalCount"] == 0
+                and detail["failedItems"] == 0 and detail["violations"] == []
+                and detail["groups"] and all(g["count"] == 0 for g in detail["groups"])):
+            drc["byCategory"] = {g["name"]: g["count"] for g in detail["groups"]}
+        else:
+            raise ValueError("原生局部修订未保存或 PCB DRC 明细未通过")
+        copper = json.loads((run_dir / "critical-copper.json").read_text(encoding="utf-8"))
+        report["stackup"] = {"copper": copper["copper"]}
+        x0, y0, x1, y1 = copper["outline"]
+        report["boardMm"] = [round(span * 0.0254, 1) for span in (x1 - x0, y1 - y0)]
     if "pcb_reroute" in by and "boardMm" not in report:
         from .pcb_svg import load_geometry
         geometry = load_geometry(run_dir)
@@ -112,6 +130,10 @@ def load_run(run_dir: Path, release_run: Path | None = None, placement_run: Path
     if placement_run is not None or plan.is_file():
         placed = json.loads(plan.read_text(encoding="utf-8"))["placements"]
     pinned = sum(x["rule"] in ("P0 指定坐标", "P1 提示坐标") for x in placed)
+    if revision:
+        placements = json.loads((run_dir / "spec.json").read_text(encoding="utf-8"))["pcb"]["placement"]
+        placed = list(copper["pads"])
+        pinned = sum("atMm" in placements[ref] for ref in placed if ref in placements)
     return {"report": report, "steps": steps, "by": by, "bom": bom, "relDir": rel_dir, "releaseSteps": release_steps, "pinned": pinned,
             "placed": len(placed), "layers": layer_count(report)}
 
@@ -122,7 +144,8 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
     steps = run["steps"]
     count = sum(1 for step in steps if step["ok"])
     seconds = sum(step["seconds"] for step in steps)
-    out = [("闭环步骤", f"{count}/{len(steps)} 通过", f"本次运行 · {seconds:.0f} 秒")]
+    scope = "局部修订验收" if "native_local_revision" in by else "本次运行"
+    out = [("闭环步骤", f"{count}/{len(steps)} 通过", f"{scope} · {seconds:.0f} 秒")]
     mm = r.get("boardMm")
     if mm:
         out.append(("板框", f"{mm[0]:g} × {mm[1]:g} mm", "编辑器读回的 PCB 板框"))
@@ -158,6 +181,10 @@ def _facts(run: dict) -> list[tuple[str, str, str]]:
                 if count:
                     verdict = count[0]
                     detail = detail.removeprefix(verdict + " · ")
+                    loads = [f"{net} {c['externalMa']:g} mA" for net, c in sim.get("loadCoverage", {}).items()
+                             if c.get("externalMa") is not None]
+                    if loads:
+                        detail = "直流工作点 · 外接负载 " + "、".join(loads)
         out.append(("电源仿真", verdict, detail))
     if run.get("placed"):
         out.append(("器件数量", f"{run['placed']} 件", ""))

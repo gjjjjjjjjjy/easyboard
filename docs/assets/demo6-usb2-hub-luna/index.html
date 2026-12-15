@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo 6 · 插口方向与布线复核 | EasyBoard</title>
+<link rel="stylesheet" href="../site.css">
+<style>
+body{background:#f6f6ef;color:#122c2b;font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:990px;margin:auto;padding:34px 24px 60px}
+main a{color:#08604b;text-decoration:underline;text-underline-offset:4px}
+header{padding:28px 32px;background:#093932;color:#fff;border-radius:20px}
+header div{font:600 13px/1.6 ui-monospace,monospace;letter-spacing:.06em;color:#ffe091}
+main h1{font-size:clamp(26px,4.5vw,42px);line-height:1.24;letter-spacing:-.03em;margin:14px 0 8px}
+main h2{font-size:22px;margin:0 0 8px;line-height:1.35}
+main p{margin:7px 0 14px}
+header p{color:#d5ebe3;margin-bottom:0}
+main section{margin-top:20px;padding:22px 24px;background:#fff;border-radius:18px;border:1px solid #dbe4db}
+main figure{background:#071e21;color:#fff;margin:0;overflow:hidden;border-radius:12px}
+main figure img{display:block;width:100%;background:#000;border:none;border-radius:0}
+main figcaption{color:#eee;text-align:left;background:#071e21;font-size:14px;line-height:1.55;padding:11px 14px}
+main figcaption strong{color:#ffe091;margin-right:.5em}
+main figcaption b{color:#94edc6;margin-right:.5em}
+main table{min-width:0;width:100%;border-collapse:collapse;text-align:left;font-size:15px;font-variant-numeric:tabular-nums}
+main th,main td{padding:10px 6px;white-space:normal;border-bottom:1px solid #dce7de}
+main th{color:#48635a;background:transparent}
+main li{margin:7px 0}main ul{margin:8px 0;padding-left:20px}
+.proof p.note{margin:12px 0 0;font-size:14px;color:#48635a}
+@media(max-width:640px){main{padding:12px}main section,header{padding:16px}main table{font-size:13px}main td,main th{padding:8px 2px}}
+</style>
+</head>
+<body>
+<main class="proof">
+<p><a href="../../showcase/demo6-usb2-hub-luna/index.html">← 返回 Demo 6 · GPT-6 Luna</a></p>
+<header>
+<div>DEMO 06 &nbsp; / &nbsp; GPT-6 LUNA</div>
+<h1>从板边看，插头能接进去吗？</h1>
+<p>旧版和修订版的 PCB DRC 都是 0。旧版两只 USB-A 的开口朝向板内，电容挡住了其中一条插入路径。Luna 保留了 60 × 60 mm 板框，在原工程调整装配面和走线。</p>
+</header>
+<section><h2>两只 USB-A 从底面安装</h2>
+<p>嘉立创原生 3D 预览。沿上板边看向插座，点击图片查看原图。</p>
+<div class="two">
+<figure><a href="usb-before.png"><img src="usb-before.png" alt="原板两只 USB-A 的背壳朝上板边"></a><figcaption><strong>修改前</strong>从板外只能看到金属后壳。</figcaption></figure>
+<figure><a href="usb-after.png"><img src="usb-after.png" alt="翻面后两只 USB-A 的开口朝向上板边"></a><figcaption><b>修改后</b>从板底装入，两个开口都朝向板外。</figcaption></figure>
+</div>
+<p class="note">J3 和 J4 中心距 20 mm。按 C3034180 的标称尺寸和实际孔位计算，外壳间距约 4.70 mm，开口伸出板边约 2.32 mm。插头包胶和机壳的配合还要用实物确认。</p>
+</section>
+<section><h2>电源端子从左侧进线</h2>
+<p>J1 保持顶面安装。修订后从板外接线，螺丝从上方拧紧。右侧 USB-C 在当前原生预览中缺少外壳模型，请对照 PCB 原图查看 J2。</p>
+<div class="two">
+<figure><a href="terminal-before.png"><img src="terminal-before.png" alt="原板从内侧观察 J1 的两个接线孔"></a><figcaption><strong>修改前</strong>进线孔朝向板内。</figcaption></figure>
+<figure><a href="terminal-after.png"><img src="terminal-after.png" alt="从板外观察修订后的电源端子"></a><figcaption><b>修改后</b>进线孔朝向左侧板边。</figcaption></figure>
+</div>
+</section>
+<section><h2>翻面之后，逐对复查 USB 走线</h2>
+<p>将坐标文件与实板焊盘逐一对照。两只 USB-A 的 1 脚接各自的 VBUS，2 脚为 D−，3 脚为 D+，4 脚接地。三对信号都走顶层，以内层 L2 为参考地，信号过孔为 0。</p>
+<table><thead><tr><th>路径</th><th>D+（mm）</th><th>D−（mm）</th><th>差值（mm）</th></tr></thead><tbody>
+<tr><td>J2 · A 面</td><td>20.3670</td><td>20.6184</td><td>0.2515</td></tr>
+<tr><td>J2 · B 面</td><td>19.0931</td><td>19.0931</td><td>0.0000</td></tr>
+<tr><td>J3</td><td>21.8484</td><td>21.8484</td><td>0.0000</td></tr>
+<tr><td>J4</td><td>22.8800</td><td>22.8800</td><td>0.0000</td></tr>
+</tbody></table>
+<p class="note">采用 EasyBoard 差分检查记录。Type-C 按两种插向分别扣除焊盘内部长度，下行按铜线中心线计长。差值先计算再舍入。按导出 Gerber 复查全线宽投影，除 USB-A 通孔焊盘自身的避空外，未发现额外参考地缺口。</p>
+<p><a href="impedance.json">查看原始差分及叠层数据</a> · <a href="../../showcase/demo6-usb2-hub-luna/pcb-native.png">打开原生 PCB 图</a></p>
+</section>
+<section><h2>本次验收的范围</h2>
+<ul>
+<li>重新打开原工程，原生 PCB DRC 为 0。四层 Gerber 与钻孔还原出 38 个网络，未发现开路或网络间短接。BOM、坐标和实际装配面逐件核对。</li>
+<li>双口同时各带 500 mA，直流仿真电压均为 5.028 V。复核目标叠层为 JLC04161H-3313，编辑器层厚与目标有差异。90 Ω 是设计目标，需与板厂确认并实测。</li>
+<li>U1 散热焊盘内有 4 个地过孔，需确认填孔及钢网。5 V 主干局部收窄到 9.8 mil，需结合并联铜面核算载流。C21 到 U1 的走线经过 C4 焊盘，局部去耦回路和晶振隔离仍需复核。样机验证还包括连接器配合、热插拔、温升和 USB 高速链路。</li>
+</ul>
+<p class="note">发版保留 15 条提示。三维画面全部取自嘉立创 EDA 专业版。原生 3D 反映封装模型，实物外形以实际料号与机械图为准。</p>
+</section>
+<p><a href="../../showcase/demo6-usb2-hub-luna/index.html#verification">查看验收记录与制造文件 →</a></p>
+</main></body></html>
