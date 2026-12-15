@@ -93,24 +93,24 @@ def _spoke_box_distance(a, b, rect) -> float:
     return math.hypot(dx, dy)
 
 
-def dense_spoke_widths(pads, ground, *, floor_mil):
-    """按同封装盘心到异网焊盘的距离求引线允许宽度。仅适配细间距多脚 SMT 的短地线。"""
+def dense_spoke_widths(pads, net, *, floor_mil, ceiling_mil=round(TRACK, 2)):
+    """按同封装盘心到异网焊盘的距离求引线允许宽度。仅适配细间距多脚 SMT 的短引线。"""
     widths = {}
     for ref, component in pads.items():
         lands = component["pads"]
         if len(lands) < 8:
             continue
-        obstacles = [_pad_box(p) for p in lands if p["net"] != ground]
+        obstacles = [_pad_box(p) for p in lands if p["net"] != net]
         if not obstacles:
             continue
         for pad in lands:
-            if pad["net"] != ground or pad.get("tht") or pad.get("layer", 1) != 1:
+            if pad["net"] != net or pad.get("tht") or pad.get("layer", 1) != 1:
                 continue
             start = pad["x"], pad["y"]
             radius = min(_spoke_box_distance(start, start, rect) for rect in obstacles) - TRACK_CLEAR
             # 原生引线端点按 0.01 mil 取整。保留取整余量，以 0.1 mil 向下量化。
             width = math.floor((radius * 2 - .02) * 10) / 10
-            if floor_mil <= width < round(TRACK, 2):
+            if floor_mil <= width < ceiling_mil:
                 widths[f"{ref}.{pad['num']}"] = width
     return widths
 

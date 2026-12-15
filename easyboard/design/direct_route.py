@@ -360,7 +360,8 @@ def _stub_candidates(e: dict, w: float, obs: "Obstacles") -> list:
 def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dict], ground_net: str | None,
                 ground_vias: list[dict] | None = None, via_dia: float = VIA_DIA, ground_track: float = TRACK_GROUND,
                 existing: list[dict] | None = None, signal_floor: float = SIGNAL_FLOOR,
-                existing_vias: list[dict] | None = None, trunk: set | None = None, slots: list[dict] | None = None) -> dict:
+                existing_vias: list[dict] | None = None, trunk: set | None = None, slots: list[dict] | None = None,
+                *, bypass_widths: dict | None = None) -> dict:
     """pads：位号 → {pads: [{num, x, y, w, h, rot, net}]}（绝对坐标）；props：以 PCB 网络名为键的属性
     （netclass.pcb_net_props 的结果，含 widthMil）。
     返回 {tracks, left, stats}。tracks 每条含 net、layer、width、points、shape、from、to。"""
@@ -386,6 +387,10 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
         e["trunk"] = a_ in trunk and b_ in trunk
         power = props.get(e["net"], {}).get("kind") == "power"
         e["entry"] = power and bool(CONNECTOR.match(a_[0]) or CONNECTOR.match(b_[0])) and not e["sameRef"]
+        if bypass_widths and power and e["length"] <= NECK_LEN and not (e["trunk"] or e["entry"]):
+            pair = frozenset((e["from"], e["to"]))
+            if pair in bypass_widths and bypass_widths[pair] < e["padMin"]:
+                e["bypassWidth"] = bypass_widths[pair]
         e["rank"] = 0 if (e["trunk"] or e["entry"] or e.get("bridge")) else (1 if power else 2)
     tracks, left = [], []
 
@@ -397,6 +402,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
             neck = max(e["padMin"], min(w, signal_floor))
             # 整轨电流用于入口和公共主干；个别 MCU 供电脚的本地去耦支路不能按整板满载计。
             common_path = e["trunk"] or e["entry"]
+            if "bypassWidth" in e:
+                neck = e["bypassWidth"]
             if not common_path or _carries(neck,props[e["net"]]):
                 w = neck
         return round(w, 2)
@@ -479,6 +486,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 continue
             ok = []
             for k, (name, pts) in enumerate(cands):
+                if "bypassWidth" in e and _length(pts) > NECK_LEN:
+                    continue
                 if _diag(pts) <= DIAG_LIMIT and obs.clear(e["net"], pts, w) is None:
                     ok.append((_bends(pts), round(_length(pts), 1), k, name, pts))
             if not ok and phase == "夹角" and e["entry"]:   # R7：连接器一端先出线，再按形状连接
@@ -496,7 +505,8 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                     source_segments = [t["seg"][:2] for t in group_targets(e["net"], src_pin) if "seg" in t]
                     pieces = maze_route(obs, e["net"], src, dst_pt, box_dst, w, targets=group_targets(e["net"], dst_pin),
                                         neck=neck, neck_boxes=[box_src, box_dst], source_segments=source_segments)
-                    if pieces and surface_signal and sum(_length(path) for path, _ in pieces) > MAX_ANGLED:
+                    length_limit = NECK_LEN if "bypassWidth" in e else MAX_ANGLED
+                    if pieces and surface_signal and sum(_length(path) for path, _ in pieces) > length_limit:
                         pieces = None
                     if pieces:
                         break

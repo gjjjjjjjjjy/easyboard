@@ -323,7 +323,8 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
     if route:
         slots = run_fp_slots(sess, log, ids["pcbUuid"], pads, source)
         with log.step("plan_routing", {"style": route_style, "signalWidthMil": signal_width}) as s:
-            rp = plan_routing(spec, pads, tuple(board_mil), route_style, signal_width, slots=slots)
+            rp = plan_routing(spec, pads, tuple(board_mil), route_style, signal_width, slots=slots,
+                              placement=pplan if pcb_mode == "rules" else None)
             log.save("routing_plan.json", rp)
             log.save("pcb_rules.json", {"netProps": rp["netProps"], "widthClasses": rp["widthClasses"], "pours": rp["pours"]})
             s["output"] = {"direct": rp["direct"]["stats"], "left": rp["direct"]["left"], "groundVias": len(rp["groundVias"]["vias"])}

@@ -62,7 +62,9 @@ def _ground_exits(pcb, pads, keys):
     return exits
 
 
-def inspect_decoupling(spec, pcb, pads, plan, measure, pending):
+def decoupling_intent(spec, plan):
+    """布线和复核共用本版配对，显式 near 可指定主芯片之外的供电脚。"""
+    pending = []
     pins = spec.pins_by_ref()
     targets = {}
     for cap, pair in plan.get("decapPairs", {}).items():
@@ -85,6 +87,12 @@ def inspect_decoupling(spec, pcb, pads, plan, measure, pending):
             if ref in targets:
                 pending.append(f"{ref} 指定 near={near}，本次配对为 {targets[ref][0]}，核对供电脚")
             targets[ref] = (near, None, "near")
+    return targets, candidates, pending
+
+
+def inspect_decoupling(spec, pcb, pads, plan, measure, pending):
+    targets, candidates, conflicts = decoupling_intent(spec, plan)
+    pending.extend(conflicts)
     rows, returns = [], set()
     unattributed = sorted(set(candidates) - targets.keys())
     result = dict(branches=rows, unassigned=unattributed, groundExits={})

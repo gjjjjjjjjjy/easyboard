@@ -25,10 +25,46 @@ from .spec import DesignSpec
 from .stackup import routing_stack
 
 
+def decoupling_widths(spec, pads, props, placement):
+    """只给已配对的电容与同网顶层供电脚计算短引线宽度，保留主干和显式线宽。"""
+    from ..fab import profile
+    from .bypass import decoupling_intent
+    from .netclass import ipc2221_width
+
+    if not spec.stackup_name:
+        return {}
+    targets, candidates, _ = decoupling_intent(spec, placement)
+    limits = {}
+    pin_limits = {}
+    minimum = profile(spec.copper_layers)["drc"]["trackMin"]["1oz"] / .0254
+    lands = {f"{ref}.{p['num']}": p for ref, component in pads.items() for p in component["pads"]}
+    for cap, (target, _, _) in targets.items():
+        if cap not in candidates or target not in lands:
+            continue
+        start = candidates[cap]["power"]
+        if start not in lands or lands[start].get("layer", 1) != 1 or lands[start].get("tht"):
+            continue
+        net = lands[target]["net"]
+        if net != lands[start]["net"] or net not in props:
+            continue
+        rail = props[net]
+        if rail["kind"] != "power" or rail["currentMa"] <= 0 or "widthMil" in spec.net_props.get(rail["specNet"], {}):
+            continue
+        # 同一封装同一电源只量一次，短支路按整轨电流做外层热校核。
+        ref = target.split(".")[0]
+        if (ref, net) not in pin_limits:
+            floor = max(10.0, minimum, 1.5 * ipc2221_width(rail["currentMa"]))
+            pin_limits[ref, net] = dense_spoke_widths(
+                {ref: pads[ref]}, net, floor_mil=floor, ceiling_mil=rail["widthMil"])
+        if target in pin_limits[ref, net]:
+            limits[frozenset((start, target))] = pin_limits[ref, net][target]
+    return limits
+
+
 def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], route_style: str,
                  signal_width: float | None = None, make_ground: bool = True,
                  existing_lines: list[dict] | None = None, existing_vias: list[dict] | None = None,
-                 slots: list[dict] | None = None) -> dict:
+                 slots: list[dict] | None = None, *, placement: dict | None = None) -> dict:
     """pads：位号 → {pads: [{num, x, y, w, h, rot, net}]}，坐标以板框左下角为原点。
     make_ground：新建地过孔（原位重布时地过孔已存在，传 False，并把已有地走线 / 过孔作为 existing_* 障碍）。
     slots：封装里的槽孔 / 定位孔（design/slots.py，与 pads 同一坐标系），直连、地过孔、缝合过孔都避开。"""
@@ -92,7 +128,8 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     single = {n: dict(p, priority=priority.get(p["specNet"])) for n, p in pprops.items() if n not in pair_widths}
     direct = plan_direct(pads, board_mil, single, ground, early_vias,
                          existing=occupied + track_segments(pair_tracks), existing_vias=used_vias + pair_vias,
-                         trunk=tree["trunk"], slots=slots)
+                         trunk=tree["trunk"], slots=slots,
+                         bypass_widths=decoupling_widths(spec, pads, single, {} if placement is None else placement))
     direct["tracks"] = pair_tracks + direct["tracks"]
     direct["vias"] = pair_vias + direct["vias"]
     bridge_as_vias = [{"ref": "bridge", "pin": f"{v['x']},{v['y']}", "x": v["x"], "y": v["y"], "fromX": v["x"], "fromY": v["y"]}
@@ -326,7 +363,7 @@ def plan_offline(spec: DesignSpec, fps: dict, direction: str, route_style: str =
     pads = pads_from_plan(fps, pplan)
     board = tuple(pplan["boardMil"])
     chk = check_pcb(pads, board, spec, pplan)
-    rp = plan_routing(spec, pads, board, route_style, signal_width)
+    rp = plan_routing(spec, pads, board, route_style, signal_width, placement=pplan)
     stack = {"layerStack": rp["layerStack"]} if spec.copper_layers > 2 else {}
     return {**stack, "placement": {k: pplan[k] for k in ("placements", "decapPairs", "main", "notes", "boardMil")},
             "rules": [{k: r[k] for k in (("id", "rule", "ok") if r["ok"] else ("id", "rule", "ok", "detail"))} for r in chk["rules"]],
