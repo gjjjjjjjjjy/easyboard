@@ -4,7 +4,7 @@
   S1 电源 / 地用电源符号：芯片引脚引出短线后接朝外的符号；竖放无源器件电源朝上、地朝下。
   S2 只在一个功能块内、两端点的信号网络画真实导线；串联器件沿所连芯片引脚所在的行向外排开，导线为直线。
   S3 跨功能块的信号（或多端点网络）用引出线 + 网络标签，标签只出现在块的接口处。
-  S4 去耦电容在芯片下方排成一行，竖放；块内其余器件放在最下方一行。
+  S4 去耦电容在芯片下方排成一行，竖放；独立外围器件按实际外框排成行列。
   S5 器件、导线、符号、标签互不重叠；统计导线交叉、导线穿过器件，写入可读性指标。
 坐标单位约 10 mil，Y 轴向上，引脚连接点全部落在 10 单位网格上。
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .sch_layout import (ZONE_PAD, ZONE_TITLE, _natural, infer_blocks, is_ground, is_power, label_len, pack_zones,
+from .sch_layout import (ZONE_PAD, ZONE_TITLE, _natural, infer_blocks, is_ground, is_power, label_len, GAP, REGIONS, functional_sheets, zone_size,
                          rotate_geom)
 from .spec import DesignSpec
 
@@ -55,10 +55,9 @@ class Draw:
 
 
 class Planner:
-    def __init__(self, spec: DesignSpec, geom: dict[str, dict], block_refs: list[str], name: str, all_blocks: dict[str, str]):
+    def __init__(self, spec: DesignSpec, geom: dict[str, dict], block_refs: list[str], name: str):
         self.spec, self.geom, self.refs = spec, geom, block_refs
         self.pins = spec.pins_by_ref()
-        self.block_of = all_blocks
         self.d = Draw(name)
         self.ends: dict[str, list[str]] = {}
         for n, es in spec.nets.items():
@@ -69,7 +68,7 @@ class Planner:
     # ---- 网络分类
     def local2(self, net: str) -> bool:
         es = self.ends.get(net, [])
-        return len(es) == 2 and all(self.block_of.get(e.split(".")[0]) == self.d.name for e in es) \
+        return len(es) == 2 and all(e.split(".")[0] in self.refs for e in es) \
             and net not in self.differential_nets and not (is_power(net) or is_ground(net))
 
     def other_end(self, net: str, me: str) -> str | None:
@@ -342,37 +341,71 @@ class Planner:
                 X, Y, side = self.pin_pt(c, num, ax, ay, rot)
                 self.terminal(c, num, X, Y, side, stub=10)
             x += 70
-        # 其余未放置的器件：最下方一行，各引脚接标签或电源符号
-        rest = [r for r in refs if r not in self.d.parts]
-        if rest:
-            y = min((r[1] for r in self.d.rects), default=0) - 60
-            x = cx
-            for r in rest:
-                g = rotate_geom(self.geom[r], 0)
-                b = g["fullBBox"]
-                p0 = g["pins"][0]
-                ax = round((x - b["minX"] + 60 + p0["x"]) / G) * G - p0["x"]
-                y = round((y + p0["y"]) / G) * G - p0["y"]
-                self.commit_part(r, ax, y, 0)
-                rp = [(str(q["pinNumber"]), ax + q["x"], y + q["y"], q["side"]) for q in g["pins"]]
-                for run in self.runs(r, rp):
-                    self.terminal_run(r, run)
-                for num in self.pins.get(r, {}):
-                    if f"{r}.{num}" not in self.done_pins:
-                        X, Y, side = self.pin_pt(r, num, ax, y, 0)
-                        self.terminal(r, num, X, Y, side)
-                x = ax + b["maxX"] + 80
-        return self.d
+        # 已经接好导线的主电路保持为一个整体。只重排独立引出、用标签连接的外围器件。
+        core = self.d
+        parts = []
+        for ref in refs:
+            if ref in core.parts:
+                continue
+            self.d = Draw(name=core.name)
+            g = self.geom[ref]
+            p0 = g["pins"][0]
+            ax, ay = -p0["x"] % G, -p0["y"] % G
+            self.commit_part(ref, ax, ay, 0)
+            rp = [(str(q["pinNumber"]), ax + q["x"], ay + q["y"], q["side"]) for q in g["pins"]]
+            for run in self.runs(ref, rp):
+                self.terminal_run(ref, run)
+            for num in self.pins.get(ref, {}):
+                if f"{ref}.{num}" not in self.done_pins:
+                    self.terminal(ref, num, *self.pin_pt(ref, num, ax, ay, 0))
+            parts.append(self.d)
+        self.d = core
+        if parts:
+            arrange_detached(core, parts)
+        return core
+
+
+def arrange_detached(core: Draw, parts: list[Draw]) -> None:
+    """按符号、引线、标签和电源标志的实际外框选行列。所有对象一起按网格平移。"""
+    from math import ceil, floor
+    def bounds(d):
+        x, y, r, t = d.bounds()
+        return floor(x/G)*G, floor(y/G)*G, ceil(r/G)*G, ceil(t/G)*G
+
+    boxes = [bounds(d) for d in parts]
+    x, y, r, t = bounds(core) if core.rects else (0, 0, 0, 0)
+    space = ceil(GAP / G) * G
+    mx, my = (r + space, y - space) if core.rects else (0, 0)
+    x0, y0, x1, y1 = REGIONS[0]
+    max_w, max_h = x1 - x0 - 2*ZONE_PAD - G, y1 - y0 - 2*ZONE_PAD - ZONE_TITLE - G
+    options = []
+    for n in range(1, len(parts) + 1):
+        cols = [max(b[2] - b[0] for b in boxes[i::n]) for i in range(n)]
+        rows = [max(b[3] - b[1] for b in boxes[i:i+n]) for i in range(0, len(parts), n)]
+        w, h = sum(cols) + space*(n-1), sum(rows) + space*(len(rows)-1)
+        for left, top in ((mx, t), (x, my)):
+            width, height = max(r, left + w) - x, t - min(y, top - h)
+            overshoot = max(0, width - max_w) + max(0, height - max_h)
+            options.append(((overshoot, (width + 2*ZONE_PAD)*(height + 2*ZONE_PAD + ZONE_TITLE),
+                             abs(width - height)), left, top, cols, rows))
+    _, left, top, cols, rows = min(options, key=lambda item: item[0])
+    for i, (d, box) in enumerate(zip(parts, boxes)):
+        row, col = divmod(i, len(cols))
+        dx = left + sum(cols[:col]) + space*col - box[0]
+        dy = top - sum(rows[:row]) - space*row - box[3]
+        core.parts.update({ref: dict(p, x=p["x"]+dx, y=p["y"]+dy) for ref, p in d.parts.items()})
+        core.rects.extend((a+dx, b+dy, c+dx, e+dy, owner) for a, b, c, e, owner in d.rects)
+        core.wires.extend(dict(w, line=[[a+dx, b+dy] for a, b in w["line"]]) for w in d.wires)
+        core.flags.extend(dict(f, x=f["x"]+dx, y=f["y"]+dy) for f in d.flags)
 
 
 def plan_drawing(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
                  blocks: list[tuple[str, list[str]]] | None = None) -> dict:
     blocks = blocks or infer_blocks(spec, geom)
-    block_of = {r: n for n, refs in blocks for r in refs}
     draws = []
     for name, refs in blocks:
         if refs:
-            d = Planner(spec, geom, refs, name, block_of).plan()
+            d = Planner(spec, geom, refs, name).plan()
             b = d.bounds()
             draws.append((d, b))
     pages: list[dict] = []
@@ -399,23 +432,18 @@ def plan_drawing(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
                             "titleAt": [zx5 + 8, zy5 + round(zh) - 10]})
 
     def zone_dimensions(bounds: tuple) -> tuple[float, float]:
-        return bounds[2] - bounds[0] + 2 * ZONE_PAD + 10, bounds[3] - bounds[1] + 2 * ZONE_PAD + ZONE_TITLE + 10
+        return zone_size(bounds[2] - bounds[0] + G, bounds[3] - bounds[1] + G)
 
-    if mode == "pages":
-        sized = [(d.name, *zone_dimensions(b)) for d, b in draws]
-        for (d, b), (_, x, y) in zip(draws, pack_zones(sized, separate_pages=True)):
-            put(new_page(d.name), d, b, x, y)
-    else:
-        new_page("P1")
-        ordered = sorted(draws, key=lambda t: -((t[1][2] - t[1][0]) * (t[1][3] - t[1][1])))
-        sized = ((d.name, *zone_dimensions(b)) for d, b in ordered)
-        for (d, b), (index, x, y) in zip(ordered, pack_zones(sized)):
-            if index == len(pages):
-                new_page(f"P{index + 1}")
-            put(pages[index], d, b, x, y)
+    sized = [(d.name, *zone_dimensions(b)) for d, b in draws]
+    active = [(n, refs) for n, refs in blocks if refs]
+    for title, positions in functional_sheets(spec, active, sized):
+        page = new_page(title)
+        for i, x, y in positions:
+            d, bounds = draws[i]
+            put(page, d, bounds, x, y)
     for pg in pages:
         pg["metrics"] = readability(pg, spec, geom)
-    return {"mode": mode, "pages": pages, "blocks": [(n, r) for n, r in blocks if r]}
+    return {"mode": mode, "pages": pages, "blocks": active}
 
 
 def readability(pg: dict, spec: DesignSpec, geom: dict[str, dict]) -> dict:

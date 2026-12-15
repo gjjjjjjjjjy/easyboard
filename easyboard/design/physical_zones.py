@@ -1,8 +1,9 @@
 """按实际端点核对局部铺铜、敏感区域及禁铺，坐标为编辑器绝对 mil。"""
-from collections import defaultdict
+from collections import Counter, defaultdict
 import math
 
 from .pcb_place import _pad_extent
+from .pours import pad_face
 from .stackup import COPPER_LAYERS
 from .spec import DesignSpec
 from .stitching import parse_rings, _inside, NOPOUR_NAME
@@ -101,6 +102,80 @@ def spoke_contacts(point, strokes, pieces):
     return hits
 
 
+def _contacts(name, group, pads, fills, strokes, stack, cam, pending):
+    """同片只在同一物理层比较。贯通盘可在任一实铺层接入。"""
+    faces = {pin: pad_face(pads[pin]) for pin in group}
+    layers = {}
+    shared = []
+    for layer in stack:
+        pieces = fills.get((layer, name), ())
+        relief = [(line, width) for n, line, width in strokes[layer] if n == name]
+        if relief and not cam:
+            pending.append(f"{name} 铜层 ID {layer} 需 CAM 几何库实测热焊盘辐条")
+        direct, thermal = {}, {}
+        for pin in group:
+            direct[pin], thermal[pin] = [], []
+            if faces[pin] not in (layer, 12):
+                continue
+            point = pads[pin]["x"], pads[pin]["y"]
+            direct[pin] = [i for i, rings in enumerate(pieces)
+                           if _inside(point, rings[0]) and not any(_inside(point, h) for h in rings[1:])]
+            if relief and cam:
+                thermal[pin] = spoke_contacts(point, relief, pieces)
+        common = set.intersection(*(set(direct[p] + thermal[p]) for p in group))
+        layers[layer] = dict(direct=direct, thermal=thermal, shared=sorted(common))
+        if common:
+            shared.append(layer)
+    return layers, shared
+
+
+def _power_coverage(spec, pads, fills, strokes, pending, cam):
+    from .netclass import net_kind, POUR_CURRENT_MA
+    coverage = []
+    requested = 0
+    for net, prop in spec.net_props.items():
+        mode = "explicit"
+        if "pourGroups" in prop:
+            groups = prop["pourGroups"]
+        elif "pourAnchors" in prop:
+            groups = [prop["pourAnchors"]]
+        elif prop.get("pour") is True:
+            groups = [spec.nets[net]]
+        elif (net_kind(net, spec.net_props) == "power" and prop.get("pour") is not False
+              and float(prop.get("currentMa", 0)) >= POUR_CURRENT_MA and spec.power.get("pour") != "off"):
+            groups = [spec.nets[net]]
+            mode = "auto"
+        else:
+            continue
+        stack = COPPER_LAYERS[spec.copper_layers]
+        requested += len(groups)
+        for group in groups:
+            if any(pin not in pads for pin in group):
+                pending.append(f"{net} 局部铜皮锚点缺失 {group}")
+                continue
+            actual = {pads[pin]["net"] for pin in group}
+            if len(actual) != 1 or not all(actual):
+                pending.append(f"{net} 局部铜皮锚点网络不一致 {group}")
+                continue
+            name, = actual
+            layers, shared = _contacts(name, group, pads, fills, strokes, stack, cam, pending)
+            # 旧版 topPieces / thermalPieces 只描述顶层。跨层结果保留真实的层号和片号。
+            row = dict(net=net, actual=name, mode=mode, topPieces=layers[1]["direct"],
+                       thermalPieces=layers[1]["thermal"], byLayer={l: v for l, v in layers.items() if (l, name) in fills},
+                       sharedLayers=shared,
+                       shared=layers[shared[0]]["shared"] if shared else [])
+            coverage.append(row)
+            if not shared:
+                outside = [pin for pin in group if not any(x["direct"][pin] or x["thermal"][pin]
+                                                           for x in layers.values())]
+                row["outside"] = outside
+                label = "自动电源区" if mode == "auto" else "指定电源区"
+                pins = outside if outside else group
+                pending.append(f"{net} {label}未证实同片 · {len(pins)} 个端点 {pins[:5]}，核对支路铜颈、跨层过孔或走线承载与压降")
+    return coverage, requested
+
+
+
 def inspect_zones(spec, pcb, pads, pending, *, power_nets=()):
     fills = defaultdict(list)
     unreadable = defaultdict(list)
@@ -126,46 +201,7 @@ def inspect_zones(spec, pcb, pads, pending, *, power_nets=()):
         pending.append(f"{net} 铜层 {layer} 轮廓不可读 ×{len(indices)}，见 zones.unreadableFills 对应的 fills 下标")
     from importlib.util import find_spec
     cam = find_spec("shapely") is not None
-    coverage = []
-    requested_groups = 0
-    for net, prop in spec.net_props.items():
-        if "pourGroups" in prop:
-            groups = prop["pourGroups"]
-        elif "pourAnchors" in prop:
-            groups = [prop["pourAnchors"]]
-        elif prop.get("pour") is True:
-            groups = [spec.nets[net]]
-        else:
-            continue
-        requested_groups += len(groups)
-        for group in groups:
-            if any(pin not in pads for pin in group):
-                pending.append(f"{net} 局部铜皮锚点缺失 {group}")
-                continue
-            actual = {pads[pin]["net"] for pin in group}
-            if len(actual) != 1 or not all(actual):
-                pending.append(f"{net} 局部铜皮锚点网络不一致 {group}")
-                continue
-            name, = actual
-            pieces = fills.get((1,name), ())
-            relief = [(line,width) for n,line,width in strokes[1] if n == name]
-            if relief and not cam:
-                pending.append(f"{name} 需 CAM 几何库实测热焊盘辐条")
-            direct, thermal = {}, {}
-            for pin in group:
-                pad = pads[pin]
-                point = pad["x"], pad["y"]
-                direct[pin], thermal[pin] = [], []
-                if pad.get("layer") == 2:
-                    continue
-                direct[pin] = [i for i, rings in enumerate(pieces)
-                               if _inside(point,rings[0]) and not any(_inside(point,h) for h in rings[1:])]
-                if relief and cam:
-                    thermal[pin] = spoke_contacts(point, relief, pieces)
-            common = set.intersection(*(set(direct[p] + thermal[p]) for p in group))
-            coverage.append(dict(net=net,actual=name,topPieces=direct,thermalPieces=thermal,shared=sorted(common)))
-            if not common:
-                pending.append(f"{net} {group} 未证实经盘心或热焊盘辐条接同一顶层铜片，核对孔洞、分支与铜颈")
+    coverage, requested_groups = _power_coverage(spec, pads, fills, strokes, pending, cam)
     regions = pcb.get("regions", [])
     # 读回按 PCB 网名统计，保留自动规划和手工绘制的铜皮。整板地与去孤岛区域单列。
     observed = {}
@@ -176,6 +212,22 @@ def inspect_zones(spec, pcb, pads, pending, *, power_nets=()):
             name, = names
             observed[net] = dict(actual=name, layers=sorted(ly for ly, n in fills if n == name),
                                  unreadable=sum(len(ids) for (n, ly), ids in unreadable.items() if n == name))
+    # 原板可能有比规格更细的电源分区。变化留给设计评审，走线替代时也能说明原因。
+    previous = Counter((p["net"], p["layer"]) for p in pcb.get("previousPours", []))
+    current = Counter((p["net"], p["layer"]) for p in pcb.get("nativeNetworks", {}).get("pours", []))
+
+    for net, row in observed.items():
+        actual = row["actual"]
+        original = {layer for name, layer in previous if name == actual}
+        lost = sorted(original.difference(row["layers"]))
+        if lost:
+            row["removedLayers"] = lost
+            pending.append(f"{net} 原板铜层 ID {lost} 的分区未读到实铜，核对替代路径、过孔和载流")
+        reduced = sorted(layer for layer in original.intersection(row["layers"])
+                         if 0 < current[actual, layer] < previous[actual, layer])
+        if reduced:
+            row["reducedLayers"] = reduced
+            pending.append(f"{net} 铜层 ID {reduced} 的区域数减少，核对合并后的支路端点与铜颈")
     result = {"power":coverage, "windows":[], "regionCount":len(regions),
               "requestedGroups":requested_groups, "unmappedPower":sorted(set(power_nets) - observed.keys()),
               "observedPower":observed, "requestedWindows":len(spec.routing.get("reviewWindows", [])),
@@ -316,9 +368,12 @@ def zone_summary(zones):
     if any(row["unreadable"] for row in observed.values()):
         text.append("有轮廓待核")
     if zones["requestedGroups"]:
-        text.append(f"顶层同片 {sum(bool(g['shared']) for g in groups)}/{zones['requestedGroups']} 组")
+        text.append(f"同层同片 {sum(bool(g['shared']) for g in groups)}/{zones['requestedGroups']} 组")
     else:
         text.append("未指定分组")
+    changed = [net for net, row in observed.items() if row.get("removedLayers") or row.get("reducedLayers")]
+    if changed:
+        text.append("原分区变化 " + "、".join(changed[:5]))
     text.append(f"禁铺 {zones['noPourCount']} 区（去孤岛除外）")
     if zones["requestedWindows"]:
         done = len(zones["windows"])

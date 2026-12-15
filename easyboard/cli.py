@@ -490,6 +490,8 @@ def cmd_review(a) -> int:
 
     symbol_reader = read_symbols if a.read_symbols or a.symbols else None
     try:
+        if a.all_pages and (not a.brief or a.page != 1):
+            raise ValueError("--all-pages 与 --brief 一起使用，省略 --page")
         if a.recheck_copper:
             if a.run is None or any((a.trace, a.finding, a.resolve, a.spec, a.release, a.pins,
                                      a.compare_routing, symbol_reader)):
@@ -501,7 +503,7 @@ def cmd_review(a) -> int:
                 from .iteration import handoff, render_handoff
                 context = review_context(None, a.run, None, [])
                 context["critical"] = result
-                short = handoff(context, a.page)
+                short = handoff(context, a.page, complete=a.all_pages)
                 short["coverage"]["铜线"] = "同版离线复量"
                 if a.json:
                     _print(short)
@@ -540,7 +542,7 @@ def cmd_review(a) -> int:
             if a.run is None:
                 raise ValueError("--brief 需要运行目录")
             from .iteration import handoff, render_handoff
-            short = handoff(result, a.page)
+            short = handoff(result, a.page, complete=a.all_pages)
             if a.json:
                 _print(short)
             else:
@@ -1277,6 +1279,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--brief", action="store_true", help="只读接续同一 PCB 的故障、未复测项与本版专项检查")
     p.add_argument("--recheck-copper", action="store_true", help="用构建目录原始回读和规格复量铜线，可配 --brief 分页，不改历史报告")
     p.add_argument("--page", type=int, default=1, help="短评审页码，每页 6 条")
+    p.add_argument("--all-pages", action="store_true", help="配合 --brief 在一次复核中列出全页待办，公共摘要只显示一次")
     p.add_argument("--finding", nargs=2, metavar=("KEY", "问题"), action="append", default=[], help="记录本次独立评审发现")
     p.add_argument("--resolve", nargs=2, metavar=("KEY", "证据"), action="append", default=[], help="记录本版复测依据，后续改版重新复核")
     p.set_defaults(fn=cmd_review)

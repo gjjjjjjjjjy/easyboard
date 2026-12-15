@@ -87,6 +87,9 @@ class Body(unittest.TestCase):
         self.assertEqual(transform(dict(layer=2,bounds=[0,0,40,10]),0,"ccw"),(-40,0,0,10))
         self.assertAlmostEqual(transform(dict(layer=1,bounds=[0,0,40,10]),90,"cw")[1],-40)
         self.assertAlmostEqual(max(y for x,y in extremes([1,0,"ARC",180,-1,0])),1)
+        self.assertEqual(list(extremes(["R",1,3,5,2,0,0.5])),[(1,1),(6,3)])
+        with self.assertRaisesRegex(ValueError, "旋转矩形"):
+            list(extremes(["R",1,3,5,2,90,0]))
         self.assertEqual(list(extremes(["R",1,3,5,2,0,0])),[(1,1),(6,3)])
         self.assertEqual(list(extremes(["CIRCLE",2,3,4])),[(-2,-1),(6,7)])
 

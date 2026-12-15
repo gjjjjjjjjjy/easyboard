@@ -18,7 +18,9 @@ def reference_vias(result):
     for site in sites[:6]:
         x,y = site["xyMm"]
         spot = "含中心" if site["centerSamples"] else "线边"
-        parts.append(f"{site['net']}@{x:g},{y:g}（层{site['layer']}，{spot}）")
+        layers = site.get("endpointLayers")
+        ends = "，线端层" + "/".join(map(str, layers)) if layers else ""
+        parts.append(f"{site['net']}@{x:g},{y:g}（参考层{site['layer']}，{spot}{ends}）")
     extra = sum(s.get("seenAfterRouting") is True and s.get("inRouteRequest") is False for s in sites)
     note = f" · {extra} 个孔在原生布线后已有，未列入预布孔，核对邻网换层" if extra else ""
     return f"参考地缺口同区孔 {len(sites)} 个，mm " + "、".join(parts) + note
@@ -58,6 +60,29 @@ def measured_route(directory, name):
         return False
     out = read_json(steps[0]).get("output")
     return isinstance(out, dict) and isinstance(out.get("drc"), list)
+
+
+def final_inspection(run, report):
+    """取最后一次 PCB 写入之后、当前板上独立读回的原生 DRC。"""
+    steps = report.get("steps", [])
+    for index in range(len(steps), 0, -1):
+        name = steps[index-1]["name"]
+        if name == "pcb_inspect":
+            path = run / "steps" / f"{index:02d}_pcb_inspect.json"
+            if not path.is_file():
+                return "缺检查原件"
+            record = read_json(path)
+            args, result = record.get("input"), record.get("output")
+            if not isinstance(args, dict) or args.get("pcbUuid") != report["ids"]["pcbUuid"]:
+                return "检查对象待核"
+            if isinstance(result, dict) and result.get("ready") is True:
+                drc = result.get("drc")
+                if isinstance(drc, dict) and type(drc.get("errors")) is int and drc["errors"] >= 0:
+                    return str(drc["errors"])
+            return "未取得原生结果"
+        if name in {"pcb_import","pcb_clear","pcb_prepare","pcb_apply","pcb_outline","pcb_autolayout",
+                    "pcb_repour","pcb_route","pcb_reroute","pcb_stitch","pcb_silk","pcb_shape","pcb_local_zones"}:
+            break
 
 
 def recent_routing(reports):
@@ -206,6 +231,20 @@ def handoff(context, page=1, *, complete=False):
                 checks.pop(key, None)
             else:
                 checks[key] = dict(run=directory.name, count=1, issue=item)
+    # 同轮失败在步骤、结构化结果、实铜复量中各出现一次。只有完整匹配的明细才合并。
+    repeated = set()
+    failure = checks.get("differential_check")
+    integrity = checks.get("signalIntegrity")
+    if failure and integrity and failure["run"] == integrity["run"]:
+        si = integrity["issue"]
+        issues = [(msg, msg) for msg in si.get("problems", [])]
+        issues.extend((f"{pair['name']}：{msg}", f"{pair['name']} {msg}")
+                      for pair in si.get("pairs", []) for msg in pair.get("problems", []))
+        summary = "；".join(text for text, _ in issues)
+        if issues and summary == failure["issue"]:
+            del checks["signalIntegrity"]
+            if failure["run"] == run.name and _concise(summary) == summary:
+                repeated = {"差分复量 " + detail for _, detail in issues}
     items = []
     def add(kind, key, issue, source):
         items.append(dict(kind=kind, key=_concise(key, 42), issue=_concise(issue), source=source))
@@ -287,6 +326,8 @@ def handoff(context, page=1, *, complete=False):
     for key in ("critical", "releaseCritical"):
         if key in context:
             for message in context[key]["pending"]:
+                if key == "critical" and message in repeated:
+                    continue
                 pending[message] = key
     for message in context.get("assemblyNotes", []) if "check_pcb" not in checks else []:
         if message not in pending:
@@ -350,7 +391,10 @@ def handoff(context, page=1, *, complete=False):
         coverage["分区"] = zone_summary(zones)
     elif zones:
         coverage["分区"] = "历史记录，按需 --recheck-copper"
-    if "pcbDrc" in report and "byCategory" in report["pcbDrc"]:
+    inspected = final_inspection(run, report)
+    if inspected is not None:
+        coverage["DRC"] = inspected
+    elif "pcbDrc" in report and "byCategory" in report["pcbDrc"]:
         routed = any(step["name"] == "pcb_stitch" or
                      (step["name"] in ("pcb_route", "pcb_reroute") and measured_route(run, step["name"]))
                      for step in report["steps"])
@@ -371,19 +415,21 @@ def handoff(context, page=1, *, complete=False):
 
 
 def render_handoff(data):
-    lines = [f"{data['run']} · PCB {data['pcbUuid']} · {data['stage']}",
-             " · ".join(f"{k} {v}" for k,v in data["coverage"].items()),
-             f"待办 {data['total']} · 本版已记录复测 {data['reviewed']} · 第 {data['page']}/{data['pages']} 页"]
-    if "routeProgress" in data and (data["routeProgress"]["before"] or data["routeProgress"]["after"]):
-        lines.insert(2, routing_advice(data["routeProgress"]))
+    lines = [f"{data['run']} · PCB {data['pcbUuid']} · {data['stage']}"]
+    if data["page"] == 1:
+        lines.append(" · ".join(f"{k} {v}" for k,v in data["coverage"].items()))
+        if "routeProgress" in data and (data["routeProgress"]["before"] or data["routeProgress"]["after"]):
+            lines.append(routing_advice(data["routeProgress"]))
+    lines.append(f"待办 {data['total']} · 本版已记录复测 {data['reviewed']} · 第 {data['page']}/{data['pages']} 页")
     for n,row in enumerate(data["issues"]):
         if n and n % 6 == 0:
             lines.append(f"第 {1+n//6}/{data['pages']} 页")
         source = "" if row["source"] == data["run"] else f" · {row['source']}"
         lines.append(f"{row['kind']} {row['key']} · {row['issue']}{source}")
     if data["page"] < data["pages"] and len(data["issues"]) < data["total"]:
-        lines.append(f"下一页 --brief --page {data['page']+1}")
-    lines.append("按同版原件核对复测依据与未覆盖工况。")
+        lines.append(f"沿用原命令，页码改为 --page {data['page']+1}")
+    if data["page"] == 1:
+        lines.append("按同版原件核对复测依据与未覆盖工况。")
     return "\n".join(lines)
 
 

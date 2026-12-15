@@ -69,7 +69,7 @@ class DesignSpec:
     nets: dict[str, list[str]]
     pin_names: dict[str, dict[str, str]] = field(default_factory=dict)
     blocks: list[tuple[str, list[str]]] = field(default_factory=list)  # 功能块：(名称, 位号列表)
-    layout: str = "zones"  # zones：同页分区；pages：每个功能块一页；manual：用 parts[].at
+    layout: str = "zones"  # zones / pages 按功能框排版，blocks[].sheet 指定页组；manual 用 parts[].at
     pcb_placement: dict[str, dict] = field(default_factory=dict)  # PCB 排布提示，见 design/pcb_place.py
     board_auto: bool = False  # 板框按器件实际占用自动定尺寸
     board_margin: float = 1.5  # 自动板框四周留边（mm）
@@ -85,6 +85,8 @@ class DesignSpec:
     fingerprint: str = ""  # 规格内容的指纹（sha256 前 16 位）：运行记录与发版核对据此判断下单文件出自哪一版规格
 
     input_json: str = field(default="", repr=False, compare=False)
+
+    sheet_by_ref: dict[str, str] = field(default_factory=dict)
 
     @property
     def differential_nets(self) -> set[str]:
@@ -179,9 +181,15 @@ class DesignSpec:
         for ref in sorted(pin_names.keys() - refs):
             problems.append(f"pinNames.{ref} 引用了 parts 中不存在的位号，请同步换料或删件后的引脚表")
 
-        blocks, in_block = [], {}
+        blocks, in_block, sheet_by_ref = [], {}, {}
         for i, b in enumerate(d.get("blocks") or []):
             bname, brefs = str(b.get("name") or f"块{i + 1}"), [str(r) for r in b.get("refs") or []]
+            if "sheet" in b:
+                sheet = b["sheet"]
+                if isinstance(sheet, str) and sheet.strip():
+                    sheet_by_ref.update(dict.fromkeys(brefs, sheet.strip()))
+                else:
+                    problems.append(f"功能块「{bname}」的 sheet 应填写图页名称")
             for r in brefs:
                 if r not in refs:
                     problems.append(f"功能块「{bname}」引用了不存在的位号 {r}")
@@ -197,6 +205,8 @@ class DesignSpec:
         if layout not in ("zones", "pages", "manual"):
             problems.append(f"schematic.layout「{layout}」应为 zones / pages / manual")
 
+        if sheet_by_ref and layout == "zones":
+            layout = "pages"
         if problems:
             raise SpecError(problems)
         placement = dict((d.get("pcb") or {}).get("placement") or {})
@@ -273,7 +283,7 @@ class DesignSpec:
                    board_auto, board_margin, str(proj.get("board", "")), routing, net_props,
                    dict((d.get("pcb") or {}).get("power") or {}), copper_layers=copper_layers,
                    stackup_name=stackup_name, differential_pairs=pairs, no_connect=no_connect,
-                   fingerprint=spec_fingerprint(d), input_json=json.dumps(d, ensure_ascii=False, indent=2)+"\n")
+                   sheet_by_ref=sheet_by_ref, fingerprint=spec_fingerprint(d), input_json=json.dumps(d, ensure_ascii=False, indent=2)+"\n")
         if "groundInputStraps" in routing:
             from .ground import validate_input_straps
             errors = validate_input_straps(spec)

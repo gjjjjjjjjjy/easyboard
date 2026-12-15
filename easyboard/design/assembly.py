@@ -7,7 +7,7 @@ from itertools import combinations
 def extremes(path):
     """保留圆弧经过的坐标极值，扫角单位为度。"""
     if path[0] == "R":
-        _, x, y, w, h, radius, angle = path
+        _, x, y, w, h, angle, radius = path
         if angle != 0:
             raise ValueError("封装内旋转矩形需核对外形方向")
         yield x, y-h

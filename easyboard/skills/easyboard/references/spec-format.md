@@ -23,7 +23,7 @@
 | `pcb.routing.differentialPairs` | USB 2.0 90 Ω 外层差分对，每项填唯一 `name`、规格里的 `positive`/ `negative` 网络名，可填 `maxSkewMm`（默认 1.0）。默认每极两个主端点，两组焊盘要对向、同序。默认优先同层。需要强制换层时用 `startLayer`/`endLayer` 指明 `top` 或 `bottom`，顺序对应 `nets` 中的两个端点。 |
 | `pcb.routing.differentialPairs[].terminalTap` | 单极端点有短支线时，如 D+ 上拉，用 `{"pin":"R8.1","at":"U4.6","maxMm":2}`。pin 是额外焊盘，at 是同极主端点。maxMm 按器件与项目约束给出，示例值只示格式。适用于 `planned` 两站主线上的同层贴片支路，需 CAM，可与两站 `path` 同用。每站按正、负顺序写主线焊盘，额外的 pin 只写在 terminalTap。主线独立核等长，支线另查连通、宽度、长度及参考地。 |
 | `board.auto` / `marginMm` | 板框按器件占用自动确定，四周留边（默认 1.5 mm）；或给 `widthMm` / `heightMm` 固定尺寸 |
-| `blocks` | 功能块（中文名写用途），滤波电容与它的芯片同块；原理图按块分区 |
+| `blocks` | 每个功能块画一个框。`name` 为框题，`refs` 为位号，`sheet` 可选，填自定页名 |
 | `parts[].ref` / `lcsc` | 位号（唯一）/ 立创 C 编号（先用 `easyboard parts` 核对） |
 | `pinNames` | 按手册列出当前器件的脚名，换料或删件同步更新。程序与编辑器符号逐脚核对 |
 | `nets` | 网络名 → `位号.引脚号`；一个引脚只属于一个网络；未列出的引脚悬空。引脚号用 `easyboard pins` 查 |
@@ -46,7 +46,7 @@
 | `pcb.placement.<位号>` | `edge` 为任意器件指定板边（`left` / `right` / `top` / `bottom`）。`near` 为主芯片去耦电容指定目标引脚，如 `U1.24`。精确机械位置用 `atMm` 和 `rotation`。坐标以固定板框左下角为原点，单位 mm，旋转角度单位为度。 [放置顺序与复核](layout-rules.md#放置顺序与复核) |
 | `pcb.routing` | `style`、`signalWidthMil`（命令行参数优先） |
 | `pcb.power` | `pour`：auto（默认）/ off；`ambientC`（默认 25，装外壳可写 40）；`tjLimitC`（默认 100） |
-| `schematic.layout` | zones（同页分区，默认）/ pages（每块一页） |
+| `schematic.layout` | `zones` 默认按块顺序排版。`pages` 可用 `blocks[].sheet` 自由分页，同名合页，空间不足续页。旧规格只写 `pages` 时按顺序合页 |
 
 引脚号写封装引脚号（如 LQFP48 的 1–48，Type-C 的 A4B9）；两脚器件写 `1`、`2`，LED 以 `easyboard pins` 为准
 （KT-0603R：1 = 阳极，2 = 阴极）。完整示例见 `examples/*/spec.json`。

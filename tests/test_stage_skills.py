@@ -121,6 +121,7 @@ class StageTests(unittest.TestCase):
         self.assertNotIn("pcb_import", self.calls)
 
     def test_first_route_on_layout_keeps_placement_and_creates_ground(self):
+        self.pcb["previousPours"] = [dict(id="old",net="3V3",layer=2)]
         via = {"x": 17, "y": 20, "fromX": 16, "fromY": 21}
         self.mocks["plan_routing"].return_value = {
             "style": "chamfer45", "netProps": {}, "widthClasses": [], "groundNet": "GND",
@@ -132,6 +133,7 @@ class StageTests(unittest.TestCase):
                 patch.object(pipeline, "render_routing_md", return_value=""):
             r = self.execute("route")
         self.assertTrue(r["ok"], r)
+        self.assertEqual(r["previousPours"],self.pcb["previousPours"])
         self.assertEqual(r["pours"],self.responses["pcb_route"]["fills"])
         self.assertTrue(self.mocks["plan_routing"].call_args.kwargs["make_ground"])
         self.assertEqual(self.calls["pcb_route"]["vias"], [{"x": 27, "y": 40, "fromX": 26, "fromY": 41}])

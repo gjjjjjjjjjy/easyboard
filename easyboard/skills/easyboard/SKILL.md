@@ -1,32 +1,21 @@
 ---
 name: easyboard
-description: 在嘉立创 EDA 专业版（JLCEDA / EasyEDA Pro）中从需求设计或改进整板，立创选型、原理图、电源仿真、PCB 布局布线、独立评审和制造文件核对。适用于许愿画板和器件选型。
+description: 在嘉立创 EDA 专业版设计或修改整板，立创选型、原理图、仿真、PCB、评审与制造文件核对。适用于许愿画板、原板迭代和离线试排。
 ---
 
-# EasyBoard 硬件全流程 Agent
+# EasyBoard · 硬件全流程 Agent
 
-第三方社区工具。单阶段入口见 [原理图](../easyboard-schematic/SKILL.md)、[布局](../easyboard-layout/SKILL.md)、[布线](../easyboard-route/SKILL.md)。单查器件或故障按需读[命令](references/commands.md)。
+第三方社区工具。按当前任务取证，已有同版结果直接复用。单阶段见[原理图](../easyboard-schematic/SKILL.md)、[布局](../easyboard-layout/SKILL.md)、[布线](../easyboard-route/SKILL.md)。单查[命令](references/commands.md)或[故障](references/recovery.md)只读相关段落。
 
-## 先选本轮任务
+- **只读试排**　`easyboard plan spec.json --footprints "$run"/steps/*_pcb_prepare.json --explore 可动位号 --rsi 3`。差分试排可选，自拟草案用 `--compare`。看实际变化和未解项，勿把计划当实铜。
+- **原板**　`easyboard review "$run" --brief` 定位 PCB 和上次结果。复量实铜加 `--recheck-copper`。保留已过回路，原位 `--target modify`。重排前确认清除范围。
+- **新板**　明确工况、接口与机械约束。仅首次 `--target new-project`，另建板或换层先获同意。
 
-按[共用流程](references/iteration.md)独立电气预审、实板复审。只读本轮相关章节，允许自动、混合或原生方案。
+设计写入遵循[共用流程](references/iteration.md)，独立电气预审和写后复审。按影响范围选读，目标完成即停。
 
-**原板修改**　先用 `easyboard review "$run" --brief` 确认 PCB、故障和已过回路。只补缺失证据或改有关联的器件和网络。离线比较后选命令，见[原板迭代](references/iteration.md)。同因重复先查读回值。完成本轮目标就停。
+1. [电路](references/circuit-design.md)与[规格](references/spec-format.md)核对引脚、首次编程、供电、同时满载和启动。原理图按功能分框，分页自定。运行 `easyboard lint spec.json`。
+2. [布局](references/placement-flow.md)按[规则](references/layout-rules.md)核对实体间距、插拔、去耦和关键通道。换料重取封装。
+3. [走线](references/routing-guide.md)按叠层处理差分、晶振和回流。供电按支路选走线或铺铜，核实压降、温升、铜颈、晶振净空与负载地。少转角，消除直角和短台阶。
+4. [验收](references/physical-review.md)查两种插向整链、参考面和换层，要求单点时在 Gerber 副本虚切复量。复核同版网表、DRC、仿真覆盖与下单包，报告未测项。
 
-**新板**　从需求提取工况、接口、机械边界和可验证结果。全新工程只建一次 `--target new-project`，同工程获准另留候选或换层数才用 `--target new-board`。
-
-## 按改动查规则
-
-- [电气](references/circuit-design.md)　按[规格](references/spec-format.md)写 `spec.json`，从首次编程、复位、各模式推导端点，核对手册、封装、极性、复用和 `noConnect`。从电源入口核算同时负载、外供、启动、压降、温升和反灌。运行 `easyboard lint spec.json`。
-- [布局](references/placement-flow.md)　按[规则](references/layout-rules.md)预留关键通道，比较外形间距、插拔和紧凑度。换料重取外形。`edge` 约束板边，`near` 指相连端点，`atMm` 用于机械和关键位置。
-- [布线](references/routing-guide.md)　差分、时钟、大电流与回流优先。按叠层分段设 `differentialPairs`，多焊盘用 `path`。电源按功能选 `pourGroups` 或核实载流压降。晶振短线可用 `topOnly`，按手册实画外层禁铺用 `noPour` 加 `write:true`。减少转角，45° 过渡，消除直角和短台阶。
-- [验收](references/physical-review.md)　读回位置、装配、各层实铺，核 USB 两插向整链、参考与换层、晶振及负载电容回流。要求单点时在 Gerber 副本虚切复量。核对同版网表、DRC、仿真覆盖和 Gerber、BOM、坐标、IPC 来源。交付工程、尺寸、器件数、过孔、隐藏位号和未测项。
-
-## 硬件知识
-
-按[索引](references/hardware/index.md)和条目号定位依据。资料可按主题直接查，采用当前器件手册和生产叠层。市电、隔离和高功率先确认认证与安规目标。
-
-- 立创开发板　[目录](references/hardware/lckfb-project-catalog.md) · [参考电路](references/hardware/lckfb-reference-designs.md) · [多层案例](references/hardware/lckfb-multilayer-cases.md)
-- 器件与电路　[手册](references/hardware/datasheet-reading.md) · [选型](references/hardware/components.md) · [电源](references/hardware/power-conversion.md) · [电池](references/hardware/battery.md) · [热设计](references/hardware/thermal.md)
-- 功能模块　[MCU](references/hardware/iot-board.md) · [接口](references/hardware/connectors.md) · [工业](references/hardware/field-io.md) · [模拟](references/hardware/analog.md) · [驱动](references/hardware/motor-drive.md)
-- PCB 与验证　[叠层](references/hardware/multilayer.md) · [高速](references/hardware/signal-integrity.md) · [测量](references/hardware/layout-and-measurement.md) · [EMC](references/hardware/emc-safety.md) · [制造](references/hardware/manufacturing.md) · [量产](references/hardware/validation.md)
+器件手册、立创多层案例与工艺见[硬件索引](references/hardware/index.md)，按主题和条目号取用。市电、隔离和高功率先明确安规要求。

@@ -25,13 +25,33 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
     pads: list.map((q) => { const s = arr(st(q, 'Pad')) || [];
       return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), shape: s[0], ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }) };
 }
+// R 是左上角、宽高、旋转、圆角。仅直线点列本身就是坐标对，曲线由原生 API 解析。
+const outlinePoints = polygon => {
+  const src = polygon.getSource();
+  if (src[0] === 'R' && src[5] === 0) {
+    const [, x, y, w, h] = src;
+    return [{x, y}, {x: x + w, y: y - h}];
+  }
+  if (src[0] === 'CIRCLE') {
+    const [, x, y, r] = src;
+    return [{x: x - r, y: y - r}, {x: x + r, y: y + r}];
+  }
+  if (src.some(v => typeof v === 'string' && v !== 'L')) {
+    return polygon.discretize({step: 1});
+  }
+  const xy = src.filter(v => v !== 'L');
+  if (xy.length % 2) throw new Error('板框直线坐标不成对');
+  return Array.from({length: xy.length / 2}, (_, i) => ({x: xy[2*i], y: xy[2*i+1]}));
+};
 let box = null;
 for (const pl of await eda.pcb_PrimitivePolyline.getAll()) {
   if (st(pl, 'Layer') !== 11) continue;
-  const src = st(pl, 'Polygon'); const nums = (src && src.getSource ? src.getSource() : []).filter((v) => typeof v === 'number');
-  for (let i = 0; i + 1 < nums.length; i += 2) {
-    box = box || [nums[i], nums[i + 1], nums[i], nums[i + 1]];
-    box = [Math.min(box[0], nums[i]), Math.min(box[1], nums[i + 1]), Math.max(box[2], nums[i]), Math.max(box[3], nums[i + 1])];
+  const points = outlinePoints(st(pl, 'Polygon'));
+  if (!points.length) throw new Error('板框没有可用轮廓点');
+  for (const {x, y} of points) {
+    if (![x, y].every(Number.isFinite)) throw new Error('板框含无效坐标');
+    if (box === null) box = [x, y, x, y];
+    else box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
   }
 }
 const vias = (await eda.pcb_PrimitiveVia.getAll()).map((v) => ({ net: st(v, 'Net') || '', x: st(v, 'X'), y: st(v, 'Y'), d: st(v, 'Diameter'), type: st(v, 'ViaType') }));
@@ -44,7 +64,11 @@ const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => copper.includ
   id: st(l, 'PrimitiveId'), net: st(l, 'Net') || '', layer: st(l, 'Layer'), x0: st(l, 'StartX'), y0: st(l, 'StartY'), x1: st(l, 'EndX'), y1: st(l, 'EndY'), width: st(l, 'LineWidth') }));
 const result = { pads, outline: box, vias, lines, copper };
 if (__CLI__.args.inventory) {
-  result.graphics = (await eda.pcb_PrimitivePour.getAll()).length
+  const pours = await eda.pcb_PrimitivePour.getAll();
+  result.previousPours = pours.map(p => ({
+    id: st(p, 'PrimitiveId'), net: st(p, 'Net'), layer: st(p, 'Layer')
+  }));
+  result.graphics = pours.length
     + (await eda.pcb_PrimitiveArc.getAll()).length + (await eda.pcb_PrimitiveFill.getAll()).length
     + (await eda.pcb_PrimitiveLine.getAll()).length;
 }

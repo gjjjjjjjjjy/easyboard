@@ -26,7 +26,8 @@ import math
 import re
 
 from .sch_layout import is_ground, is_power
-from .netclass import net_kind
+from .netclass import net_kind, POUR_CURRENT_MA
+from .pours import TOP, pad_face
 from .spec import DesignSpec
 
 MM = 1 / 0.0254
@@ -36,7 +37,7 @@ SMALL_PATCH_MM2 = 100.0
 THETA_SOT223 = [(8, 136.0), (43, 123.0), (194, 84.0), (342, 75.0), (490, 69.0), (645, 66.0)]   # (铜皮 mm², θJA °C/W)，TI LM1117
 THETA_SOT23 = 250.0   # SOT-23 / SOT-23-5 / SOT-25 / SC-70 最小焊盘估算（经验值）
 MAX_THERMAL_MM2 = 645.0
-CURRENT_POUR_MA = 1000.0
+CURRENT_POUR_MA = POUR_CURRENT_MA
 CURRENT_MARGIN = 1.0 * MM
 from .clearance import POWER_PATCH_GAP as GAP   # 不同电源铜皮之间（统一取自 clearance.py）
 
@@ -188,14 +189,26 @@ def power_needs(spec: DesignSpec, props: dict, pads: dict) -> dict:
                       "smallPatchMm2": SMALL_PATCH_MM2, "thetaTable": THETA_SOT223}}
 
 
+def _surface_needs(needs, pads):
+    """按实际装配面划分局部区域，跨面主干留给布线，贯通盘可在两面接入。"""
+    for need in needs:
+        contacts = [(ref, num, p) for ref, num in need["anchor"] if ref in pads
+                    for p in pads[ref]["pads"] if num is None or str(p["num"]) == str(num)]
+        faces = {pad_face(p) for _, _, p in contacts} - {12}
+        # 仅贯通盘时沿用顶面规划，实铜按实际接入层复量。
+        if contacts and not faces:
+            faces.add(TOP)
+        for layer in sorted(faces):
+            on_layer = [(r, num, p) for r, num, p in contacts if pad_face(p) in (layer, 12)]
+            anchor = list(dict.fromkeys((r, num) for r, num, _ in on_layer))
+            yield {**need, "layer": layer, "anchor": anchor}, [_box(p) for _, _, p in on_layer]
+
+
 def plan_power_regions(needs: list[dict], pads: dict, board_mil: tuple[float, float], inset: float = 12) -> list[dict]:
-    """把铺铜需求变成顶层矩形区域：散热按面积围绕散热片外扩；大电流 / 指定按焊盘范围外扩 1 mm；重叠时在两者之间切开。"""
+    """按焊盘所在面规划局部矩形区域：散热按面积围绕散热片外扩；大电流 / 指定按焊盘范围外扩 1 mm；重叠时在两者之间切开。"""
     w, h = board_mil
     regions = []
-    for nd in needs:
-        boxes = [_box(q) for r, num in nd["anchor"] if r in pads for q in pads[r]["pads"] if num is None or q["num"] == num]
-        if not boxes:
-            continue
+    for nd, boxes in _surface_needs(needs, pads):
         b = [min(x[0] for x in boxes), min(x[1] for x in boxes), max(x[2] for x in boxes), max(x[3] for x in boxes)]
         if nd["rule"] == "E1":
             # 从散热片背离该器件其他引脚的一侧加铜：宽度 = 散热片宽 + 两侧余量，长度按所需面积
@@ -224,7 +237,7 @@ def plan_power_regions(needs: list[dict], pads: dict, board_mil: tuple[float, fl
     # 异网分界由锚点外边界间的可用空隙决定。两条长度不同的平行母线可能在长轴上完全重合。
     for i, left in enumerate(regions):
         for right in regions[i+1:]:
-            if left["net"] == right["net"]:
+            if left["layer"] != right["layer"] or left["net"] == right["net"]:
                 continue
             def separation(a, b, axis):
                 return max(a[axis] - b[axis+2], b[axis] - a[axis+2])

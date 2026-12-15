@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
+from importlib.util import find_spec
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -230,6 +231,70 @@ class StrategyTest(unittest.TestCase):
         self.write("spec.json", raw)
         self.assertNotIn("参考地缺口", self.command(*args, "--rsi", 2))
 
+    def test_repeated_signal_failure_keeps_different_measurements(self):
+        p = self.root/"run"
+        p.mkdir()
+        si = dict(ok=False, problems=[], pairs=[dict(name="LINK", problems=["缺口 2"])])
+        report = dict(ids={"pcbUuid":"target"}, ok=False, signalIntegrity=si,
+                      steps=[dict(name="differential_check", ok=False, summary="LINK：缺口 2")])
+        self.write("run/report.json", report)
+        ctx = review_context(None, p, None, [])
+        ctx["critical"] = dict(pending=["差分复量 LINK 缺口 2", "差分复量 LINK 缺口 3", "叠层待核"])
+        data = handoff(ctx,complete=True)
+        self.assertEqual([row["issue"] for row in data["issues"]],
+                         ["LINK：缺口 2","差分复量 LINK 缺口 3","叠层待核"])
+        report["steps"][0]["summary"] = "其他失败"
+        self.write("run/report.json",report)
+        self.assertEqual(handoff(ctx,complete=True)["total"], 5)
+
+    def test_one_pass_lists_every_finding_without_repeating_the_header(self):
+        items = [f"待核{i}" for i in range(14)]
+        run = self.write("multi/report.json",dict(ids=dict(pcbUuid="B123"),ok=True,
+                         critical=dict(pending=items),steps=[])).parent
+        text = self.command("review",run,"--brief","--all-pages")
+        self.assertEqual(text.count("PCB B123"),1)
+        info = json.loads(self.command("review",run,"--brief","--json","--all-pages"))
+        self.assertEqual([item["issue"] for item in info["issues"]],items)
+        page2 = self.command("review",run,"--brief","--page",2)
+        self.assertIn("PCB B123",page2)
+        self.assertIn("待核7",page2)
+        self.assertNotIn("铜线 已回读",page2)
+        self.command("review",run,"--brief","--page",2,"--all-pages",status=2)
+
+    def test_local_trials_reuse_only_identical_poses_under_same_conditions(self):
+        from easyboard.design.strategy import _evaluate
+        from easyboard.design.route_plan import plan_routing
+        raw, fp = fixture()
+        spec = DesignSpec.from_dict(raw)
+        measured = []
+        with patch("easyboard.design.strategy.plan_routing", wraps=plan_routing) as route:
+            a = _evaluate(spec, fp, "cw", "chamfer45", 8, measured)[0]
+            b = _evaluate(spec, fp, "cw", "chamfer45", 8, measured)[0]
+            self.assertEqual(a,b)
+            self.assertEqual(route.call_count,1)
+            raw["pcb"]["placement"]["U9"]["rotation"]=0
+            c = _evaluate(DesignSpec.from_dict(raw), fp, "cw", "chamfer45", 8, measured)[0]
+            self.assertEqual(route.call_count,2)
+            self.assertFalse(c["blocked"])
+
+    @unittest.skipUnless(find_spec("shapely"), "端点支线测量需要 CAM 依赖")
+    def test_local_tap_moves_only_the_selected_part(self):
+        raw, fp = fixture()
+        raw["pcb"]["placement"]["U9"]["rotation"] = 0
+        raw["parts"].append(dict(ref="R8",lcsc="C1"))
+        raw["pcb"]["placement"]["R8"] = dict(atMm=[27,4])
+        fp["R8"] = dict(primitiveId="R8",lcsc="C1",pads=[dict(fp["U9"]["pads"][0],dy=0)])
+        raw["nets"]["LINE_A"].append("R8.1")
+        raw["pcb"]["routing"]["differentialPairs"][0]["terminalTap"] = dict(pin="R8.1",at="U9.1",maxMm=2)
+        spec = DesignSpec.from_dict(raw)
+        out = compare_layouts(spec,fp,"cw",explore=["R8"],rsi=2)
+        self.assertEqual(out["original"]["blocked"][0]["kind"],"tap")
+        last = out["attempts"][out["rsi"]["steps"][-1]]
+        self.assertEqual(last["moved"],["R8"])
+        self.assertEqual(last["blocked"],[])
+        self.assertEqual(last["conditions"],[])
+        self.assertEqual(spec.pcb_placement["R8"],dict(atMm=[27,4]))
+
     def test_reference_sites_distinguish_requested_and_observed_vias(self):
         from easyboard.review import reference_sites
         from easyboard.iteration import reference_vias
@@ -247,6 +312,10 @@ class StrategyTest(unittest.TestCase):
         self.assertEqual([s["net"] for s in sites], ["AUX","CC"])
         self.assertEqual([s["inRouteRequest"] for s in sites], [False,True])
         self.assertTrue(all(s["seenAfterRouting"] for s in sites))
+        lines = [dict(net="AUX",layer=layer,x0=100,y0=200,x1=102,y1=250) for layer in (1,17)]
+        lines.append(dict(net="AUX",layer=2,x0=100,y0=210,x1=100,y1=190))
+        linked = reference_sites(result,self.root,copper=dict(lines=lines))
+        self.assertEqual([site["endpointLayers"] for site in linked], [[1,17],[]])
         self.assertIn("1 个孔在原生布线后已有",reference_vias(dict(referenceSites=sites)))
         record["output"]["status"]["partial"] = True
         self.write(path,record)
@@ -268,6 +337,30 @@ class StrategyTest(unittest.TestCase):
         self.write(f"{name}/steps/12_{action}.json",dict(output=dict(
             status=dict(state="completed",partial=partial),drc=rows)))
         return run
+
+    def test_inspection_after_local_edit_uses_same_board_readback(self):
+        run = self.write("local/report.json", dict(project="p", ids={"pcbUuid":"target"}, ok=True,
+            pcbDrc={"byCategory":{}},steps=[dict(name="pcb_reroute",ok=True),
+                 dict(name="pcb_inspect",ok=True),dict(name="differential_check",ok=True)])).parent
+        def coverage():
+            return handoff(review_context(None,run,None,[]))["coverage"]
+        def result(pcb,count):
+            self.write("local/steps/02_pcb_inspect.json",dict(input=dict(pcbUuid=pcb),
+                       output=dict(ready=True,drc=dict(errors=count))))
+        result("target",0)
+        self.assertEqual(coverage()["DRC"],"0")
+        self.assertNotIn("布线前 DRC",coverage())
+        result("target",3)
+        self.assertEqual(coverage()["DRC"],"3")
+        result("other",0)
+        self.assertEqual(coverage()["DRC"],"检查对象待核")
+        result("target",None)
+        self.assertEqual(coverage()["DRC"],"未取得原生结果")
+        result("target",0)
+        report = json.loads((run/"report.json").read_text())
+        report["steps"].append(dict(name="pcb_apply",ok=True))
+        self.write("local/report.json",report)
+        self.assertNotIn("DRC",coverage())
 
     def test_same_board_progress_is_in_handoff_and_cli(self):
         stuck = ("BUS","X1_5",200)

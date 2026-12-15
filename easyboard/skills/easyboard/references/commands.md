@@ -18,8 +18,8 @@ CLI 未给运行目标、风格或线宽时按一次确认决定由用户还是 
 | 仿真电源 | `easyboard sim spec.json` | 电压、稳压器余量 / 功耗、LED 电流等几行结果（`build` 也会自动跑） |
 | 跑闭环 | `easyboard build spec.json --decide agent` | 每步一行，最后是十几行摘要（含 `derating` 降额核对一步，不通过只标 ⚠，不阻塞） |
 | 看结果 | `easyboard summary [运行目录] [--board 名]` | 同上摘要；失败时列出关键细节 |
-| 跨轮接手 | `easyboard review "$run" --brief` | 问题编号、本版覆盖和页数。可用 `--page N` |
-| 复查历史铜线 | `easyboard review "$run" --recheck-copper` | 从原始读回重算，`--brief` 定位参考地缺口，`--json` 的 `differentialRecheck.referenceSites` 对照同轮预布孔和布线后孔位。保留旧线时另查原有过孔 |
+| 跨轮接手 | `easyboard review "$run" --brief` | 首页给出覆盖和首批待办。`--page N` 续读，`--all-pages` 一次取全。已读本轮交接时只查缺项 |
+| 复查历史铜线 | `easyboard review "$run" --recheck-copper` | 从原始读回重算，`--brief` 定位参考地缺口，`--json` 的 `differentialRecheck.referenceSites` 对照同轮预布孔、布线后孔位和孔心同网线端所在层。保留旧线时另查原有过孔 |
 | 逐端追线 | `easyboard review "$run" --trace J1 U1.2 U1.3 [--spec spec.json --release "$release"]` | 实际脚名、同网端点、该版实铜和 IPC。`--json` 展开大网。需要全部原件时用下一行。 |
 | 备齐评审证据 | `easyboard review --spec spec.json --read-symbols`；`easyboard review <运行目录> --spec spec.json [--release 目录] [--pins 位号 …]` | 草案检查；或读回的悬空脚、实际引脚网络、同版发版来源和原始文件路径 |
 | 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B --net D+ D- --json` | `--net` 按 PCB 实际网名选读。查看飞线、同层覆铜顺序、线宽、网络类、成员规则和等长组。网总长含支线 |
@@ -30,6 +30,6 @@ CLI 未给运行目标、风格或线宽时按一次确认决定由用户还是 
 
 候选比较沿用 `plan` 的封装来源。加 `--compare 方案甲.json 方案乙.json` 看实际位置、出线障碍和变化的条件。加 `--explore U3` 仅对指定可动位号试转。固定板框下，若中间器件两侧差分通道都受阻，还会按两侧实盘位置试对齐。保留原规格和工程。输出记录其他被自动排布带动的器件。按实物复核接口方向、装配空间和受影响回路。
 
-可选局部 RSI。举例 `easyboard plan spec.json --footprints "$run"/steps/*_pcb_prepare.json --explore U3 U5 --rsi 6 --out trials.json`。仅指定可动位号，保留机械定位。默认单轮各自从原规格开始，加 `--rsi N` 后把有进展的摆位带入下一轮，合计最多 N 个自动候选。另给的 `--compare` 草案独立评估。查看 `rsi.change` 累计参数、`rsi.steps` 指向的 `attempts` 数组下标和 `rsi.stop` 停止原因。封装来自同规格的失败运行时，`rsi.prior` 保留失败原因，差分检查失败且留有原始铜线时自动复量。未分配的 USB 段由模型按端点确认。退出码 0 表示比较已执行。检查余下障碍、孔位和实铜后再判定结果。
+可选局部 RSI。举例 `easyboard plan spec.json --footprints "$run"/steps/*_pcb_prepare.json --explore U3 U5 --rsi 6 --out trials.json`。仅指定可动位号，保留机械定位。默认单轮各自从原规格开始，加 `--rsi N` 后把有进展的摆位带入下一轮，合计最多 N 个自动候选。相同实排与去耦安排复用布线结果。端点短支线可指定支线器件，在固定板框内按已声明长度试摆，保留主线端点。另给的 `--compare` 草案独立评估。查看 `rsi.change` 累计参数、`rsi.steps` 指向的 `attempts` 数组下标和 `rsi.stop` 停止原因。封装来自同规格的失败运行时，`rsi.prior` 保留失败原因，差分检查失败且留有原始铜线时自动复量。未分配的 USB 段由模型按端点确认。退出码 0 表示比较已执行。检查余下障碍、孔位和实铜后再判定结果。
 
 用同版工程读回的封装快速试放，无需为每个候选重新画原理图。运行 `easyboard plan spec.json --footprints 上次运行/steps/实际的_pcb_prepare.json --stage placement --out placement.json`，对比板框、板边、去耦与间距。位号或料号发生变化时先重新读取封装。确定候选后才进入原生写入与布线。

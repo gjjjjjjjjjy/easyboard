@@ -165,36 +165,121 @@ def layout_block(name: str, refs: list[str], spec: DesignSpec, geom: dict[str, d
     return b
 
 
-def pack_zones(zones, *, separate_pages=False):
-    """先测量全部功能块和 A4 主区。返回每块的页码及左下角坐标。"""
-    zones = list(zones)
+def _validate_sizes(zones):
     x0, y0, x1, y1 = REGIONS[0]
     w, h = x1 - x0, y1 - y0
     oversized = [f"「{name}」占用 {width:g} × {height:g}" for name, width, height in zones
                  if width > w or height > h]
     if oversized:
         raise ValueError(f"功能块{'、'.join(oversized)}，A4 主区域为 {w} × {h}。请拆分功能块。")
-    if separate_pages:
-        for page, (_, width, height) in enumerate(zones):
-            yield page, x0 + (w - width) / 2, y0 + (h - height) / 2
-        return
-    page, region = 0, 0
-    x, row_top, row_h = x0, y1, 0.0
-    for _, width, height in zones:
-        while True:
-            x0, y0, x1, _ = REGIONS[region]
-            if row_h and x + width > x1:
-                x, row_top, row_h = x0, row_top - row_h - GAP, 0.0
-            if x + width <= x1 and row_top - height >= y0:
-                yield page, x, row_top - height
-                x += width + GAP
-                row_h = max(row_h, height)
+
+
+def _vacancies(free, box):
+    """扣掉已放的矩形及间距。保留横、纵两种余地，后续小块可以回填。"""
+    left, bottom, right, top = box
+    remaining = set()
+    for x, y, r, t in free:
+        if r <= left or x >= right or t <= bottom or y >= top:
+            remaining.add((x, y, r, t))
+            continue
+        if x < left:
+            remaining.add((x, y, left, t))
+        if y < bottom:
+            remaining.add((x, y, r, bottom))
+        if r > right:
+            remaining.add((right, y, r, t))
+        if t > top:
+            remaining.add((x, top, r, t))
+    return sorted((a for a in remaining
+                   if not any(a != b and b[0] <= a[0] and b[1] <= a[1] and b[2] >= a[2] and b[3] >= a[3]
+                              for b in remaining)), key=lambda a: (-a[3], a[0], a[1], a[2]))
+
+
+def _positions(sizes, order):
+    free = [[rect] for rect in REGIONS]
+    placed = {}
+    for i in order:
+        _, w, h = sizes[i]
+        for j, region in enumerate(free):
+            for x, y, r, t in region:
+                if x + w <= r and t - h >= y:
+                    placed[i] = (x, t - h)
+                    free[j] = _vacancies(region, (x - GAP, t - h - GAP, x + w + GAP, t + GAP))
+                    break
+            if i in placed:
                 break
-            region += 1
-            if region == len(REGIONS):
-                page += 1
-                region = 0
-            x, row_top, row_h = REGIONS[region][0], REGIONS[region][3], 0.0
+    return placed
+
+
+def pack_zones(zones, *, separate_pages=False):
+    """按阅读顺序划分连续的图页。尺寸只决定几何摆放和续页。"""
+    zones = list(zones)
+    _validate_sizes(zones)
+    x0, y0, x1, y1 = REGIONS[0]
+    if separate_pages:
+        for i, (_, w, h) in enumerate(zones):
+            yield i, (x0 + x1 - w) / 2, (y0 + y1 - h) / 2
+        return
+    # 在可放下的连续区间里比较页数、单框页数量。只在同一页内按面积尝试换位。
+    n = len(zones)
+    best = {n: (0, 0)}
+    layout = {}
+    capacity = sum((r - x) * (t - y) for x, y, r, t in REGIONS)
+    for i in range(n - 1, -1, -1):
+        area = 0
+        for end in range(i + 1, n + 1):
+            _, w, h = zones[end - 1]
+            area += w * h
+            if area > capacity:
+                break
+            order = range(i, end)
+            options = [order, sorted(order, key=lambda k: -zones[k][1] * zones[k][2])]
+            for sequence in options:
+                placed = _positions(zones, sequence)
+                if len(placed) == len(order):
+                    cost = (best[end][0] + 1, best[end][1] + int(len(order) == 1))
+                    if i not in best or cost <= best[i]:
+                        best[i] = cost
+                        layout[i] = [placed[k] for k in order]
+                    break
+    page = i = 0
+    while i < n:
+        for x, y in layout[i]:
+            yield page, x, y
+        i += len(layout[i])
+        page += 1
+
+
+def zone_size(width, height):
+    """绘框使用 5 单位网格，排页时使用同一外框尺寸。"""
+    return (math.ceil((width + 2 * ZONE_PAD) / 5) * 5,
+            math.ceil((height + 2 * ZONE_PAD + ZONE_TITLE) / 5) * 5)
+
+
+def functional_sheets(spec, blocks, sizes):
+    """块名只作框标题。按模型指定的 sheet 合页，未命名的块交给排版。"""
+    groups = {}
+    for i, (_, refs) in enumerate(blocks):
+        groups.setdefault(spec.sheet_by_ref.get(refs[0], ""), []).append(i)
+    names = set(groups)
+    number = 0
+    for group, indices in groups.items():
+        pages = {}
+        for i, (page, x, y) in zip(indices, pack_zones(sizes[k] for k in indices)):
+            pages.setdefault(page, []).append((i, x, y))
+        for part, positions in enumerate(pages.values(), 1):
+            if group and part == 1:
+                name = group
+            else:
+                prefix = f"{group} · " if group else "P"
+                suffix = part if group else number + 1
+                while f"{prefix}{suffix}" in names:
+                    suffix += 1
+                name = f"{prefix}{suffix}"
+                names.add(name)
+                if not group:
+                    number = suffix
+            yield name, positions
 
 
 def plan_schematic(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
@@ -218,19 +303,12 @@ def plan_schematic(spec: DesignSpec, geom: dict[str, dict], mode: str = "zones",
             pg["parts"].append({"ref": r, "x": x, "y": y, "rotation": p["rotation"]})
         zx, zy = round(zx / 5) * 5, round(zy / 5) * 5
         pg["zones"].append({"title": blk.name, "x": zx, "y": zy,
-                            "width": round(blk.w + 2 * ZONE_PAD), "height": round(blk.h + 2 * ZONE_PAD + ZONE_TITLE),
+                            "width": zone_size(blk.w, blk.h)[0], "height": zone_size(blk.w, blk.h)[1],
                             "titleAt": [round(zx + 8), round(zy + blk.h + 2 * ZONE_PAD + ZONE_TITLE / 2)]})
 
-    if mode == "pages":
-        sized = [(b.name, b.w + 2 * ZONE_PAD, b.h + 2 * ZONE_PAD + ZONE_TITLE) for b in laid]
-        for blk, (_, x, y) in zip(laid, pack_zones(sized, separate_pages=True)):
-            put(new_page(blk.name), blk, x, y)
-    else:
-        new_page("P1")
-        ordered = sorted(laid, key=lambda b: -(b.w * b.h))
-        sized = ((b.name, b.w + 2 * ZONE_PAD, b.h + 2 * ZONE_PAD + ZONE_TITLE) for b in ordered)
-        for blk, (index, x, y) in zip(ordered, pack_zones(sized)):
-            if index == len(pages):
-                new_page(f"P{index + 1}")
-            put(pages[index], blk, x, y)
+    sized = [(b.name, *zone_size(b.w, b.h)) for b in laid]
+    for title, positions in functional_sheets(spec, [(b.name, b.refs) for b in laid], sized):
+        page = new_page(title)
+        for i, x, y in positions:
+            put(page, laid[i], x, y)
     return {"mode": mode, "pages": pages, "blocks": [(b.name, b.refs) for b in laid]}

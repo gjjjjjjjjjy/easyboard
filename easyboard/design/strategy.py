@@ -36,8 +36,14 @@ def _geometry(plan, pads):
     return (plan["boardMil"], {ref: (p["x"], p["y"], p["rotation"]) for ref, p in pads.items()})
 
 
-def _evaluate(spec, fps, direction, style, width):
+def _evaluate(spec, fps, direction, style, width, measured=None):
     plan, pads, check = offline_layout(spec, fps, direction)
+    # 同一次 RSI 只改变摆位。语义不同的自拟方案独立算，排布检查每次都做。
+    if measured is not None:
+        geometry = _geometry(plan, pads)
+        for pose, pairs, rules, previous in measured:
+            if pose == geometry and pairs == plan["decapPairs"] and rules == check["rules"]:
+                return previous, plan, pads
     row = dict(placement=[r for r in check["rules"] if not r["ok"]], blocked=[],
                native=[p.name for p in spec.differential_pairs if p.router == "native"])
     try:
@@ -48,6 +54,8 @@ def _evaluate(spec, fps, direction, style, width):
         ground = route["groundVias"]
         row.update(skipped=ground["skipped"], startConflicts=sorted(ground.get("startConflicts", {})),
                    toEngine=route["direct"]["stats"]["toEngine"])
+    if measured is not None:
+        measured.append((geometry, plan["decapPairs"], check["rules"], row))
     return row, plan, pads
 
 
@@ -85,6 +93,26 @@ def _variant(spec, ref, hint):
     return DesignSpec.from_dict(data)
 
 
+def _tap_positions(spec, ref, pads, issues):
+    """端点支线受阻时，按实盘偏移试摆支线器件。主线端点和支线长度上限保持原值。"""
+    blocked = {issue["pair"] for issue in issues if issue["kind"] == "tap"}
+    for pair in spec.differential_pairs:
+        tap = pair.tap
+        if pair.name not in blocked or tap is None:
+            continue
+        owner, pin = tap.pin.split(".")
+        host, num = tap.at.split(".")
+        if owner != ref or host == ref:
+            continue
+        source = [p for p in pads[ref]["pads"] if str(p["num"]) == pin]
+        target = [p for p in pads[host]["pads"] if str(p["num"]) == num]
+        if len(source) != 1 or len(target) != 1:
+            continue
+        pos = [(pads[ref][k] + target[0][k] - source[0][k]) / MIL for k in ("x", "y")]
+        for dx, dy in ((1,0), (-1,0), (0,1), (0,-1)):
+            yield [round(pos[0] + dx*tap.max_mm, 4), round(pos[1] + dy*tap.max_mm, 4)]
+
+
 def _next_moves(spec, fps, movable, pads, issues):
     """只调整受阻段的端点。对齐沿用上一步实测的焊盘中心。"""
     involved = {pin.split(".")[0] for issue in issues for side in issue["pins"] for pin in side}
@@ -93,6 +121,8 @@ def _next_moves(spec, fps, movable, pads, issues):
             continue
         angle = pads[ref]["rotation"]
         if not spec.board_auto and edge_kind(ref, fps[ref], spec.pcb_placement.get(ref, {})) is None:
+            for xy in _tap_positions(spec, ref, pads, issues):
+                yield ref, dict(atMm=xy, rotation=angle)
             target = _align(ref, issues, pads)
             if target is not None:
                 x,y = (round(pads[ref][k]/MIL, 4) for k in ("x", "y"))
@@ -177,7 +207,8 @@ def compare_layouts(spec, fps, direction, *, candidates=(), explore=(), rsi=None
     for ref in movable:
         if ref not in fps:
             raise SpecError([f"--explore 找不到器件 {ref}"])
-    original, plan, pads = _evaluate(spec, fps, direction, style, width)
+    measured_trials = [] if rsi is not None else None
+    original, plan, pads = _evaluate(spec, fps, direction, style, width, measured_trials)
     board, positions = _geometry(plan, pads)
     cases = []
     arrangements = [(board, positions)]
@@ -186,7 +217,8 @@ def compare_layouts(spec, fps, direction, *, candidates=(), explore=(), rsi=None
         row = dict(label=label, change=change, conditions=_changes(spec, candidate))
         cases.append(row)
         try:
-            result, layout, measured = _evaluate(candidate, fps, direction, style, width)
+            result, layout, measured = _evaluate(candidate, fps, direction, style, width,
+                                                  measured_trials if change else None)
         except SpecError as error:
             row["errors"] = error.problems
             return
@@ -216,6 +248,7 @@ def compare_layouts(spec, fps, direction, *, candidates=(), explore=(), rsi=None
 
     if rsi is not None:
         progress = _iterate(spec, fps, pads, original, movable, rsi, trial, cases)
+        progress["uniquePlans"] = len(measured_trials) - 1
         return dict(results(), rsi=progress)
 
     # 单轮试排从原始规格出发，保留所有端点和指标。
@@ -281,6 +314,8 @@ def render_comparison(data):
     if "rsi" in data:
         feedback = data["rsi"]
         lines.append(f"RSI 试排 {feedback['trials']}/{feedback['limit']} · {feedback['stop']} · 原板未变")
+        if feedback["uniquePlans"] < feedback["trials"]:
+            lines.append(f"按实际几何新增 {feedback['uniquePlans']} 次布线计算，详见 attempts")
         if "prior" in feedback:
             prior = feedback["prior"]
             lines.append(f"同规格来源 {prior['run']} 曾失败 · {prior['issue']}")

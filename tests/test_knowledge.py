@@ -58,11 +58,12 @@ class KnowledgeBase(unittest.TestCase):
     def test_every_file_indexed(self):
         index = (HW / "index.md").read_text(encoding="utf-8")
         skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("references/hardware/index.md", LINK.findall(skill))
+        indexed = {link.split("#")[0] for link in LINK.findall(index)}
         for p in HW.glob("*.md"):
             if p.name == "index.md":
                 continue
-            self.assertTrue(f"({p.name})" in index, f"{p.name} 未登记在 index.md")
-            self.assertTrue(p.name in skill, f"{p.name} 未登记在 SKILL.md 的「硬件知识」表")
+            self.assertIn(p.name, indexed, f"从 SKILL.md 经硬件索引找不到 {p.name}")
 
     def test_entries_carry_basis_labels(self):
         """每个条目至少有一处依据标注，便于区分公式、手册、标准、经验与未核实。"""

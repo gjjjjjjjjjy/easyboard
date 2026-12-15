@@ -15,7 +15,7 @@ from .verify.netlist import netlist_pins
 REVIEW_STEPS = {
     "pin_names", "verify_netlist", "derating", "pcb_pads", "symbol_geometry", "floating_pins", "schematic_check", "datasheet_pins", "simulate",
     "pcb_stackup", "pcb_prepare", "pcb_apply", "check_pcb", "pcb_route", "pcb_reroute",
-    "pcb_repour", "pcb_stitch", "pcb_silk", "via_in_pad", "differential_check",
+    "pcb_repour", "pcb_stitch", "pcb_silk", "pcb_inspect", "via_in_pad", "differential_check",
 }
 REVIEW_FILES = ("assembly.json", "critical.json", "critical-copper.json", "netlist.enet", "schematic_preview.md", "pcb_routed.png", "routing.md",
                 "pcb_rules.json", "sim/sim.cir", "sim/sim.log", "sim/sim.md")
@@ -178,7 +178,7 @@ def review_context(spec_path: Path | None, run: Path | None, release: Path | Non
     return result
 
 
-def reference_sites(result: dict, run: Path | None = None) -> list[dict]:
+def reference_sites(result: dict, run: Path | None = None, *, copper=None) -> list[dict]:
     """同层同网按回读毫米坐标合并，区分提交的过孔和原生布线完成时已有的孔。"""
     from .design.stitching import MM
     by_location = {}
@@ -191,7 +191,18 @@ def reference_sites(result: dict, run: Path | None = None) -> list[dict]:
                     by_location[key] = max(by_location.get(key, 0), item["centerSamples"])
     sites = [dict(layer=layer, net=net, xyMm=[x, y], centerSamples=n)
              for (layer, net, x, y), n in sorted(by_location.items())]
-    if not sites or run is None:
+    if not sites:
+        return sites
+    if copper is not None:
+        # 只取同网且线端与孔心重合的实铜。相邻网络、经过孔旁的线都不归给此孔。
+        ends = {}
+        for line in copper["lines"]:
+            for i in ("0","1"):
+                end = (line["net"], round(line["x"+i]/MM, 3), round(line["y"+i]/MM, 3))
+                ends.setdefault(end, set()).add(line["layer"])
+        for site in sites:
+            site["endpointLayers"] = sorted(ends.get((site["net"], *site["xyMm"]), set()))
+    if run is None:
         return sites
 
     # 用布线调用自己的输入和输出。保留旧走线的重布也可能读到原有过孔，故只说明观测阶段。
@@ -241,7 +252,7 @@ def recheck_copper(run: Path) -> dict:
             result["pending"].append("缺本版编辑器叠层读回，差分专项需补测")
         else:
             actual = check_board(spec, copper)
-            actual["referenceSites"] = reference_sites(actual, run)
+            actual["referenceSites"] = reference_sites(actual, run, copper=copper)
             result["differentialRecheck"] = actual
             issues = actual["problems"] + [f"{p['name']} {msg}" for p in actual["pairs"] for msg in p["problems"]]
             result["pending"][:0] = ["差分复量 " + msg for msg in issues + actual["warnings"]]

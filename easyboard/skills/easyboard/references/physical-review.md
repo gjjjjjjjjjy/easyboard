@@ -7,7 +7,8 @@
 - **原理图**　`schematic_check` 在同步后逐页检查器件包围盒。`componentChecks` 中按位号核对疑似相交的符号，逐个复查 `uncheckedComponents`。PCB 本体、插头和操作空间另查装配。
 - **编辑器读回**　`critical-copper.json` 的 `nativeNetworks` 按实际焊盘网名列出线宽、层、过孔、规则、差分和等长分组。先定位飞线端点。核对同层覆铜时按图元 ID 比较 `plannedPours` 和最终顺序，再查对应区域的实铜。总网长含分支，差分偏差沿指定端点另量。
 
-- **分区**　从输入保护、变换和负载支路核对实际电流路径。指定分区时，先查离线计划的 `pours.regions`，布线后用 `critical.json → zones.observedPower` 查实铺层，再查 `zones.power` 的同片锚点与实际边界。整板参考地、散热铜和局部功能铜分别核对。原生划区可直接从 CAM 验证。小电流走线方案按压降、热和回流判断，保留连续参考面。
+- **分区**　从源到各负载量实铜和回流。`zones.observedPower` 给出电源实铺层及原区变化，`zones.power` 逐层量盘心或热焊盘辐条，`sharedLayers` 为同片接入的 EDA 层 ID。跨层需另查过孔两端、铜颈与返回路径。自动候选允许用满足压降、载流和散热要求的走线替代，用户指定的分区照原要求核实。
+- **已有工程**　[分区对照脚本](../scripts/native_pours.py)只读原生文件，按网和层比较正片覆铜区、负片填充片数，两类计数分开读。逐支路确认用途，重铺后对照实铜或同版 Gerber。计数相同也要查断片和瓶颈。区分供电、散热、地和信号铜。
 - **隔离**　`zones.windows` 的 `physicalLayer` 是从顶到底的层号，`layer` 是编辑器 ID。核对已量与请求窗口数、穿越网络、过孔铜环和相邻参考面。按手册与叠层判断影响。需要禁铺时查实体规则、覆盖范围和实铺面积。面积未知、缺层或有未读轮廓时使用制造图复量，单列去孤岛区域。
 
 - **实画**　测量和写入分开。`reviewWindows` 里 `purpose:"quiet"` 量穿越，`purpose:"noPour"` 量禁铺。后者显式加 `"write":true` 后在布线阶段按焊盘边界和 `marginMm` 写入外层禁铺区。锚点用两支晶体和负载电容的真实脚号，先看区域尺寸和贴近程度，保留连续参考地。按手册评估护线、地过孔与回流。外层差分按实际两支及镜像分支局部避铜。核对 `ground.layers`、`observedPower` 和 `windows` 各自的证据。
@@ -15,7 +16,7 @@
 
 按实际脚号追线，用 `easyboard review 运行目录 --spec spec.json --release 发版目录` 核对来源。历史记录缺窗口量测或层序有疑义，用 `easyboard review 运行目录 --brief --recheck-copper` 只读复量。原始几何缺失时用下方原件方法。局部改线后重新铺铜、回读和导出。
 
-`critical-copper.json` 的焊盘、过孔、走线用绝对 mil 坐标。`fills[].polygon` 和 `lineWidth` 用 10 mil，`physical_zones.pour_paths` 量圆弧。按 `fill` 区分实铺与辐条。分组的 `topPieces` 记录盘心覆盖，`thermalPieces` 记录经同网辐条接触的铜片。另核铜颈、过孔和载流。禁铺区域的 `path` 用 mil，解析时传 `scale=1`。量值见 `critical.json`。
+`critical-copper.json` 的焊盘、过孔、走线用绝对 mil 坐标。`fills[].polygon` 和 `lineWidth` 用 10 mil，`physical_zones.pour_paths` 量圆弧。按 `fill` 区分实铺与辐条。分组按 EDA 层 ID 查 `byLayer`，`direct` 记录盘心覆盖，`thermal` 记录同网辐条接触。`topPieces` 和 `thermalPieces` 仅描述顶层。另核铜颈、过孔和载流。禁铺区域的 `path` 用 mil，解析时传 `scale=1`。量值见 `critical.json`。
 
 - `trackWidths.below` 是原始 `lines` 中低于项目 1 oz 参考线宽的段索引。按实际工艺逐层复核缩颈，弧线另量。稳压器按实装封装、手册散热条件和同时负载核温升，量输入输出电容到相应引脚的供电和回流。封装类别估值只供筛查。
 

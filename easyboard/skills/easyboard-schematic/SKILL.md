@@ -7,7 +7,7 @@ description: 在嘉立创 EDA 专业版中单独设计、绘制或修改原理�
 
 按[共用流程](../easyboard/references/iteration.md)复用工程，每轮独立电气预审和产物复审。上游缺陷带证据回报。
 
-从需求列出供电、负载、接口与工作状态。按 [规格格式](../easyboard/references/spec-format.md) 选型、核脚、写网络和明确允许悬空的引脚，按信号路径分区。新工程使用明确的工程名，已有工程定位原板，沿用图页和位号。
+从需求列出供电、负载、接口与工作状态。按 [规格格式](../easyboard/references/spec-format.md) 选型、核脚、写网络和明确允许悬空的引脚，多功能电路用 `blocks` 分区画框。自行决定每页讲什么、放哪些框，可用 `blocks[].sheet` 指定页名。新工程使用明确的工程名，已有工程定位原板，沿用图页和位号。
 
 ```sh
 easyboard build spec.json --stage schematic --decide agent

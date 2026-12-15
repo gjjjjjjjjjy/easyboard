@@ -217,6 +217,8 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
         if region["id"] in island_ids and region["layer"] == 1 and region["rules"] == [7]:
             from .design.stitching import NOPOUR_NAME
             region["name"] = NOPOUR_NAME
+    if "previousPours" in report:
+        pcb["previousPours"] = report["previousPours"]
     read_native_networks(sess, spec, pcb, pcb_uuid, report.get("plannedPours", []))
     log.save("critical-copper.json", pcb)
     from .design.bypass import placement_intent
@@ -1286,6 +1288,8 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                 s["ok"] = bool(pp["outline"])
                 s["summary"] = f"读回 {len(pp['pads'])} 个器件焊盘，板框 {pp['outline']}"
                 if stage == "route":
+                    if "previousPours" in pp:
+                        report["previousPours"] = s["output"]["previousPours"] = pp["previousPours"]
                     problems = pcb_mismatches(pp, netlist)
                     s["output"]["mismatches"] = problems
                     if problems:

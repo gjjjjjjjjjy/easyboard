@@ -25,6 +25,30 @@ class NativeScripts(unittest.TestCase):
         subprocess.run(["node", "-e", source, str(ROOT/"easyboard"/"eda"/"js"/(script+".js"))],
                        check=True, timeout=8)
 
+    def test_pcb_outline_uses_shape_parameters_and_curve_extents(self):
+        self.run_js("pcb_pads", """
+const empty = {getAll: async()=>[]};
+const outline = async (...sources) => {
+  const eda = {
+    dmt_EditorControl: {openDocument:async()=>1, activateDocument:async()=>{}, waitForDocumentReady:async()=>true},
+    pcb_PrimitiveComponent:empty, pcb_PrimitiveVia:empty, pcb_PrimitiveLine:empty,
+    pcb_Layer:{getAllLayers:async()=>[]},
+    pcb_PrimitivePolyline:{getAll:async()=>sources.map(path=>({
+      getState_Layer:()=>11, getState_Polygon:()=>({
+        getSource:()=>path, discretize:()=>[{x:2,y:-6},{x:5,y:0},{x:2,y:6}]
+      })}))}
+  };
+  return (await run(eda,{args:{pcbUuid:'p'}})).outline;
+};
+const rect = await outline(['R',-1437.0079,1043.3071,2874.0157,2086.6142,0,118.1102]);
+assert.equal(((rect[2]-rect[0])*.0254).toFixed(2),'73.00');
+assert.equal(((rect[3]-rect[1])*.0254).toFixed(2),'53.00');
+assert.deepEqual(await outline(['R',10,70,65,25,0,3]),[10,45,75,70]);
+assert.deepEqual(await outline([0,0,'L',5,1,2,7],['CIRCLE',5,1,2]),[0,-1,7,7]);
+assert.deepEqual(await outline([2,-6,'ARC',90,2,6]),[2,-6,5,6]);
+assert.equal(await outline(),null);
+""")
+
     def test_default_search_groups_ids_and_waits_only_for_initialization(self):
         self.run_js("find_parts", """
 let calls=0, batches=[];
