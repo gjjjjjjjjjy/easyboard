@@ -8,6 +8,23 @@ def _concise(value, limit=135):
     return text if len(text) <= limit else text[:limit-1] + "…"
 
 
+def reference_vias(result):
+    """按真实参考层、网络和孔心合并重复插向。关联孔位只用于定位。"""
+    sites = {}
+    for pair in result.get("pairs", []):
+        paths = pair["orientations"].values() if "orientations" in pair else [pair]
+        for path in paths:
+            for item in path.get("referenceVoids", []):
+                for via in item["viasInVoid"]:
+                    key = (item["layer"],via["net"],*via["xyMm"])
+                    sites[key] = max(sites.get(key,0), item["centerSamples"])
+    if not sites:
+        return ""
+    parts = [f"{net}@{x:g},{y:g}（层{layer}，{'含中心' if count else '线边'}）"
+             for (layer,net,x,y),count in sorted(sites.items())[:6]]
+    return f"参考地缺口同区孔 {len(sites)} 个，mm " + "、".join(parts)
+
+
 def measured_route(directory, name):
     steps = list((directory/"steps").glob(f"*_{name}.json"))
     if len(steps) != 1:
@@ -222,6 +239,11 @@ def handoff(context, page=1, *, complete=False):
     critical = context.get("critical", {})
     if "differentialRecheck" in critical:
         coverage["signalIntegrity"] = "同版复量通过" if critical["differentialRecheck"]["ok"] else "同版复量有差异"
+        holes = reference_vias(critical["differentialRecheck"])
+    else:
+        holes = reference_vias(report.get("signalIntegrity", {}))
+    if holes:
+        coverage["回流"] = holes
     spans = critical.get("usbSpans", [])
     if spans:
         worst = max(spans, key=lambda row: row["planarSkewMm"])

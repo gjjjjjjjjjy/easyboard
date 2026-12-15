@@ -805,6 +805,14 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
         return any(contains(shape[0],p) and not any(contains(h,p) for h in shape[1:])
                    for shape in fills[layer, net])
 
+    def reference_void(layer, point):
+        for shape in fills[layer, ground]:
+            if contains(shape[0], point):
+                for hole in shape[1:]:
+                    if contains(hole, point):
+                        return hole
+        return None
+
     def launch_apertures(terminals, layer):
         """允许含端点焊盘、轮廓完整落在同一组焊盘邻域内的制造避空。"""
         plated = [p for p in terminals if p["tht"]]
@@ -865,6 +873,7 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
         apertures = {ref: [hole for terminals in zip(*pair["pads"]) for hole in launch_apertures(terminals, ref)]
                      for ref in refs.values()}
         gaps, reference_misses, missing_peer, nearby = [], [], 0, 0
+        voids = {}
         gap_worst = None
         pour_samples = {}
         for index, (tracks, vias) in enumerate(paths):
@@ -887,10 +896,26 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
                     near_pad = any(math.dist(p, _point(pad)) <= PAD_ESCAPE for pad in pads)
                     edges = [(p[0]+sign*normal[0]*t["width"]/2, p[1]+sign*normal[1]*t["width"]/2) for sign in (-1,1)]
                     ref = refs[layer]
-                    if not near_via and not all(solid(ref, ground, q) or any(_inside(q,hole) for hole in apertures[ref])
-                                                for q in (*edges,p)):
+                    if near_via:
+                        continue
+                    missing = [q for q in (p,*edges) if not solid(ref,ground,q)
+                               and not any(_inside(q,hole) for hole in apertures[ref])]
+                    if missing:
                         reference_misses.append({"net": t["net"], "layer": ref, "xyMm": [round(v/MM, 3) for v in p]})
-                    if near_via or near_pad:
+                        # 只关联同一真实避空轮廓里的异网孔。边界缺口不能归给碰巧靠近的孔。
+                        hole = reference_void(ref, missing[0])
+                        key = (ref,t["net"],id(hole))
+                        if key not in voids:
+                            nearby_vias = [] if hole is None else [
+                                dict(net=v["net"], xyMm=[round(x/MM,3) for x in _point(v)])
+                                for v in geometry["vias"] if v["net"] != ground and contains(hole, _point(v))]
+                            voids[key] = dict(layer=ref, net=t["net"], samples=0, centerSamples=0,
+                                              firstXyMm=[round(x/MM,3) for x in missing[0]],
+                                              viasInVoid=nearby_vias)
+                        voids[key]["samples"] += 1
+                        if p in missing:
+                            voids[key]["centerSamples"] += 1
+                    if near_pad:
                         continue
                     if other:
                         gap = min(_pt_seg(p, *_ends(q))-(t["width"]+q["width"])/2 for q in other)
@@ -919,6 +944,7 @@ def check_pairs(pairs, geometry: dict, ground: str, thickness_mm: float) -> dict
         out["referenceMisses"] = len(reference_misses)
         if reference_misses:
             out["referenceMissAt"] = reference_misses[:8]
+            out["referenceVoids"] = list(voids.values())
         out["gapRangeMil"] = [round(min(gaps), 3), round(max(gaps), 3)] if gaps else []
         if reference_misses:
             problems.append(f"{len(reference_misses)} 处采样缺少连续参考地")

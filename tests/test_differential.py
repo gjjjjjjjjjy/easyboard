@@ -59,6 +59,28 @@ class TerminalTaps(unittest.TestCase):
         with self.assertRaises(SpecError):
             DesignSpec.from_dict(raw)
 
+    def test_path_orders_main_pads_while_terminal_tap_covers_the_spur(self):
+        for polarity in (0,1):
+            raw, pads = self.sample(6,polarity)
+            config = raw["pcb"]["routing"]["differentialPairs"][0]
+            config["path"] = [["H2.1","H2.2"],["H1.1","H1.2"]]
+            spec = DesignSpec.from_dict(raw)
+            pairs = plan_pairs(spec,pads,routing_stack(6,spec.stackup_name),"GND")
+            self.assertEqual(pairs[0]["endpoints"],[["H2.1","H1.1"],["H2.2","H1.2"]])
+            tracks,holes = route_pairs(pairs,pads,(1200,800),[],[],[])
+            self.assertEqual(holes,[])
+            self.assertIn("R8.1",{p for t in tracks for p in (t["from"],t["to"])})
+            for bad in [[["H2.1","H2.2"],["R8.1","H1.2"]],
+                        [["H2.2","H2.1"],["H1.1","H1.2"]],
+                        [["H2.1","H2.2"],["H1.1","H1.2"],["R8.1","H1.2"]]]:
+                config["path"] = bad
+                with self.assertRaises(SpecError):
+                    DesignSpec.from_dict(raw)
+            config["router"] = "native"
+            config["path"] = [["H2.1","H2.2"],["H1.1","H1.2"]]
+            with self.assertRaises(SpecError):
+                DesignSpec.from_dict(raw)
+
     def test_wrong_net_or_layer_never_ignored(self):
         for change in (dict(net="other"),dict(layer=2),dict(tht=True)):
             raw, pads = self.sample()
@@ -420,6 +442,33 @@ class DifferentialTest(unittest.TestCase):
         result=check_pairs(pairs,geom,"GND",1.6)["pairs"][0]
         self.assertEqual(result["worstGapAt"]["gapMil"],8.0)
         self.assertIn(result["worstGapAt"]["net"],("P","N"))
+
+    def test_brief_deduplicates_identical_apertures_on_shared_usb_routes(self):
+        from easyboard.iteration import reference_vias
+        hole = dict(layer=15,centerSamples=0,viasInVoid=[dict(net="AUX",xyMm=[10.,11.])])
+        branch = dict(referenceVoids=[hole])
+        usb = dict(orientations={"A":branch,"B":branch})
+        hint = reference_vias(dict(pairs=[usb,branch]))
+        self.assertEqual(hint.count("AUX@"),1)
+        self.assertIn("线边",hint)
+        hole["centerSamples"] = 5
+        self.assertIn("含中心",reference_vias(dict(pairs=[usb])))
+        self.assertEqual(reference_vias(dict(pairs=[{}])),"")
+
+    def test_ground_cut_only_associates_vias_inside_the_same_aperture(self):
+        pairs,data = self.geometry(4)
+        data["fills"][0]["polygon"].append(rect(370,200,500,600))
+        data["vias"].append(dict(net="SENSE",x=360,y=401,d=12,type=0))
+        def rows():
+            pair, = check_pairs(pairs,data,"GND",1.6)["pairs"]
+            self.assertGreater(pair["referenceMisses"],0)
+            self.assertEqual(sum(v["samples"] for v in pair["referenceVoids"]),pair["referenceMisses"])
+            return pair["referenceVoids"]
+        self.assertTrue(all(v["viasInVoid"]==[] for v in rows()))
+        data["vias"].append(dict(net="AUX",x=410,y=400,d=12,type=0))
+        for v in rows():
+            self.assertEqual([h["net"] for h in v["viasInVoid"]],["AUX"])
+            self.assertGreater(v["centerSamples"],0)
 
     def test_plane_cut_missing_return_and_skew_are_visible(self):
         pairs, baseline = self.geometry(4)

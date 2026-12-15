@@ -45,10 +45,15 @@ def chunks(g):
 
 
 def measure(data, net, first, last, *, geometry=False):
+    if any(f["net"] == net for f in data["fills"]):
+        raise ValueError(f"{net} 含铺铜，中心线图无法确定完整电流路径")
+    return measure_tracks(data, net, first, last, geometry=geometry)
+
+
+def measure_tracks(data, net, first, last, *, geometry=False):
+    """仅测走线、焊盘和过孔构成的唯一路径。并联铜面另作面积与连通复核。"""
     if net in data["arcNets"]:
         raise ValueError(f"{net} 有未建模的圆弧，请量实际 CAM")
-    if any(f["net"] == net for f in data["fills"]):
-        raise ValueError(f"{net} 通过铺铜连接，中心线图不能量该路径")
     layers = data["copper"]
     terminals = {r+"."+p["num"]: p for r,a in data["pads"].items() for p in a["pads"] if p["net"] == net}
     if first == last or first not in terminals or last not in terminals:

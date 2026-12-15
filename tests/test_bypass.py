@@ -52,6 +52,22 @@ class BypassInspection(unittest.TestCase):
         self.assertTrue(any("C4.1" in msg and "共用走线" in msg for msg in audit["pending"]))
         self.assertEqual(audit["decoupling"]["groundExits"]["C4.2"]["vias"][0]["index"],4)
 
+    def test_pour_preserves_track_chain_evidence_without_claiming_full_path(self):
+        from easyboard.skills.easyboard.scripts.trace_span import measure
+        self.pcb["fills"] = [dict(net="3V3",layer=1,polygon=[[0,0,"L",30,0,30,20,0,20]])]
+        audit = self.review()
+        row = audit["decoupling"]["branches"][-1]
+        self.assertIn("铺铜",row["unmeasured"])
+        self.assertNotIn("planarMm",row)
+        self.assertEqual(row["trackOnly"]["intermediatePads"],["C3.1","C2.1","C1.1"])
+        self.assertTrue(any("C4.1" in msg and "共用走线" in msg for msg in audit["pending"]))
+        with self.assertRaisesRegex(ValueError,"铺铜"):
+            measure(self.pcb,"3V3","C4.1","U1.1")
+        self.pcb["lines"].pop()
+        row = self.review()["decoupling"]["branches"][-1]
+        self.assertIn("unmeasured",row["trackOnly"])
+        self.assertNotIn("planarMm",row["trackOnly"])
+
     def test_trunk_with_stubs_does_not_cross_other_pads(self):
         self.pcb["lines"].pop()
         self.pcb["lines"].append(segment("3V3",50,10,250,10))

@@ -344,7 +344,7 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
                 problems.append(f"差分对 {name} 的 terminalTap 需要 pin、at、maxMm")
                 continue
             pin, at, limit = (branch.get(k) for k in ("pin","at","maxMm"))
-            if "path" in item or item.get("router","planned") != "planned":
+            if item.get("router","planned") != "planned":
                 problems.append(f"差分对 {name} 的 terminalTap 仅用于 planned 的两站主线")
                 continue
             if type(limit) not in (float,int) or not math.isfinite(limit) or limit <= 0:
@@ -356,17 +356,19 @@ def parse_differential_pairs(raw, nets: dict, stackup_name: str | None, problems
                 problems.append(f"差分对 {name} 支线 pin 与 at 需在同一极，除支线焊盘外每极各两个端点")
                 continue
             tap = TerminalTap(pin, at, float(limit))
-        elif "path" in item:
+        if "path" in item:
             rows=item["path"]
             if not isinstance(rows,list) or len(rows)<2 or any(not isinstance(row,list) or len(row)!=2 or
                     any(not isinstance(pin,str) for pin in row) for row in rows):
                 problems.append(f"差分对 {name} 的 path 需要按物理顺序列出每站的正负焊盘")
                 continue
-            if any(sorted(row[i] for row in rows)!=sorted(nets[net]) for i,net in enumerate((p,n))):
-                problems.append(f"差分对 {name} 的 path 需要逐极各经过本网上所有焊盘一次")
+            # path 列主线，端点支线由 terminalTap 单独计入。两个字段覆盖全部实际端点。
+            expected = [[ep for ep in nets[net] if tap is None or ep != tap.pin] for net in (p,n)]
+            if any(sorted(row[i] for row in rows) != sorted(ends) for i, ends in enumerate(expected)):
+                problems.append(f"差分对 {name} 的 path 需要逐极各经过本网上所有主线焊盘一次，支线 pin 仅列在 terminalTap")
                 continue
             path=tuple(tuple(row) for row in rows)
-        elif any(len(nets[net]) != 2 for net in (p,n)):
+        elif tap is None and any(len(nets[net]) != 2 for net in (p,n)):
             problems.append(f"差分对 {name} 需要两个不同的点对点网络，每个网络恰有两个端点；经过中间焊盘时用 path 明确完整顺序")
             continue
         if p in used or n in used:

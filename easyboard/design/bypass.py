@@ -126,14 +126,21 @@ def inspect_decoupling(spec, pcb, pads, plan, measure, pending):
         if pads[target]["net"] != net:
             pending.append(f"{start} 与目标 {target} 的实板网络不同")
             continue
+        evidence = row
+        trace = measure
+        if any(fill["net"] == net for fill in pcb["fills"]):
+            from ..skills.easyboard.scripts.trace_span import measure_tracks
+            row["unmeasured"] = f"{net} 含铺铜，完整回路需核实铜面。trackOnly 仅描述走线"
+            evidence = row["trackOnly"] = {}
+            trace = measure_tracks
         try:
-            route = measure(pcb, net, start, target, geometry=True)
+            route = trace(pcb, net, start, target, geometry=True)
         except ValueError as exc:
-            row["unmeasured"] = str(exc)
+            evidence["unmeasured"] = str(exc)
             continue
         through = route["geometry"]["padOrder"][1:-1]
-        row.update(planarMm=route["landEdgeToEdgeMm"], vias=route["throughViasOnPath"],
-                   intermediatePads=through)
+        evidence.update(planarMm=route["landEdgeToEdgeMm"], vias=route["throughViasOnPath"],
+                        intermediatePads=through)
         chain = [k for k in through if k.split(".")[0] in candidates]
         if chain:
             pending.append(f"{start} 到 {target} 经过其他电容焊盘 {chain}，复核去耦共用走线")
