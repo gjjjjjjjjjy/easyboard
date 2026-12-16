@@ -370,6 +370,8 @@ def handoff(context, page=1, *, complete=False):
     elif report.get("simulation", {}).get("ok") is True:
         coverage["负载"] = "缺分项覆盖，查 sim/sim.md"
     critical = context.get("critical", {})
+    if "crosstalk" in critical:
+        coverage["串扰估算"] = critical["crosstalk"]["summary"]
     if "differentialRecheck" in critical:
         coverage["signalIntegrity"] = "同版复量通过" if critical["differentialRecheck"]["ok"] else "同版复量有差异"
         holes = reference_vias(critical["differentialRecheck"])

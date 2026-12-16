@@ -354,6 +354,8 @@ def render_review(data: dict) -> str:
             if key == "releaseCritical" and data[key] == data.get("critical"):
                 lines.append("releaseCritical 与构建专项记录完全相同，待核项及量值见上。")
                 continue
+            if "crosstalk" in data[key]:
+                lines.append("串扰估算 " + data[key]["crosstalk"]["summary"])
             zones = data[key].get("zones", {})
             if "observedPower" in zones:
                 from .design.physical_zones import zone_summary

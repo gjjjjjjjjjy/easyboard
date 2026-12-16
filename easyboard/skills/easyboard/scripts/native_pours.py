@@ -6,7 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-def board_records(path, pcb, kinds):
+def read_board(path, pcb, kinds):
     path = Path(path)
     if path.suffix.lower() == ".epro2":
         with ZipFile(path) as archive:
@@ -42,7 +42,11 @@ def board_records(path, pcb, kinds):
         if len(documents) != 1:
             raise ValueError(f"请指定 PCB UUID，当前工程有 {list(documents)}")
         pcb, = documents
-    return documents[pcb]
+    return pcb, documents[pcb]
+
+
+def board_records(path, pcb, kinds):
+    return read_board(path, pcb, kinds)[1]
 
 
 def inventory(path, pcb=None):

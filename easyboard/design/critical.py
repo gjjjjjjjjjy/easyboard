@@ -13,6 +13,9 @@ from .sch_layout import is_ground
 USB_FEEDTHROUGH = {USB_ESD: {"1":"6", "6":"1", "3":"4", "4":"3"}}
 
 
+FAST_LABEL = re.compile(r"MIPI|DSI|CSI|LVDS|HDMI|TMDS|PCIE|SS(?:RX|TX)|USB3|RGMII|RMII|SDIO|QSPI|DDR|MDI[0-3_]?")
+
+
 def fast_candidates(spec):
     """网名或脚名提供线索。只登记候选，不代替芯片的接口标准与叠层。"""
     result = {}
@@ -21,7 +24,7 @@ def fast_candidates(spec):
                          (ep.split(".",1) for ep in ends)]
         for label in names:
             token = label.upper()
-            match = re.search(r"MIPI|DSI|CSI|LVDS|HDMI|TMDS|PCIE|SS(?:RX|TX)|USB3|RGMII|RMII|SDIO|QSPI|DDR|MDI[0-3_]?", token)
+            match = FAST_LABEL.search(token)
             if match:
                 result[net] = dict(label=label, family=match[0], pins=ends)
                 break
@@ -363,10 +366,16 @@ def inspect_copper(spec, pcb, plan=None):
     if "nativeNetworks" in pcb:
         from .native_checks import network_notes
         pending.extend(network_notes(pcb["nativeNetworks"], pcb["plannedPours"], spec.differential_pairs, metrics))
-    return {"zones": physical_zones, "assembly": assembly, "nets": metrics, "clockWindows": zones, "usbSpans": links,
+    result = {"zones": physical_zones, "assembly": assembly, "nets": metrics, "clockWindows": zones, "usbSpans": links,
             "decoupling": decoupling, "usbAssignments": paths["usb"],
             "trackWidths": widths, "placementChanges": changes,
             "edgeGaps": assembly_gaps(pcb), "pending": pending}
+    if "nativeNetworks" in pcb:
+        from .crosstalk import live_review
+        xt = live_review(spec, paths, metrics, pcb)
+        if xt:
+            result["crosstalk"] = xt
+    return result
 
 
 

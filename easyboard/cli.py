@@ -472,6 +472,7 @@ def cmd_summary(a) -> int:
 
 
 def cmd_review(a) -> int:
+    from zipfile import BadZipFile
     from .review import read_json, render_review, review_context
 
     def read_symbols(spec: DesignSpec) -> tuple[dict, list[str]]:
@@ -492,6 +493,17 @@ def cmd_review(a) -> int:
     try:
         if a.all_pages and (not a.brief or a.page != 1):
             raise ValueError("--all-pages 与 --brief 一起使用，省略 --page")
+        if a.recheck_copper and a.run and a.run.suffix.lower() in (".epcb2", ".epro2"):
+            from .design.crosstalk import assess, native
+            if any((a.trace, a.finding, a.resolve, a.spec, a.release, a.pins, symbol_reader, a.all_pages, a.page != 1)):
+                raise ValueError("原生板串扰复量可配 --compare-routing、--brief、--json")
+            previous = native(a.compare_routing) if a.compare_routing else None
+            result = assess(native(a.run), previous)
+            if a.json:
+                _print({"summary": result["summary"]} if a.brief else result)
+            else:
+                print("局部串扰估算", result["summary"])
+            return 0
         if a.recheck_copper:
             if a.run is None or any((a.trace, a.finding, a.resolve, a.spec, a.release, a.pins,
                                      a.compare_routing, symbol_reader)):
@@ -514,6 +526,8 @@ def cmd_review(a) -> int:
                 _print(result)
             else:
                 print("离线复量", a.run, zone_summary(result["zones"]))
+                if "crosstalk" in result:
+                    print("串扰估算", result["crosstalk"]["summary"])
                 for message in result["pending"]:
                     print("待核", message)
             return 0
@@ -548,7 +562,7 @@ def cmd_review(a) -> int:
             else:
                 print(render_handoff(short))
             return 0
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, BadZipFile) as exc:
         print(f"评审输入有误：{exc}", file=sys.stderr)
         return 2
     if a.json:
@@ -1135,6 +1149,8 @@ def cmd_reroute(a) -> int:
     result = {"board": info, "style": style, "steps": [{k: x.get(k) for k in ("name", "ok", "ms", "error")} for x in r["steps"]],
               "direct": plan_stats, "stats": r.get("stats"), "drc": drc, "saved": r.get("saved")}
     if a.spec:
+        if "crosstalk" in physical:
+            physical["crosstalk"] = {"summary": physical["crosstalk"]["summary"]}
         result["critical"] = physical
     if si is not None:
         result["signalIntegrity"] = si
@@ -1269,7 +1285,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run", nargs="?", type=Path, help="本次构建运行目录；省略时读取规格草案")
     p.add_argument("--spec", type=Path, help="设计规格")
     p.add_argument("--release", type=Path, help="单独导出的 release 目录")
-    p.add_argument("--compare-routing", type=Path, metavar="上次运行", help="按网络比较同一块板两次原生布线的 DRC 明细，可配 --brief")
+    p.add_argument("--compare-routing", type=Path, metavar="上次运行", help="比较同一块板的两次布线 DRC，或配 --recheck-copper 对比原生板局部串扰")
     p.add_argument("--pins", nargs="+", default=[], metavar="位号", help="展开指定器件的引脚")
     p.add_argument("--trace", nargs="+", metavar="位号或位号.脚号", help="只查实际引脚、同网端点、铜线与同版 IPC")
     symbols = p.add_mutually_exclusive_group()
@@ -1277,7 +1293,7 @@ def main(argv: list[str] | None = None) -> int:
     symbols.add_argument("--symbols", nargs="+", type=Path, metavar="步骤 JSON", help="草案阶段使用已有 symbol_geometry 记录")
     p.add_argument("--json", action="store_true")
     p.add_argument("--brief", action="store_true", help="只读接续同一 PCB 的故障、未复测项与本版专项检查")
-    p.add_argument("--recheck-copper", action="store_true", help="用构建目录原始回读和规格复量铜线，可配 --brief 分页，不改历史报告")
+    p.add_argument("--recheck-copper", action="store_true", help="原生 .epcb2/.epro2 估算局部串扰，或用构建目录原始回读和规格复量铜线，可配 --brief 分页，不改历史报告")
     p.add_argument("--page", type=int, default=1, help="短评审页码，每页 6 条")
     p.add_argument("--all-pages", action="store_true", help="配合 --brief 在一次复核中列出全页待办，公共摘要只显示一次")
     p.add_argument("--finding", nargs=2, metavar=("KEY", "问题"), action="append", default=[], help="记录本次独立评审发现")

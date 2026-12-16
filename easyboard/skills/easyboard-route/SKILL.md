@@ -10,4 +10,4 @@ description: 在嘉立创 EDA 专业版单独布线、重布、铺铜或核对�
 - 局部改线或保留原分区边界用原生编辑。清线前记录供电分区、参考面与禁区，重铺后可用[分区对照](../easyboard/scripts/native_pours.py)核对替代路径。
 - 同版规格可用 `easyboard build spec.json --stage route --decide agent`，会重建覆铜。
 
-按叠层和关键回路自选[走线与铺铜](../easyboard/references/routing-guide.md)。少转角，避免串联直角和短台阶。[同层补长](../easyboard/references/physical-review.md#总线配长)，过孔用于连接与回流。改线后重铺并按[实际铜线](../easyboard/references/physical-review.md)复核，交付走线、DRC、飞线、关键量测与待核项。
+按叠层和关键回路自选[走线与铺铜](../easyboard/references/routing-guide.md)。少转角，避免串联直角和短台阶。[同层补长](../easyboard/references/physical-review.md#总线配长)，过孔用于连接与回流。改线重铺后查[实铜回流与串扰](../easyboard/references/physical-review.md)，交付走线、DRC、飞线、关键量测与待核项。

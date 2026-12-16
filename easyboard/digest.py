@@ -153,6 +153,8 @@ def digest(run: Path) -> str:
         lines.extend("  "+message for message in sim["failed"])
         if sim.get("error"):lines.append("  仿真执行异常 "+str(sim["error"]))
     if "critical" in r:
+        if "crosstalk" in r["critical"]:
+            lines.append("  串扰估算 " + r["critical"]["crosstalk"]["summary"])
         pending = r["critical"]["pending"]
         lines.append(f"  专项待核 {len(pending)} 项")
         lines.extend("  专项待核 · " + issue for issue in pending[:3])
