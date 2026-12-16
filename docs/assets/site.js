@@ -7,6 +7,18 @@
       photo.alt=photo.closest('.card').querySelector('.t').textContent+' · '+button.textContent;
     });
   });});
+  var comparisons=document.querySelectorAll('[data-compare]');
+  function selectComparison(button){
+    comparisons.forEach(function(item){
+      item.setAttribute('aria-pressed',String(item===button));
+      document.getElementById(item.getAttribute('aria-controls')).hidden=item!==button;
+    });
+  }
+  comparisons.forEach(function(button){
+    button.addEventListener('click',function(){selectComparison(button);});
+  });
+  if(comparisons.length)selectComparison(comparisons[0]);
+
   var t=document.querySelectorAll('[data-layer]');
   var img=document.getElementById('board'), view=document.getElementById('board-window'), zoom=document.getElementById('board-zoom');
   var source=document.getElementById('board-source');

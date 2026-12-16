@@ -1,0 +1,46 @@
+{
+  "R2": {
+    "vias": 669,
+    "ground_vias": 318,
+    "lines": 3225,
+    "changes": 70,
+    "max_change_dist_mm": 2.9546022534513843,
+    "d0_via_ground_mm": {
+      "MIPI_DPHY1_RX_D0P": 2.272785201487373,
+      "MIPI_DPHY1_RX_D0N": 2.9546022534513843
+    },
+    "gap_segments": 102,
+    "total_gaps_mm": 21.733444416420664,
+    "largest_gap_mm": 0.703370301208319,
+    "cam1_gaps_mm": 5.175224373300715,
+    "cam1_d2_l1_mm": 1.1048888470597038,
+    "projected_mm": 63.08450404687069,
+    "longest_segment_mm": 11.207359639094303,
+    "cap_ground_length_mm": {
+      "C12": 0.7023100000000007,
+      "C77": 0.8614893807981123
+    }
+  },
+  "R3": {
+    "vias": 671,
+    "ground_vias": 320,
+    "lines": 3250,
+    "changes": 70,
+    "max_change_dist_mm": 2.1545549064249885,
+    "d0_via_ground_mm": {
+      "MIPI_DPHY1_RX_D0P": 0.741211213150475,
+      "MIPI_DPHY1_RX_D0N": 0.7086006990293355
+    },
+    "gap_segments": 88,
+    "total_gaps_mm": 18.0964776094903,
+    "largest_gap_mm": 0.33977447527154314,
+    "cam1_gaps_mm": 1.9077595830430494,
+    "cam1_d2_l1_mm": 0,
+    "projected_mm": 10.485699584154872,
+    "longest_segment_mm": 2.8977539200000013,
+    "cap_ground_length_mm": {
+      "C12": 0.7302499999999998,
+      "C77": 0.7035800000000005
+    }
+  }
+}

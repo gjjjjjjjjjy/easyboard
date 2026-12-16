@@ -1,0 +1,43 @@
+{
+  "R2": {
+    "drcErrors": 0,
+    "ratlines": 0,
+    "tracksByLayer": {
+      "L1": 847,
+      "L2": 0,
+      "L3": 543,
+      "L4": 441,
+      "L5": 0,
+      "L6": 1394
+    },
+    "pairs": 37
+  },
+  "R3": {
+    "drcErrors": 0,
+    "ratlines": 0,
+    "tracksByLayer": {
+      "L1": 849,
+      "L2": 0,
+      "L3": 549,
+      "L4": 459,
+      "L5": 0,
+      "L6": 1393
+    },
+    "pairs": 37
+  },
+  "source": "LBC5-BTB-EXP-Board-V1_1",
+  "componentsCompared": 246,
+  "positionRotationSideChanges": {
+    "x": 0,
+    "y": 0,
+    "rotation": 0,
+    "side": 0
+  },
+  "boardSizeMm": [
+    73,
+    53
+  ],
+  "layers": 6,
+  "schematicPages": 8,
+  "unchangedPadNetRecords": 1187
+}

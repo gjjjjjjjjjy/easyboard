@@ -1,5 +1,6 @@
 """展示页生成：内容取自运行目录，去掉本机信息，首页列出全部展示。"""
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -127,6 +128,38 @@ class ShowcaseTest(unittest.TestCase):
             cards = html.split('class="card" href="showcase/')[1:]
             self.assertEqual([card.split("/")[0] for card in cards],
                              ["demo1-ds", "demo2-ds", "demo6-luna", "demo10-ds"])
+
+    def test_routing_comparison_is_separate_from_full_board_runs(self):
+        from easyboard.showcase import build_index
+        with tempfile.TemporaryDirectory() as d:
+            site = Path(d) / "site"
+            folder = site / "showcase" / "demo8-lbc5-6l"
+            source = Path(__file__).resolve().parents[1] / "docs/showcase" / folder.name
+            shutil.copytree(source, folder)
+            meta = Path(d) / "meta.json"
+            meta.write_text(json.dumps({"slug": "demo7", "title": "Demo 7", "wish": "USB"}))
+            page = build_entry(self.make_run(Path(d)), meta, site)
+            home = build_index(site).read_text()
+            self.assertLess(home.index('class="card" href="showcase/demo7/'),
+                            home.index('class="card" href="showcase/demo8-lbc5-6l/'))
+            detail = (folder / "index.html").read_text()
+            self.assertIn("$easyboard-route", detail)
+            self.assertIn("保留原有器件布局", detail)
+            self.assertIn("246 / 246", detail)
+            self.assertNotIn("电源仿真通过", detail)
+            for view in json.loads((folder / "routing-study.json").read_text())["views"]:
+                key = view["key"]
+                self.assertIn(f'aria-controls="view-{key}"', detail)
+                for rev in ("r2", "r3"):
+                    name = f"{key}-{rev}.svg"
+                    self.assertIn(f'src="{name}"', detail)
+                    self.assertTrue((folder / name).is_file())
+            record = page.parent / "entry.json"
+            entry = json.loads(record.read_text())
+            entry["facts"] = [row for row in entry["facts"] if row[0] != "电源仿真"]
+            record.write_text(json.dumps(entry))
+            self.assertNotIn("showcase/demo7/", build_index(site).read_text())
+            self.assertEqual(detail, (folder / "index.html").read_text())
 
     def test_placement_sources_on_preserved_layout(self):
         with tempfile.TemporaryDirectory() as d:

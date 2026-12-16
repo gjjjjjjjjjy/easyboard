@@ -1,0 +1,117 @@
+{
+  "project": "LBC5-Astra-R3",
+  "method": "EPRO2 PAD_NET joined to IPC-D-356A pin positions and layers. Subtract PTH and NPTH from six Gerbers. Join copper at plated barrels within 0.001 mm. Includes named component pads only. Via drill file is a subset of the full PTH file.",
+  "copperAreasMm2": {
+    "1": 461.0286,
+    "2": 1054.0241,
+    "15": 3463.2479,
+    "16": 394.1786,
+    "17": 378.4207,
+    "18": 3463.2479
+  },
+  "platedHoles": 692,
+  "npth": 10,
+  "viaHoles": 671,
+  "pcbVias": 671,
+  "viaUniquePositions": 671,
+  "viaDrillSubsetOfPTH": true,
+  "maxViaCenterOffsetMm": 4.8e-06,
+  "pads": 949,
+  "distinctPins": 945,
+  "matchedNets": 207,
+  "physicalGroups": 207,
+  "unassigned": [],
+  "opens": [],
+  "shorts": [],
+  "ipcAliases": 52,
+  "ipcMatchedPins": 941,
+  "ipcNameDifferences": [
+    [
+      [
+        "U16",
+        "14"
+      ],
+      [
+        "$9N90"
+      ],
+      [
+        "N/C"
+      ]
+    ],
+    [
+      [
+        "U16",
+        "13"
+      ],
+      [
+        "$9N91"
+      ],
+      [
+        "N/C"
+      ]
+    ],
+    [
+      [
+        "U16",
+        "12"
+      ],
+      [
+        "$9N96"
+      ],
+      [
+        "N/C"
+      ]
+    ],
+    [
+      [
+        "U16",
+        "11"
+      ],
+      [
+        "$9N97"
+      ],
+      [
+        "N/C"
+      ]
+    ]
+  ],
+  "padMultiplicityDifferences": [],
+  "assembly": {
+    "components": 246,
+    "cpl": 246,
+    "cplMissing": [],
+    "cplUnexpected": [],
+    "duplicateCPL": [],
+    "positionSideRotationMismatches": [],
+    "bomRows": 64,
+    "bomQuantity": 234,
+    "bomDesignators": 234,
+    "duplicateBOM": [],
+    "bomQuantityMismatch": [],
+    "cplOnly": [
+      "C17",
+      "C24",
+      "C7",
+      "C72",
+      "R32",
+      "R38",
+      "R5",
+      "R51",
+      "R52",
+      "R54",
+      "R7",
+      "R8"
+    ],
+    "bomOnly": [],
+    "missingSupplierCode": [
+      "U1"
+    ]
+  },
+  "drc": {
+    "errors": 0,
+    "groups": []
+  },
+  "air": 0,
+  "tracks": 3250,
+  "pours": 24
+}

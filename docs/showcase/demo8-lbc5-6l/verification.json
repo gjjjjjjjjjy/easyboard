@@ -1,0 +1,41 @@
+{
+  "title": "LBC5-Astra-R3",
+  "comparedTo": "LBC5-Astra-R2-final",
+  "unchanged": {
+    "COMPONENT": 246,
+    "NET": 208,
+    "PAD_NET": 1187,
+    "RULE": 23,
+    "RULE_SELECTOR": 244,
+    "LAYER_PHYS": 17,
+    "POLY": 3,
+    "POUR": 24
+  },
+  "unchangedSchematicPages": 8,
+  "changedRecordTypes": [
+    "ELE_PLACEHOLDER",
+    "LAYER_FILL",
+    "LINE",
+    "POURED",
+    "VIA"
+  ],
+  "netChanges": [
+    "GND",
+    "MIPI_DPHY1_RX_CLKP",
+    "MIPI_DPHY1_RX_D0N",
+    "MIPI_DPHY1_RX_D0P",
+    "MIPI_DPHY1_RX_D1N",
+    "MIPI_DPHY1_RX_D1P",
+    "MIPI_DPHY1_RX_D2N",
+    "MIPI_DPHY1_RX_D2P",
+    "MIPI_DPHY1_RX_D3N",
+    "SARADC_IN3",
+    "TYPEC_CC2"
+  ],
+  "oldLinesReplaced": 100,
+  "newLines": 125,
+  "gerberTrackMatches": 3250,
+  "installedProjectReadback": true,
+  "workspaceRatlines": 0,
+  "workspaceDRCErrors": 0
+}

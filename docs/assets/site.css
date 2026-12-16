@@ -190,6 +190,24 @@ tr:last-child td{border-bottom:0}
 pre{background:#0f1714;color:#dbe7e0;border-radius:14px;padding:18px 20px;overflow-x:auto;font-size:13.5px;line-height:1.65;margin:0}
 pre .c{color:#7f9a8b}
 
+/* 同一布局的布线对照 */
+.route-intro{color:#dbece4;margin:18px 0 24px;overflow-wrap:anywhere}
+#compare .sub{margin-bottom:12px}
+#compare .route-switch{background:var(--ok-soft);gap:4px;margin:0;justify-content:start}
+#compare .route-switch button{font-weight:650;color:var(--ok)}
+#compare .route-switch button[aria-pressed="true"]{background:var(--mask);color:white}
+#compare .route-switch button:focus-visible{outline:3px solid var(--copper)}
+#compare h3{margin:20px 0 12px;font-size:19px}
+#compare .case-detail{max-width:900px}
+.route-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.route-pair figure{padding:0;overflow:hidden;border:0;background:#0d2029}
+.route-pair figcaption{margin:0;display:flex;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;color:#faf9ee;border-bottom:1px solid #35515c}
+.route-pair strong{color:#ccd9df}.route-pair figure+figure strong{color:#7de4aa}
+.route-pair img{background:#0d2029;aspect-ratio:27/19;object-fit:contain}
+#invoke pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:700px){.route-pair{grid-template-columns:1fr}#compare .route-switch{display:grid;grid-template-columns:1fr 1fr}.route-pair figcaption{font-size:13px}}
+
+
 /* 放大看图 */
 .lb-wrap{position:fixed;inset:0;background:rgba(6,12,9,.88);display:none;align-items:center;justify-content:center;padding:24px;z-index:50;cursor:zoom-out}
 .lb-wrap.on{display:flex}

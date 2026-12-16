@@ -428,6 +428,24 @@ tr:last-child td{border-bottom:0}
 pre{background:#0f1714;color:#dbe7e0;border-radius:14px;padding:18px 20px;overflow-x:auto;font-size:13.5px;line-height:1.65;margin:0}
 pre .c{color:#7f9a8b}
 
+/* 同一布局的布线对照 */
+.route-intro{color:#dbece4;margin:18px 0 24px;overflow-wrap:anywhere}
+#compare .sub{margin-bottom:12px}
+#compare .route-switch{background:var(--ok-soft);gap:4px;margin:0;justify-content:start}
+#compare .route-switch button{font-weight:650;color:var(--ok)}
+#compare .route-switch button[aria-pressed="true"]{background:var(--mask);color:white}
+#compare .route-switch button:focus-visible{outline:3px solid var(--copper)}
+#compare h3{margin:20px 0 12px;font-size:19px}
+#compare .case-detail{max-width:900px}
+.route-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.route-pair figure{padding:0;overflow:hidden;border:0;background:#0d2029}
+.route-pair figcaption{margin:0;display:flex;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;color:#faf9ee;border-bottom:1px solid #35515c}
+.route-pair strong{color:#ccd9df}.route-pair figure+figure strong{color:#7de4aa}
+.route-pair img{background:#0d2029;aspect-ratio:27/19;object-fit:contain}
+#invoke pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:700px){.route-pair{grid-template-columns:1fr}#compare .route-switch{display:grid;grid-template-columns:1fr 1fr}.route-pair figcaption{font-size:13px}}
+
+
 /* 放大看图 */
 .lb-wrap{position:fixed;inset:0;background:rgba(6,12,9,.88);display:none;align-items:center;justify-content:center;padding:24px;z-index:50;cursor:zoom-out}
 .lb-wrap.on{display:flex}
@@ -469,6 +487,18 @@ JS = """
       photo.alt=photo.closest('.card').querySelector('.t').textContent+' · '+button.textContent;
     });
   });});
+  var comparisons=document.querySelectorAll('[data-compare]');
+  function selectComparison(button){
+    comparisons.forEach(function(item){
+      item.setAttribute('aria-pressed',String(item===button));
+      document.getElementById(item.getAttribute('aria-controls')).hidden=item!==button;
+    });
+  }
+  comparisons.forEach(function(button){
+    button.addEventListener('click',function(){selectComparison(button);});
+  });
+  if(comparisons.length)selectComparison(comparisons[0]);
+
   var t=document.querySelectorAll('[data-layer]');
   var img=document.getElementById('board'), view=document.getElementById('board-window'), zoom=document.getElementById('board-zoom');
   var source=document.getElementById('board-source');
@@ -944,6 +974,69 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
     return out / "index.html"
 
 
+def _routing_study(source: Path) -> str:
+    """展示既有工程的布线对照。与整板运行记录分开，不生成整板、仿真或发版结论。"""
+    folder = source.parent
+    meta = json.loads(source.read_text(encoding="utf-8"))
+    title, model = _e(meta["title"]), _e(meta["model"])
+    size = " × ".join(f"{n:g}" for n in meta["boardMm"]) + " mm"
+    chips = (f'<span class="chip cu">{model}</span><span class="chip">{layers_zh(meta["layers"])}</span>'
+             '<span class="chip">仅布线</span>')
+    views = [NATIVE_VIEWS[0],
+             ("pcb-r2.png", "优化前 R2", "嘉立创 PCB 原图 · 保留器件布局，完成重布后的 R2。"),
+             ("pcb-native.png", "优化后 R3", "嘉立创 PCB 原图 · 调整内层走线和回流后的 R3。")]
+    hero = ('<div class="hero-grid"><div><p class="crumb"><a href="../../index.html#showcase">全部展示</a> / 单阶段调用</p>'
+            f'<h1 class="entry">{title}</h1><div class="chips">{chips}<span class="chip">{size}</span>'
+            f'<span class="chip">{_e(meta["date"])}</span></div>'
+            '<p class="lead">保留原有器件布局，单独调用布线 Skill。</p>'
+            f'<div class="msg user"><small>用户</small>{_e(meta["wish"])}</div>'
+            f'<p class="route-intro">{_e(meta["description"])}</p>'
+            '<div class="btns"><a class="btn primary" href="#compare">看优化前后</a>'
+            '<a class="btn ghost" href="#invoke">如何单独调用</a></div></div>'
+            f'{_viewer(views)}</div>')
+    kpis = "".join(f'<div class="kpi"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div>'
+                   f'<div class="d">{_e(d)}</div></div>' for k, v, d in meta["facts"])
+    buttons, panels = [], []
+    for i, view in enumerate(meta["views"]):
+        key = _e(view["key"])
+        buttons.append(f'<button type="button" data-compare="{key}" aria-controls="view-{key}" '
+                       f'aria-pressed="{str(i == 0).lower()}">{_e(view["tab"])}</button>')
+        figures = []
+        for rev, label in (("R2", "优化前"), ("R3", "优化后")):
+            figures.append(f'<figure><figcaption><strong>{label} · {rev}</strong>'
+                           f'<span class="num">{_e(view[rev])}</span></figcaption>'
+                           f'<img src="{key}-{rev.lower()}.svg" alt="{rev} {_e(view["title"])}"></figure>')
+        panels.append(f'<div id="view-{key}" data-panel="{key}"><h3>{_e(view["title"])}</h3>'
+                      f'<div class="route-pair">{"".join(figures)}</div>'
+                      f'<p class="case-detail">{_e(view["caption"])}</p></div>')
+    rows = "".join(f'<tr><th scope="row">{_e(k)}</th><td class="wrap">{_e(text)}</td></tr>'
+                   for k, text in meta["findings"])
+    links = "".join(f'<a class="file" href="{_e(name)}"><i>{_e(Path(name).suffix[1:].upper())}</i>{_e(label)}</a>'
+                    for name, label in meta["links"])
+    body = (f'<div class="wrap band"><div class="grid">{kpis}</div></div>'
+            '<section class="wrap" id="compare"><h2>同一套布局，两版走线</h2>'
+            f'<p class="sub">{_e(meta["overview"])}</p>'
+            f'<div class="toggle route-switch" role="group" aria-label="切换对比位置">{"".join(buttons)}</div>'
+            f'{"".join(panels)}</section>'
+            '<section class="wrap" id="invoke"><h2>单独调用布线 Skill</h2>'
+            '<p class="sub">在 Codex 中打开已有工程，指定工作副本，再输入下面这句话。</p>'
+            f'<pre><code>$easyboard-route {_e(meta["wish"])}</code></pre>'
+            f'<p class="case-detail">{_e(meta["method"])}</p></section>'
+            '<section class="wrap"><h2>核对结果与范围</h2>'
+            f'<div class="scroll"><table>{rows}</table></div>'
+            f'<aside class="review-note">{_e(meta["scope"])}</aside></section>'
+            f'<section class="wrap"><h2>查看量测记录</h2><div class="files">{links}</div></section>')
+    page = _page(meta["title"] + " · EasyBoard", hero, body, 2, meta["summary"])
+    (folder / "index.html").write_text(page, encoding="utf-8")
+    url = f'showcase/{_e(folder.name)}'
+    return (f'<a class="card" href="{url}/index.html" data-study="route">'
+            f'<div class="pic native"><img src="{url}/pcb-3d.png" alt="{title}" loading="lazy"></div>'
+            f'<div class="body"><div>{chips}</div><div class="t">{title}</div>'
+            f'<div class="m num">{size} · 单独调用 $easyboard-route</div>'
+            f'<div class="w">{_e(meta["summary"])}</div></div></a>')
+
+
+
 def _showcase_order(entry):
     """题号决定首页位置，模型的展示优先级只决定同题默认版本。"""
     demo = re.match(r"demo([0-9]+)(?:-|$)", entry["slug"])
@@ -971,7 +1064,7 @@ def build_index(site: Path) -> Path:
             '<h1>EasyBoard<br><em>硬件全流程 Agent</em></h1>'
             '<p class="lead">EasyBoard 是一个 Agent Skill 加一套固定程序。模型理解需求、选型、写设计规格；程序画原理图、读数据手册、仿真、'
             '排布布线、出下单文件，每一步回读核对，出错把原因交回模型改了重跑。硬件闭环已通过工程验证，软件编写、固件编译与烧录正在开发。'
-            + (f"展示包含 {'、'.join(_e(m) for m in models)} 参与设计的版本。" if models else "") + '</p>'
+            + (f"整板案例包含 {'、'.join(_e(m) for m in models)} 参与设计的版本。" if models else "") + '</p>'
             f'<div class="btns"><a class="btn primary" href="#showcase">看展示</a><a class="btn ghost" href="{REPO}">GitHub 源码</a></div></div>'
             f'{stage}</div>')
     body = ""
@@ -982,7 +1075,7 @@ def build_index(site: Path) -> Path:
         body += ('<div class="wrap band"><div class="grid">' + "".join(
             f'<div class="kpi{" good" if "0 个错误" in v else ""}"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div><div class="d">{_e(d)}</div></div>'
             for k, v, d in band) + "</div></div>")
-    body += ('<section class="wrap" id="flow"><h2>从一句话到下单文件，再到固件</h2><p class="sub">模型做判断，程序做执行与核对。同样的规格得到同样的板子，换模型也一样。</p>'
+    body += ('<section class="wrap" id="flow"><h2>从一句话到下单文件，再到固件</h2><p class="sub">模型做判断，程序做执行与核对。从需求开始做整板，也可以在已有工程中单独调用原理图、布局或布线 Skill。</p>'
              '<div class="flow">' + "".join(f'<div class="node{" wip" if d.startswith("开发中") else ""}"><div class="via"></div><div><b>{_e(t)}'
              + ('<em class="wipchip">开发中</em>' if d.startswith("开发中") else "") + f'</b><span>{_e(d.removeprefix("开发中："))}</span></div></div>' for t, d in FLOW)
              + "</div></section>")
@@ -999,17 +1092,19 @@ def build_index(site: Path) -> Path:
                   f'<div>{mchip}<span class="chip">{layers_zh(e.get("layers") or 2)}</span></div>'
                   f'<div class="t">{_e(e["title"])}</div><div class="m num">{_e(meta_line)}</div>'
                   f'{_placement_lines(variants)}<div class="w">“{_e(e["wish"])}”</div></div></a>')
+    studies = sorted((site / "showcase").glob("*/routing-study.json"))
+    cards += "".join(_routing_study(source) for source in studies)
     placement_intro = ""
     if any("placement" in e for e in entries):
         placement_intro = "标注坐标来源的版本均由模型调用 EasyBoard 自动摆放，无人工摆放。模型给定和脚本计算分别统计规格中已有坐标、由排布脚本计算坐标的器件数。"
     gallery = ""
-    if families and all(group[0].get("thumb") == "pcb-3d.png" for group in families):
+    if (families or studies) and all(group[0].get("thumb") == "pcb-3d.png" for group in families):
         gallery = ('<div class="toggle" role="group" aria-label="切换展示封面">'
                    '<button type="button" data-gallery="pcb-3d.png" aria-pressed="true">嘉立创 3D</button>'
                    '<button type="button" data-gallery="pcb-native.png" aria-pressed="false">PCB 原图</button></div>')
-    body += (f'<section class="wrap" id="showcase"><div class="show-head"><h2>展示</h2>{gallery}</div><p class="sub">{placement_intro}详情页可以切换嘉立创原生 3D、PCB 原图和分层走线。DRC 和直流仿真结果按版本列出，插拔空间、满载工况与样机验证请看各版说明。</p>'
+    body += (f'<section class="wrap" id="showcase"><div class="show-head"><h2>展示</h2>{gallery}</div><p class="sub">{placement_intro}详情页可以切换嘉立创原生 3D、PCB 原图和分层走线。整板案例按版本列出 DRC 和直流仿真结果。单阶段案例列出本次调用的改动和验证范围。</p>'
              + (f'<div class="cards">{cards}</div>' if cards else "<p>还没有展示。</p>") + "</section>")
-    body += ('<section class="wrap"><h2>每块板都过这些检查</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
+    body += ('<section class="wrap"><h2>整板设计的检查项目</h2><p class="sub">由固定程序执行，不靠模型自觉。</p><div class="checks">'
              + "".join(f'<div class="check"><b>{_e(k)}</b><span>{_e(d)}</span></div>' for k, d in CHECKS) + "</div></section>")
     (site / "index.html").write_text(_page("EasyBoard · 硬件全流程 Agent", hero, body, 0,
                                            "EasyBoard：硬件全流程 Agent，许愿式做硬件。"), encoding="utf-8")
