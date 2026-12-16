@@ -139,6 +139,10 @@ class Screen(unittest.TestCase):
         self.assertIn("近端 A→B 80.0→40.0", text)
         self.assertIn("远端 A→B 1.0→6.0", text)
 
+        with patch("easyboard.design.crosstalk._simulate", side_effect=[model(12, 0.671), model(12, 0.670)]):
+            text = assess(board(), board())["summary"]
+        self.assertIn("远端 A→B 0.670→0.671", text)
+
     def test_missing_optional_package(self):
         with patch("easyboard.sim.find_ngspice", return_value="ngspice"), patch.dict(
             "sys.modules", {"easyboard.design.coupling": None}
@@ -167,6 +171,20 @@ class LocalSpice(unittest.TestCase):
             self.assertFalse(result["models"])
             self.assertIn("瞬态未跑完", result["summary"])
             self.assertFalse(run.call_args.args[0].exists())
+
+    def test_same_window_when_neighbors_swap_priority(self):
+        def three_pairs(left, right):
+            data = board(-left)
+            data["lines"].extend([trace("C+", 17, right), trace("C-", 17, right + 12)])
+            data["nativeNetworks"]["pairs"].append(dict(name="C", positiveNet="C+", negativeNet="C-"))
+            return data
+
+        result = assess(three_pairs(23, 20), three_pairs(20, 23))
+        self.assertNotEqual(result["candidates"][0]["groups"], result["previous"]["candidates"][0]["groups"])
+        rows = {(tuple(r["drive"]), r["quiet"]): r["nextMvPerV"] for r in result["changes"]}
+        self.assertEqual(set(rows), {(("A",), "B"), (("A",), "C"), (("B", "C"), "A")})
+        self.assertGreater(*rows[("A",), "B"])
+        self.assertLess(*rows[("A",), "C"])
 
     def test_real_ngspice_reduces_coupling_after_separation(self):
         new = board(26)

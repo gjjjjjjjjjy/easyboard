@@ -6,6 +6,18 @@ import unittest
 
 @unittest.skipUnless(all(importlib.util.find_spec(n) for n in ("gerbonara", "shapely")), "optional CAM dependencies")
 class ReturnPath(unittest.TestCase):
+    def test_quarter_turn_with_zero_inside_radius(self):
+        from math import pi
+        from gerbonara.graphic_primitives import Arc
+        from shapely.geometry import Point
+        from easyboard.skills.easyboard.scripts.return_path import primitive
+
+        for arc in (Arc(1, 0, 0, 1, 0, 0, False, 2), Arc(0, 1, 1, 0, 0, 0, True, 2)):
+            copper = primitive(arc)
+            self.assertAlmostEqual(copper.area, 2 * pi, delta=.002)
+            self.assertTrue(copper.contains(Point(1.3, 1.3)))
+            self.assertFalse(copper.contains(Point(-.1, -.1)))
+
     def test_vss_cut_distinguishes_a_second_plated_return(self):
         from shapely.geometry import Point, box
 

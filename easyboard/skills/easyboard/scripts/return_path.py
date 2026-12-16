@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from gerbonara import graphic_primitives as gp
 from gerbonara.excellon import ExcellonFile
 from gerbonara.rs274x import GerberFile
-from gerbonara.utils import MM
+from gerbonara.utils import MM, approximate_arc
 from shapely import make_valid, union_all
 from shapely.geometry import GeometryCollection, LineString, Point, Polygon, box
 from shapely.strtree import STRtree
@@ -25,6 +25,12 @@ def primitive(p):
         return Point(p.x, p.y).buffer(p.r, quad_segs=32)
     if isinstance(p, gp.Line):
         return LineString([(p.x1, p.y1), (p.x2, p.y2)]).buffer(p.width / 2, quad_segs=32)
+    if isinstance(p, gp.Arc):
+        # Stroke the centerline. For a bend radius equal to half the trace
+        # width, the inside edge is a point and has no arc to tessellate.
+        points = list(approximate_arc(p.cx, p.cy, p.x1, p.y1, p.x2, p.y2, p.clockwise, max_error=.0001))
+        points[-1] = (p.x2, p.y2)
+        return LineString(points).buffer(p.width / 2, quad_segs=48)
     arc = p.to_arc_poly()
     coords = arc.approximate_arcs(max_error=.001).outline if any(arc.arc_centers) else arc.outline
     return make_valid(Polygon(coords))

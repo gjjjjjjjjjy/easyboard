@@ -406,7 +406,9 @@ def windows(found, pairs):
                 bundle.append(found[j])
                 used.add(j)
                 break
-        yield bundle
+        # Priority picks the window. Keep the common pair first and the neighbor
+        # order stable across reroutes, including the simultaneous reverse drive.
+        yield sorted(bundle, key=lambda hit: pairs[hit[0]["groups"][1]])
 
 
 def _simulate(pcb, stack, groups, axis, sections, rise_ps):
@@ -559,7 +561,8 @@ def assess(pcb, previous=None, *, focus=(), rise_ps=60):
             if change[0] > 0:
                 shown.append(change)
         for _, label, row, a, b in shown:
-            result["summary"] += f" · {label} {'+'.join(row['drive'])}→{row['quiet']} {a:.1f}→{b:.1f}"
+            digits = 3 if round(a, 1) == round(b, 1) else 1
+            result["summary"] += f" · {label} {'+'.join(row['drive'])}→{row['quiet']} {a:.{digits}f}→{b:.{digits}f}"
     return result
 
 
