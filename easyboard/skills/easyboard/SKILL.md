@@ -15,7 +15,7 @@ description: 在嘉立创 EDA 专业版设计或修改整板，立创选型、�
 
 1. [电路](references/circuit-design.md)与[规格](references/spec-format.md)核对引脚、首次编程、供电、同时满载和启动。原理图按功能分框，分页自定。运行 `easyboard lint spec.json`。
 2. [布局](references/placement-flow.md)按[规则](references/layout-rules.md)核对实体间距、插拔、去耦和关键通道。换料重取封装。
-3. [走线](references/routing-guide.md)按叠层处理差分、晶振和回流。供电按支路选走线或铺铜，核实压降、温升、铜颈、晶振净空与负载地。少转角，消除直角和短台阶。
+3. [走线](references/routing-guide.md)按实际叠层处理差分、晶振和回流，判断外层是否需要铺地。供电按支路选走线或铺铜，核实压降、温升、铜颈、晶振净空与负载地。少转角，消除直角和短台阶。
 4. [验收](references/physical-review.md)查两种插向整链、参考面和换层，要求单点时在 Gerber 副本虚切复量。复核同版网表、DRC、仿真覆盖与下单包，报告未测项。
 
 器件手册、立创多层案例与工艺见[硬件索引](references/hardware/index.md)，按主题和条目号取用。市电、隔离和高功率先明确安规要求。
