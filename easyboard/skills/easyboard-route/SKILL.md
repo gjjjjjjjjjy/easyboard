@@ -1,13 +1,13 @@
 ---
 name: easyboard-route
-description: 在嘉立创 EDA 专业版中单独走线、重布、铺铜和检查实铜。支持已有 PCB、原生工程和 EasyBoard 规格，保留板框、原理图和器件位置。
+description: 在嘉立创 EDA 专业版单独布线、重布、铺铜或核对实铜。支持已有 PCB 和 EasyBoard 规格。保留原理图、板框和器件布局。
 ---
 
 # PCB 布线
 
-按[共用流程](../easyboard/references/iteration.md)在授权范围内操作，独立电气预审和产物复审。保留原理图、板框、器件坐标、角度和装配面。重布前确认可替换的走线、过孔、覆铜和手工对象。
+按[共用流程](../easyboard/references/iteration.md)在原板修改并核对电气影响。保留原理图、板框、器件坐标、朝向和安装面。核对允许替换的铜线、过孔、覆铜及手工对象。
 
-- 有同版规格可用 `easyboard build spec.json --stage route --decide agent`。此命令会删除旧覆铜并按规划重建。需保留原区边界时用原生局部编辑。
-- 原生工程从同版原理图、PCB 和叠层取证。清线前用[分区脚本](../easyboard/scripts/native_pours.py)读取原版，记录供电分支、参考面与禁区。重布后运行 `python3 native_pours.py 原版.epro2 重布版.epro2`，逐项查替代路径。
+- 局部改线或保留原分区边界用原生编辑。清线前记录供电分区、参考面与禁区，重铺后可用[分区对照](../easyboard/scripts/native_pours.py)核对替代路径。
+- 同版规格可用 `easyboard build spec.json --stage route --decide agent`，会重建覆铜。
 
-按实板叠层与约束自选[布线方法](../easyboard/references/routing-guide.md)，自动方案仅供参考。可用宽线、局部铜或跨层连接，按回流与阻抗逐面选铺地范围或留空。各方案按[专项复核](../easyboard/references/physical-review.md)查实铜、铜颈、压降、过孔、晶振、差分整链与参考面，USB-C 查两种插向。少转角，复查直角和短台阶。报告 DRC、飞线、实测线宽线距、仿真范围和待核项。上游问题带证据回报，交付止于布线。
+按叠层和关键回路自选[走线与铺铜](../easyboard/references/routing-guide.md)。少转角，避免串联直角和短台阶。[同层补长](../easyboard/references/physical-review.md#总线配长)，过孔用于连接与回流。改线后重铺并按[实际铜线](../easyboard/references/physical-review.md)复核，交付走线、DRC、飞线、关键量测与待核项。

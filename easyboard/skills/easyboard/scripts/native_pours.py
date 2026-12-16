@@ -6,7 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-def inventory(path, pcb=None):
+def board_records(path, pcb, kinds):
     path = Path(path)
     if path.suffix.lower() == ".epro2":
         with ZipFile(path) as archive:
@@ -29,7 +29,7 @@ def inventory(path, pcb=None):
             doc = json.loads(body)
             active = None
             if doc["docType"] == "PCB":
-                active = documents.setdefault(doc["uuid"], {"POUR": {}, "POURED": {}, "LAYER": {}, "LAYER_FILL": {}})
+                active = documents.setdefault(doc["uuid"], {k: {} for k in kinds})
         elif active is not None and kind in active:
             key = record["id"]
             if kind == "POURED":
@@ -42,7 +42,11 @@ def inventory(path, pcb=None):
         if len(documents) != 1:
             raise ValueError(f"请指定 PCB UUID，当前工程有 {list(documents)}")
         pcb, = documents
-    current = documents[pcb]
+    return documents[pcb]
+
+
+def inventory(path, pcb=None):
+    current = board_records(path, pcb, ("POUR", "POURED", "LAYER", "LAYER_FILL"))
     result = defaultdict(Counter)
     for key, item in current["POUR"].items():
         net, layer = item["netName"], item["layerId"]

@@ -16,7 +16,7 @@ CLI 未给运行目标、风格或线宽时按一次确认决定由用户还是 
 | 硬件计算 | `easyboard calc list`；`calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n`；`calc derate mosfet-vds rated=650 stress=480`；`calc ecap-life …`；`calc deadtime …`；`calc i2c-pullup vdd=3.3 cb=100p mode=fast`；`calc adc-source bits=12 ts=10u cadc=5p rain=1k` | 占空比、电感纹波与有效值、损耗、效率、降额、电解寿命、死区下限、I²C 上拉范围、ADC 最大源阻抗；数值一律由程序算，不心算（见「硬件知识」） |
 | 检查规格 | `easyboard lint spec.json [--parts parts.json]` | 错误必须改，建议尽量补；给 `--parts`（`easyboard parts --json C… > parts.json`）时同时核对器件降额 D01–D11：电容耐压、二极管、TVS（含钳位电压对同网络器件）、MOSFET、保险丝、稳压器输入与电流、降压电感饱和电流、电阻最坏功耗（上下拉、总线终端）；查不到应力的列为「跳过」并写明原因 |
 | 仿真电源 | `easyboard sim spec.json` | 电压、稳压器余量 / 功耗、LED 电流等几行结果（`build` 也会自动跑） |
-| 跑闭环 | `easyboard build spec.json --decide agent` | 每步一行，最后是十几行摘要（含 `derating` 降额核对一步，不通过只标 ⚠，不阻塞） |
+| 整板构建 | `easyboard build spec.json --target modify --decide agent` | 已有板指定 `project.board`。首建工程改用 `--target new-project`，省略目标时已有工程可能新增板。另核 `derating`。 |
 | 看结果 | `easyboard summary [运行目录] [--board 名]` | 同上摘要；失败时列出关键细节 |
 | 跨轮接手 | `easyboard review "$run" --brief` | 首页给出覆盖和首批待办。`--page N` 续读，`--all-pages` 一次取全。已读本轮交接时只查缺项 |
 | 复查历史铜线 | `easyboard review "$run" --recheck-copper` | 从原始读回重算，`--brief` 定位参考地缺口，`--json` 的 `differentialRecheck.referenceSites` 对照同轮预布孔、布线后孔位和孔心同网线端所在层。保留旧线时另查原有过孔 |
