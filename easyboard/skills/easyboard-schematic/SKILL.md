@@ -9,4 +9,4 @@ description: 在嘉立创 EDA 专业版单独设计、绘制或修改原理图�
 
 `easyboard build spec.json --stage schematic --decide agent`
 
-新工程配套建立空 PCB，把实际板名写回 `project.board`。已有工程沿用位号和图页，保留 PCB、叠层与下单文件。逐页核对方向、跨页连接、警告和实读网表。交付图页、规格、电气结论与待同步项。
+新工程配套建立空 PCB，把实际板名写回 `project.board`。已有工程沿用位号和图页，保留 PCB、叠层与下单文件。逐页核对方向、跨页连接、警告和实读网表。用[电源仿真](../easyboard/references/commands.md#电源仿真)核对所列工况。交付图页、规格、电气结论与待同步项。

@@ -39,13 +39,23 @@ for (const fill of await eda.pcb_PrimitivePoured.getAll()) {
 const pairs = Object.values(await eda.pcb_Drc.getAllDifferentialPairs())
   .map(({name,positiveNet,negativeNet})=>({name,positiveNet,negativeNet}));
 const groups = (await eda.pcb_Drc.getAllEqualLengthNetGroups()).map(({name,nets})=>({name,nets}));
-const rules = new Map();
+const rules = new Map(), lengthRules = new Map();
 for (const row of await eda.pcb_Drc.getNetRules()) {
   if (row.type==='netClass') {
     const {sub,...parent}=row;
     for (const member of sub) rules.set(member.name,{member,parent});
+  } else if (row.type==='equalLengthGroup') {
+    // 同一个网络可以同时属于网络类和等长组。单独保留组约束。
+    const {sub,...group}=row;
+    lengthRules.set(group.name,group);
+    for (const member of sub) {
+      if (!rules.has(member.name)) rules.set(member.name,{member});
+    }
   } else if (row.type==='net') rules.set(row.name,{member:row});
   else throw new Error('未知网络规则类型 ' + row.type);
+}
+for (const group of groups) {
+  if (lengthRules.has(group.name)) group.rule=lengthRules.get(group.name);
 }
 const known = new Set(await eda.pcb_Net.getAllNetsName());
 const details=[];
@@ -57,11 +67,18 @@ for (const name of new Set(nets)) {
   const lengthMil = await eda.pcb_Net.getNetLength(name);
   if (!Number.isFinite(lengthMil)) throw new Error(name+' 缺少网络长度');
   const primitives = await eda.pcb_Net.getAllPrimitivesByNet(name);
-  const types = new Map(), layers = new Map();
+  const types = new Map(), layers = new Map(), planes = new Map();
   for (const item of primitives) {
     const type = item.pcbItemPrimitiveType;
     if (!type) throw new Error(name+' 网络图元缺少类型');
     types.set(type,(types.get(type) ?? 0)+1);
+    if (type==='Inner') {
+      const layer=item.layerId;
+      if (!planes.has(layer)) planes.set(layer,{layer,regions:0,contours:0});
+      const plane=planes.get(layer);
+      plane.regions++;
+      plane.contours+=item.copperPath.length;
+    }
     if (type==='Track') {
       const id = item.layerId;
       if (!(Number.isInteger(id) && Number.isFinite(item.width))) throw new Error(name+' 线段缺少层或宽度');
@@ -70,7 +87,8 @@ for (const name of new Set(nets)) {
     }
   }
   const tracks = Array.from(layers,([layer,widths])=>({layer,widthsMil:[...widths].sort((a,b)=>a-b)}));
-  details.push({name,lengthMil,primitives:Object.fromEntries(types),tracks,rule:rules.get(name),
+  const innerPlanes=[...planes.values()].sort((a,b)=>a.layer-b.layer);
+  details.push({name,lengthMil,innerPlanes,primitives:Object.fromEntries(types),tracks,rule:rules.get(name),
                 equalLengthGroups:groups.filter(g=>g.nets.includes(name)).map(g=>g.name)});
 }
 return {ratlineCount:total,ratlines:Object.fromEntries(counts),pours:[...pours.values()],pairs,groups,details};

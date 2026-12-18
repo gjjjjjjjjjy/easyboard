@@ -460,14 +460,16 @@ def build_model(spec: DesignSpec, parts: dict, *, symbols: dict | None = None) -
              [f"i({g['vsense']})" for g in meta.get("regulators", [])] + [f"@r{r['ref'].lower()}[i]" for r in meta.get("resistors", [])] + \
              [f"@d{d['ref'].lower()}[id]" for d in meta.get("leds", [])]
     prints += [f"i({sw['vsense']})" for sw in meta.get("switches", [])]
-    lines += [".control", "op"] + [f"print {p}" for p in prints] + [".endc", ".end"]
-    return {"netlist": "\n".join(lines) + "\n", "meta": meta, "assumptions": assumptions, "nodes": {node(n): n for n in spec.nets}}
+    circuit = "\n".join(lines) + "\n"
+    commands = [".control", "op"] + [f"print {p}" for p in prints] + [".endc", ".end"]
+    return {"netlist": circuit + "\n".join(commands) + "\n", "circuit": circuit, "prints": prints,
+            "meta": meta, "assumptions": assumptions, "nodes": {node(n): n for n in spec.nets}}
 
 
 def run_ngspice(cir: Path, exe: str | None = None, timeout: int = 60) -> dict:
     exe = exe or find_ngspice()
     if not exe:
-        return {"ok": False, "error": ngspice_hint()}
+        return {"ok": False, "skipped": True, "error": ngspice_hint()}
     r = subprocess.run([exe, "-b", str(cir)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     vals = {}
     for line in (r.stdout or "").splitlines():
@@ -629,13 +631,18 @@ def coverage_summary(rails: dict) -> str:
     return " · ".join(["直流工作点", *notes, "同时满载另核"])
 
 
-def simulate(spec: DesignSpec, parts: dict, out_dir: Path, *, symbols: dict | None = None) -> dict:
+def simulate(spec: DesignSpec, parts: dict, out_dir: Path, *, symbols: dict | None = None,
+             lceda_extension: Path | None = None) -> dict:
     """生成模型、运行 ngspice、核对，并把 sim.cir / sim.log / sim.md 写入 out_dir。"""
     out_dir.mkdir(parents=True, exist_ok=True)
     model = build_model(spec, parts, symbols=symbols)
     cir = out_dir / "sim.cir"
-    cir.write_text(model["netlist"], encoding="utf-8")
-    r = run_ngspice(cir)
+    if lceda_extension is None:
+        cir.write_text(model["netlist"], encoding="utf-8")
+        r = run_ngspice(cir)
+    else:
+        from .eda.ngspice import run_extension
+        r = run_extension(model, cir, lceda_extension)
     (out_dir / "sim.log").write_text(r.get("log", r.get("error", "")), encoding="utf-8")
     checks = check(model, r["values"], spec) if r["ok"] else []
     if r["ok"] and not checks:  # 跑通但一项都核对不了（打印的量全缺）也不能算通过
@@ -644,7 +651,7 @@ def simulate(spec: DesignSpec, parts: dict, out_dir: Path, *, symbols: dict | No
     if not r["ok"]:
         md += [f"**仿真失败，没有核对任何一项**：{r['error']}", "", "模型见 sim.cir，ngspice 输出见 sim.log。"]
         (out_dir / "sim.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-        return {"ok": False, "skipped": not r.get("log"), "error": r["error"], "checks": [], "assumptions": model["assumptions"],
+        return {"ok": False, "skipped": r.get("skipped", False), "exe": r.get("exe"), "error": r["error"], "checks": [], "assumptions": model["assumptions"],
                 "currentLoads": model["meta"].get("currentLoads", []), "unmappedSupplyCurrents": model["meta"].get("unmappedSupplyCurrents", [])}
     coverage = model["meta"]["loadCoverage"]
     md.extend([coverage_summary(coverage), ""])

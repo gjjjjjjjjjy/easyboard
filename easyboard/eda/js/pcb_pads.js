@@ -1,13 +1,5 @@
 // 只读：打开 PCB，读回各器件焊盘绝对坐标、板框范围、已有过孔与走线（mil）。args: { pcbUuid }
-// 焊盘尺寸：矩形 / 椭圆等为 [形状, 宽, 高]；多边形焊盘为 [形状, 点列]（板坐标，已含旋转），取外接框且旋转记 0
-const padWH = (s, rot) => {
-  if (Array.isArray(s) && Array.isArray(s[1])) {
-    const n = s[1].filter((v) => typeof v === 'number'); const xs = n.filter((_, i) => i % 2 === 0); const ys = n.filter((_, i) => i % 2 === 1);
-    return { w: +(Math.max(...xs) - Math.min(...xs)).toFixed(3), h: +(Math.max(...ys) - Math.min(...ys)).toFixed(3), rot: 0, poly: true };
-  }
-  return { w: s[1], h: s[2], rot: rot || 0 };
-};
-const arr = (v) => (Array.isArray(v) ? v : typeof v === 'string' && v ? JSON.parse(v) : null);
+// Session.invoke 共用 component_pads.js 读取焊盘。
 const st = (o, k) => (typeof o['getState_' + k] === 'function' ? o['getState_' + k]() : undefined);
 const tab = await eda.dmt_EditorControl.openDocument(__CLI__.args.pcbUuid);
 if (tab) { try { await eda.dmt_EditorControl.activateDocument(tab); } catch (e) { /* 激活失败时仍按 UUID 等待 */ } } // 懒加载标签页须激活后才加载
@@ -19,13 +11,27 @@ const pads = {};
 for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
   const ref = st(c, 'Designator');
   if (__CLI__.args.inventory && Object.hasOwn(pads, ref)) throw new Error("PCB 重复位号 " + ref);
-  const list = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(st(c, 'PrimitiveId'));
   pads[ref] = { lcsc: st(c, 'SupplierId'), x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
     footprintName: st(c, 'Footprint')?.name,
-    pads: list.map((q) => { const s = arr(st(q, 'Pad')) || [];
-      return { num: String(st(q, 'PadNumber')), x: st(q, 'X'), y: st(q, 'Y'), shape: s[0], ...padWH(s, st(q, 'Rotation')), net: st(q, 'Net') || '', layer: st(q, 'Layer'), tht: st(q, 'Layer') === 12 }; }) };
+    pads: await readPads(st(c, 'PrimitiveId'), ref) };
 }
-// R 是左上角、宽高、旋转、圆角。仅直线点列本身就是坐标对，曲线由原生 API 解析。
+// CARC 的有向圆心角用度表示。只取扫过的轴向极值，保留原轮廓供机械核对。
+const arcBounds = (points, angle, x, y) => {
+  const a=points.at(-1);
+  if (!a) throw new Error('板框圆弧缺少起点');
+  const sweep=angle*Math.PI/180, full=2*Math.PI;
+  const dx=x-a.x, dy=y-a.y;
+  if (!(Math.abs(sweep)>0 && Math.abs(sweep)<full && Math.hypot(dx,dy)>0))
+    throw new Error('板框圆弧端点或圆心角无效');
+  const t=0.5/Math.tan(sweep/2);
+  const cx=(a.x+x)/2-dy*t, cy=(a.y+y)/2+dx*t;
+  const r=Math.hypot(a.x-cx,a.y-cy), start=Math.atan2(a.y-cy,a.x-cx);
+  for (const [u,v] of [[1,0],[0,1],[-1,0],[0,-1]]) {
+    const delta=(Math.sign(sweep)*(Math.atan2(v,u)-start)+full)%full;
+    if (delta<Math.abs(sweep)) points.push({x:cx+u*r,y:cy+v*r});
+  }
+  points.push({x,y});
+};
 const outlinePoints = polygon => {
   const src = polygon.getSource();
   if (src[0] === 'R' && src[5] === 0) {
@@ -36,17 +42,29 @@ const outlinePoints = polygon => {
     const [, x, y, r] = src;
     return [{x: x - r, y: y - r}, {x: x + r, y: y + r}];
   }
-  if (src.some(v => typeof v === 'string' && v !== 'L')) {
+  if (src.some(v => typeof v === 'string' && !['L','CARC'].includes(v))) {
     return polygon.discretize({step: 1});
   }
-  const xy = src.filter(v => v !== 'L');
-  if (xy.length % 2) throw new Error('板框直线坐标不成对');
-  return Array.from({length: xy.length / 2}, (_, i) => ({x: xy[2*i], y: xy[2*i+1]}));
+  const points=[];
+  for (let i=0;i<src.length;) {
+    if (src[i]==='L') {i++; continue;}
+    if (src[i]==='CARC') {
+      arcBounds(points,src[i+1],src[i+2],src[i+3]);
+      i+=4;
+    } else {
+      points.push({x:src[i],y:src[i+1]});
+      i+=2;
+    }
+  }
+  return points;
 };
+const contours=[];
 let box = null;
 for (const pl of await eda.pcb_PrimitivePolyline.getAll()) {
   if (st(pl, 'Layer') !== 11) continue;
-  const points = outlinePoints(st(pl, 'Polygon'));
+  const polygon=st(pl, 'Polygon');
+  contours.push(polygon.getSource());
+  const points = outlinePoints(polygon);
   if (!points.length) throw new Error('板框没有可用轮廓点');
   for (const {x, y} of points) {
     if (![x, y].every(Number.isFinite)) throw new Error('板框含无效坐标');
@@ -65,6 +83,7 @@ const lines = (await eda.pcb_PrimitiveLine.getAll()).filter((l) => copper.includ
 const result = { pads, outline: box, vias, lines, copper };
 if (__CLI__.args.inventory) {
   const pours = await eda.pcb_PrimitivePour.getAll();
+  result.outlinePaths = contours;
   result.previousPours = pours.map(p => ({
     id: st(p, 'PrimitiveId'), net: st(p, 'Net'), layer: st(p, 'Layer')
   }));

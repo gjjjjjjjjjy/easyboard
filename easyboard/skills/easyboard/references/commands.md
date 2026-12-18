@@ -15,14 +15,14 @@ CLI 未给运行目标、风格或线宽时按一次确认决定由用户还是 
 | 电源选型 | `easyboard circuit power vin=5 vin_min=4.4 vout=3.3 current_ma=300` | 在低压差稳压器与降压芯片中选，并给出每个候选的理由 |
 | 硬件计算 | `easyboard calc list`；`calc buck vin=200 vout=100 iout=10 fsw=100k l=100u rds_hs=20m rds_ls=20m tr=25n tf=15n`；`calc derate mosfet-vds rated=650 stress=480`；`calc ecap-life …`；`calc deadtime …`；`calc i2c-pullup vdd=3.3 cb=100p mode=fast`；`calc adc-source bits=12 ts=10u cadc=5p rain=1k` | 占空比、电感纹波与有效值、损耗、效率、降额、电解寿命、死区下限、I²C 上拉范围、ADC 最大源阻抗；数值一律由程序算，不心算（见「硬件知识」） |
 | 检查规格 | `easyboard lint spec.json [--parts parts.json]` | 错误必须改，建议尽量补；给 `--parts`（`easyboard parts --json C… > parts.json`）时同时核对器件降额 D01–D11：电容耐压、二极管、TVS（含钳位电压对同网络器件）、MOSFET、保险丝、稳压器输入与电流、降压电感饱和电流、电阻最坏功耗（上下拉、总线终端）；查不到应力的列为「跳过」并写明原因 |
-| 仿真电源 | `easyboard sim spec.json` | 电压、稳压器余量 / 功耗、LED 电流等几行结果（`build` 也会自动跑） |
+| [电源仿真](#电源仿真) | `easyboard sim spec.json` | 电压、稳压器余量与功耗、LED 电流，支持独立 ngspice 和嘉立创扩展 |
 | 整板构建 | `easyboard build spec.json --target modify --decide agent` | 已有板指定 `project.board`。首建工程改用 `--target new-project`，省略目标时已有工程可能新增板。另核 `derating`。 |
 | 看结果 | `easyboard summary [运行目录] [--board 名]` | 同上摘要；失败时列出关键细节 |
 | 跨轮接手 | `easyboard review "$run" --brief` | 首页给出覆盖和首批待办。`--page N` 续读，`--all-pages` 一次取全。已读本轮交接时只查缺项 |
 | 复查历史铜线 | `easyboard review "$run" --recheck-copper` | 从原始读回重算，`--brief` 定位参考地缺口，`--json` 的 `differentialRecheck.referenceSites` 对照同轮预布孔、布线后孔位和孔心同网线端所在层。保留旧线时另查原有过孔 |
 | 逐端追线 | `easyboard review "$run" --trace J1 U1.2 U1.3 [--spec spec.json --release "$release"]` | 实际脚名、同网端点、该版实铜和 IPC。`--json` 展开大网。需要全部原件时用下一行。 |
 | 备齐评审证据 | `easyboard review --spec spec.json --read-symbols`；`easyboard review <运行目录> --spec spec.json [--release 目录] [--pins 位号 …]` | 草案检查；或读回的悬空脚、实际引脚网络、同版发版来源和原始文件路径 |
-| 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B --net D+ D- --json` | `--net` 按 PCB 实际网名选读。查看飞线、同层覆铜顺序、线宽、网络类、成员规则和等长组。网总长含支线 |
+| 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B --net D+ D- --json` | `--net` 按 PCB 实际网名选读。查看飞线、正片覆铜顺序、内电层、线宽、网络类和等长组。网总长含支线 |
 | 原生 3D | `easyboard preview3d --project P --board B --view iso --out pcb_3d.png` | 用户需要预览或展示时再开。视角可用 iso、top、bottom。省略 --out 保留窗口。核实连接器等模型已加载 |
 | 删除板子 | `easyboard boards --project P --delete 板名 …` | 删除板子及只属于它的原理图与 PCB，删后回读核对；不可撤销，**先征得用户同意**（常用于清理失败重跑留下的板子） |
 | 试排原理图 | `easyboard plan-pages spec.json --symbols 上次运行/steps/NN_symbol_geometry.json` | 按料号读取真实符号，一次列出所有超出 A4 的块。将接口、保护、端接或状态指示按电气用途分组后可就地再算，不写编辑器。 |
@@ -33,3 +33,10 @@ CLI 未给运行目标、风格或线宽时按一次确认决定由用户还是 
 可选局部 RSI。举例 `easyboard plan spec.json --footprints "$run"/steps/*_pcb_prepare.json --explore U3 U5 --rsi 6 --out trials.json`。仅指定可动位号，保留机械定位。默认单轮各自从原规格开始，加 `--rsi N` 后把有进展的摆位带入下一轮，合计最多 N 个自动候选。相同实排与去耦安排复用布线结果。端点短支线可指定支线器件，在固定板框内按已声明长度试摆，保留主线端点。另给的 `--compare` 草案独立评估。查看 `rsi.change` 累计参数、`rsi.steps` 指向的 `attempts` 数组下标和 `rsi.stop` 停止原因。封装来自同规格的失败运行时，`rsi.prior` 保留失败原因，差分检查失败且留有原始铜线时自动复量。未分配的 USB 段由模型按端点确认。退出码 0 表示比较已执行。检查余下障碍、孔位和实铜后再判定结果。
 
 用同版工程读回的封装快速试放，无需为每个候选重新画原理图。运行 `easyboard plan spec.json --footprints 上次运行/steps/实际的_pcb_prepare.json --stage placement --out placement.json`，对比板框、板边、去耦与间距。位号或料号发生变化时先重新读取封装。确定候选后才进入原生写入与布线。
+
+## 电源仿真
+
+`easyboard sim spec.json` 和 `build` 默认用独立 ngspice。只复核电源时可给 `sim` 加 `--parts parts.json --symbols NN_symbol_geometry.json` 复用同版记录。按需选择一个入口。
+
+- **自动核对**　指定 `--lceda-extension DIR`，Node.js 本地运行用户信任的嘉立创官方 NGspice 扩展（目录含 `extension.json` 和 `iframe/wasm/`）。按 `sim.json` 报告计算工作点、负载覆盖与假设。启动浪涌、时序和高速信号另核。
+- **面板查看**　用户要求在嘉立创中查看时，先在原工程打开官方扩展面板并保存面板内容。`--lceda-panel` 将额定输入的单点 DC 网表发到编辑器公共主题，订阅者可见，会替换面板网表。仅发布时记待核，可手动导入 `sim-panel.cir`。

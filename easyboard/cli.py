@@ -155,7 +155,7 @@ def cmd_sim(a) -> int:
     import json as _json
     from datetime import datetime
     from .sim import brief, find_ngspice, ngspice_hint, simulate
-    if not find_ngspice():
+    if not a.lceda_panel and a.lceda_extension is None and not find_ngspice():
         print(ngspice_hint())
         return 2
     spec = DesignSpec.load(a.spec)
@@ -187,7 +187,19 @@ def cmd_sim(a) -> int:
             parts = s.invoke("resolve_parts", {"lcsc": lcsc})
             symbols = s.invoke("symbol_geometry", {"lcsc": lcsc})
     out = Path(a.out) if a.out else Path(a.runs) / f"{datetime.now():%Y%m%d-%H%M%S}-{spec.name}-sim"
-    res = simulate(spec, parts, out, symbols=symbols)
+    if a.lceda_panel:
+        from .eda.ngspice import send_to_panel
+        from .sim import build_model
+        try:
+            send_to_panel(EdaCli.find(a.cli), spec.name, build_model(spec, parts, symbols=symbols), out)
+        except EdaError as exc:
+            print(f"嘉立创仿真面板调用失败，{exc}", file=sys.stderr)
+            return 3
+        print(f"已发布 {out / 'sim-panel.cir'} 到嘉立创仿真面板主题。接收和计算结果请在面板核对。")
+        return 0
+    res = simulate(spec, parts, out, symbols=symbols, lceda_extension=a.lceda_extension)
+    if a.lceda_extension is not None:
+        print(res["exe"])
     (out / "parts.json").write_text(_json.dumps(parts, ensure_ascii=False, indent=1), encoding="utf-8")
     structured = {**res, "checkCount": len(res.get("checks", [])),
                   "passedChecks": sum(bool(x.get("ok")) for x in res.get("checks", [])),
@@ -406,11 +418,15 @@ def cmd_inspect(a) -> int:
         _print(r)
         return int(problems)
     print(f"{a.board}：器件 {r['components']}，走线 {r['tracksByLayer']}，过孔 {r['viasByNet']}")
-    print(f"覆铜 {r['pours']}，铺出铜皮块数 {r['pourFills']}")
+    print(f"正片覆铜 {r['pours']}，铺出铜皮块数 {r['pourFills']}")
+    if r.get("planes"):
+        print("内电层 " + "、".join(f"{p['name']} (ID {p['id']})" for p in r["planes"]))
     regs = r.get("regions") or []
     print(f"区域 {len(regs)} 块" + ("：" + "；".join(f"{g.get('name') or '（无名称）'} L{g.get('layer')} 规则 {g.get('ruleType')} ID {g.get('id')}" for g in regs) if regs else ""))
     print(f"飞线 {audit['ratlineCount']} 条，原生差分对 {len(audit['pairs'])} 组，等长组 {len(audit['groups'])} 组")
     for name, item in audit["ratlines"].items():
+        if a.net and name not in a.net:
+            continue
         print(f"  {name} 未连接 {item['count']} 条，示例 {item['examples'][0]['startId']} → {item['examples'][0]['endId']}")
     for item in audit["details"]:
         if item.get("missing"):
@@ -418,6 +434,8 @@ def cmd_inspect(a) -> int:
             continue
         print(f"{item['name']} 总长 {item['lengthMil'] * .0254:.3f} mm（含分支），图元 {item['primitives']}，"
               f"等长组 {item['equalLengthGroups']}，线宽规则 {item.get('rule', {}).get('member', {}).get('Track', '未读回')}")
+        if item.get("innerPlanes"):
+            print(f"  {item['name']} 内电层轮廓所在层 ID {[p['layer'] for p in item['innerPlanes']]}，连续性另核")
     print(f"DRC {d}" if problems else "DRC 0 个错误")
     return int(problems)
 
@@ -1218,6 +1236,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("sim", help="电源网络仿真（ngspice）：电压、稳压器余量与功耗、LED 电流、电阻功耗、电容耐压")
     p.add_argument("spec")
+    engines = p.add_mutually_exclusive_group()
+    engines.add_argument("--lceda-panel", action="store_true", help="发送额定工作点网表到原工程已打开的官方 NGspice 面板，结果在面板核对")
+    engines.add_argument("--lceda-extension", type=Path, metavar="DIR", help="用 Node.js 本地运行指定的可信官方 NGspice 扩展目录内的 WASM，自动核对结果")
     p.add_argument("--symbols", type=Path, help="与 --parts 合用的原生 NN_symbol_geometry.json，按料号复核二极管和 MOS 的方向")
     p.add_argument("--parts", help="按料号的 parts.json 或同版成功的 NN_resolve_parts.json；省略时查询编辑器")
     p.add_argument("--out", help="输出目录（默认 runs/<时间>-<工程>-sim）")

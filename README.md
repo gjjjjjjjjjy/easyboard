@@ -207,6 +207,13 @@ easyboard build examples/stm32-min/spec.json --decide agent
 
 macOS 可用 `brew install ngspice`。Linux 可使用 `sudo apt install ngspice`、`sudo dnf install ngspice` 或 `sudo pacman -S ngspice`，按发行版选择。Windows 安装后将 `ngspice_con.exe` 所在目录加入 PATH，也可设置 `EASYBOARD_NGSPICE`。 [ngspice 下载](https://ngspice.sourceforge.io/download.html)
 
+**调用嘉立创官方 NGspice 扩展**　`build` 和默认的 `sim` 使用独立 ngspice。单独复核电源工作点时还可选用[官方扩展](https://github.com/easyeda/eext-simulation-with-ngspice)。
+
+- **自动核对**　`easyboard sim spec.json --lceda-extension /path/to/simulation-with-ngspice`。使用 Node.js 执行该目录下的官方 JS 和 WASM，请只指定自己信任的扩展根目录，里面应有 `extension.json` 和 `iframe/wasm/`。加 `--parts parts.json` 可离线运行。结果见 `sim.json` 和 `sim.md`。
+- **在编辑器里查看**　先在专业版中打开同名工程和官方扩展的 NGspice 仿真面板，保存面板内需要保留的内容，再运行 `easyboard sim spec.json --lceda-panel`。它将额定输入单点 DC 网表发到编辑器公共消息主题，订阅者可见，已打开的面板会替换当前网表。命令仅报告发布状态，结果在面板核对。支持手动导入输出的 `sim-panel.cir`。
+
+两种入口均使用规格和器件参数生成的电源模型。工作点通过只覆盖所列负载和检查项，时序、启动浪涌与高速信号需另行分析。
+
 | 环境变量 | 指定内容 |
 | --- | --- |
 | `EASYBOARD_CLI` | 编辑器可执行文件。macOS 常见路径为 `/Applications/嘉立创EDA(专业版).app/Contents/MacOS/LCEDA-Pro`，Windows 常见路径为 `C:\Program Files\lceda-pro\lceda-pro.exe`，Linux 支持 PATH、桌面入口及常见安装目录。 |

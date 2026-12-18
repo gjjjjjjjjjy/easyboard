@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from easyboard import cli
 from easyboard.design.native_checks import network_notes, pour_notes, schematic_notes
-from easyboard.eda.cli import EdaError
+from easyboard.eda.cli import EdaError, script_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,10 +20,26 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(shutil.which("node"), "需要 Node 执行编辑器脚本")
 class NativeScripts(unittest.TestCase):
     def run_js(self, script, test):
-        source = "const run = new ((async()=>{}).constructor)('eda','__CLI__',require('fs').readFileSync(process.argv[1],'utf8'));\n"
+        source = "const run = new ((async()=>{}).constructor)('eda','__CLI__',require('fs').readFileSync(0,'utf8'));\n"
         source += "const assert=require('node:assert/strict');\n(async()=>{\n" + test + "\n})().catch(e=>{console.error(e);process.exitCode=1;});"
-        subprocess.run(["node", "-e", source, str(ROOT/"easyboard"/"eda"/"js"/(script+".js"))],
+        subprocess.run(["node", "-e", source], input=script_source(ROOT/"easyboard"/"eda"/"js"/(script+".js")), text=True,
                        check=True, timeout=8)
+
+    def test_panel_publishes_once_to_registered_extension(self):
+        self.run_js("sch_sim_panel", """
+const sent=[];
+const bus={rpcCallPublic: async topic=>{
+    assert.equal(topic,'jlc-ngspice-waveform:request-netlist');
+    return null;
+  },publishPublic:(topic,args)=>sent.push([topic,args])};
+const data={args:{protocolVersion:3,analysis:{type:'dc'},netlist:'example'}};
+const eda={sys_MessageBus:bus};
+assert.deepEqual(await run(eda,data),{submitted:true});
+assert.deepEqual(sent,[['jlc-ngspice-waveform:netlist',data.args]]);
+bus.rpcCallPublic=async()=>{throw new Error('unregistered');};
+await assert.rejects(run(eda,data),/unregistered/);
+assert.equal(sent.length,1);
+""")
 
     def test_pcb_outline_uses_shape_parameters_and_curve_extents(self):
         self.run_js("pcb_pads", """
@@ -46,7 +62,41 @@ assert.equal(((rect[3]-rect[1])*.0254).toFixed(2),'53.00');
 assert.deepEqual(await outline(['R',10,70,65,25,0,3]),[10,45,75,70]);
 assert.deepEqual(await outline([0,0,'L',5,1,2,7],['CIRCLE',5,1,2]),[0,-1,7,7]);
 assert.deepEqual(await outline([2,-6,'ARC',90,2,6]),[2,-6,5,6]);
+const circle = await outline([-5,0,'CARC',180,5,0,'CARC',180,-5,0]);
+assert.deepEqual(circle.map(v=>Math.round(v)),[-5,-5,5,5]);
+const upper = await outline([-5,0,'CARC',-180,5,0,'L',5,-2,-5,-2]);
+assert.deepEqual(upper.map(v=>Math.round(v)),[-5,-2,5,5]);
+await assert.rejects(outline([3,0,'CARC',0,5,0]),/圆心角/);
 assert.equal(await outline(),null);
+""")
+
+    def test_through_hole_geometry_is_read_by_pad_id_in_both_stages(self):
+        for script in ("pcb_pads", "pcb_prepare"):
+            with self.subTest(script=script):
+                self.run_js(script, """
+const all=xs=>({getAll:async()=>xs});
+const obj=s=>Object.fromEntries(Object.keys(s).map(k=>['getState_'+k,()=>s[k]]));
+const component=obj({X:0,Y:0,Rotation:0,PrimitiveId:'test',Designator:'J1'});
+const pin=id=>obj({X:0,Y:0,Rotation:0,PrimitiveId:id,PadNumber:1,Net:'GND',Layer:12,Pad:['OVAL',1.1,78.7]});
+let calls=0;
+const eda={
+ dmt_EditorControl:{openDocument:async()=>1,activateDocument:async()=>{},waitForDocumentReady:async()=>true},
+ pcb_PrimitiveComponent:{...all([component]),getAllPinsByPrimitiveId:async()=>[pin('a'),pin('b')]},
+ pcb_Net:{getAllPrimitivesByNet:async net=>{
+   calls++;
+   assert.equal(net,'GND');
+   return ['b','a'].map(id=>({pcbItemPrimitiveType:'Pad',layerId:12,globalIndex:id,
+     topWidth:4.33,bottomWidth:4.33,topHeight:id==='b'?9:7.87,bottomHeight:7.87}));
+ }},
+ pcb_PrimitiveVia:all([]),pcb_PrimitiveLine:all([]),pcb_PrimitivePolyline:all([]),
+ pcb_Layer:{getAllLayers:async()=>[]}
+};
+const result=await run(eda,{args:{pcbUuid:'p'}});
+const {pads}=result.footprints ? result.footprints.J1 : result.pads.J1;
+assert.equal(calls,1);
+assert.deepEqual(pads.map(p=>[p.w,p.h].map(v=>v.toFixed(1))),[['43.3','78.7'],['43.3','90.0']]);
+eda.pcb_Net.getAllPrimitivesByNet=async()=>[];
+await assert.rejects(run(eda,{args:{pcbUuid:'p'}}),/缺少通孔焊盘/);
 """)
 
     def test_default_search_groups_ids_and_waits_only_for_initialization(self):
@@ -129,10 +179,13 @@ const eda={dmt_EditorControl:ctl,pcb_PrimitivePour:empty,pcb_PrimitivePoured:emp
  pcb_Document:{getRatlines:async({cursor})=>cursor?{items:[edge],total:2,hasMore:false}
              :{items:[edge],hasMore:true,nextCursor:'next'}},
  pcb_Net:{getAllNetsName:async()=>['D+'],getNetLength:async()=>0,
-          getAllPrimitivesByNet:async()=>[{pcbItemPrimitiveType:'Track',layerId:15,width:8}]},
+          getAllPrimitivesByNet:async()=>[{pcbItemPrimitiveType:'Track',layerId:15,width:8},
+            {pcbItemPrimitiveType:'Inner',layerId:16,copperPath:[[1],[2]]},
+            {pcbItemPrimitiveType:'Inner',layerId:16,copperPath:[[3]]}]},
  pcb_Drc:{getAllDifferentialPairs:async()=>({a:{name:'USB',positiveNet:'D+',negativeNet:'D-'}}),
           getAllEqualLengthNetGroups:async()=>[{name:'eq',nets:['D+','D-']}],
-          getNetRules:async()=>[{name:'USB',type:'netClass',Track:'class',sub:[{name:'D+',Track:'override'}]}]}};
+          getNetRules:async()=>[{name:'USB',type:'netClass',Track:'class',sub:[{name:'D+',Track:'override'}]},
+            {name:'eq',type:'equalLengthGroup',targetNet:'D-',sub:[{name:'D+',Track:'default'}]}]}};
 const args={pcbUuid:'pcb',nets:['D+','missing']};
 const r=await run(eda,{args});
 assert.equal(r.ratlines['D+'].count,2);
@@ -142,6 +195,8 @@ assert.equal(n.rule.parent.Track,'class');
 assert.equal(n.rule.member.Track,'override');
 assert.equal(n.lengthMil,0);
 assert.deepEqual(n.equalLengthGroups,['eq']);
+assert.equal(r.groups[0].rule.targetNet,'D-');
+assert.deepEqual(n.innerPlanes,[{layer:16,regions:2,contours:3}]);
 assert.equal(n.tracks[0].layer,15);
 assert(r.details[1].missing);
 eda.pcb_Document.getRatlines=async()=>({items:[],hasMore:true,nextCursor:'x'});

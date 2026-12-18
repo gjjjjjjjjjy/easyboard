@@ -10,9 +10,11 @@ if (!(await eda.dmt_EditorControl.waitForDocumentReady(tab || a.pcbUuid, 20000))
 const count = (arr, key) => arr.reduce((m, x) => { const k = key(x); m[k] = (m[k] || 0) + 1; return m; }, {});
 // 与 design/stackup.py 的物理次序一致：顶层 1、内层从 15 起、底层 2。
 const enabled = (await eda.pcb_Layer.getAllLayers())
-  .filter(l => l.layerStatus === 1 && ['SIGNAL','PLANE'].includes(l.type)).map(l => l.id);
-if (![1,2].every(id => enabled.includes(id))) throw new Error('启用的铜层中缺少顶层或底层');
-const copperLayerIds = [1, ...enabled.filter(id => id !== 1 && id !== 2).sort((a,b) => a-b), 2];
+  .filter(l => l.layerStatus === 1 && ['SIGNAL','PLANE'].includes(l.type));
+const planes = enabled.filter(l => l.type === 'PLANE').map(l => ({id:l.id, name:l.name}));
+const ids = enabled.map(l => l.id);
+if (![1,2].every(id => ids.includes(id))) throw new Error('启用的铜层中缺少顶层或底层');
+const copperLayerIds = [1, ...ids.filter(id => id !== 1 && id !== 2).sort((a,b) => a-b), 2];
 const names = new Map(copperLayerIds.map((id,i) => [id, `L${i+1}`]));
 const lines = await eda.pcb_PrimitiveLine.getAll();
 const arcs = await eda.pcb_PrimitiveArc.getAll();
@@ -36,5 +38,5 @@ try {
   drc = { errors: r.totalCount, groups: r.groups.filter((g) => g.count).map((g) => `${g.name}:${g.count}`) };
 } catch (e) { drc = { error: String((e && e.message) || e) }; }
 return { ready: true, components: (await eda.pcb_PrimitiveComponent.getAll()).length,
-         copperLayerIds, tracksByLayer: byLayer(lines), arcsByLayer: byLayer(arcs),
+         copperLayerIds, planes, tracksByLayer: byLayer(lines), arcsByLayer: byLayer(arcs),
          viasByNet: count(vias, (v) => st(v, 'Net') || '无网络'), pours: Object.keys(pourOf).map((k) => pourOf[k]), pourFills: fills, regions, drc };

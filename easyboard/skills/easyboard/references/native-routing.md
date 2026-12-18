@@ -5,8 +5,8 @@
 ## 选入口
 
 - **同版规格**　[规格](spec-format.md)的 `pcb.routing.differentialPairs[].router` 默认 `planned`。收录叠层的 USB 2.0 外层段可设 `"router":"native"`，配合 `chamfer45` 交给嘉立创极速引擎。指定起止层或 `terminalTap` 的段用 `planned`。其他接口按各自截面和时序设计。
-- **已有 PCB**　`easyboard inspect --project P --board B --net P网 N网 --json` 查看 `networks` 中的差分对、等长组、规则和飞线。按引脚核对极性和漏配。无同版规格或需内层、不同阻抗时，按本板规则选择原生作业或局部编辑。
-- **铺铜和禁区**　用 `pcb_PrimitivePour` 管理分区和优先级，`pcb_PrimitiveRegion` 区分禁铺、禁线。重铺后看真实填充。按接口复核地铜覆盖，尤其是相邻内层并行走线。
+- **已有 PCB**　`easyboard inspect --project P --board B --net P网 N网 --json` 查看 `networks` 中的差分对、等长组、规则和飞线。按引脚核对极性和漏配。网络类决定的线宽与等长组的要求分别核对。无同版规格或需内层、不同阻抗时，按本板规则选择原生作业或局部编辑。
+- **铺铜和禁区**　用 `pcb_PrimitivePour` 管理分区和优先级，`pcb_PrimitiveRegion` 区分禁铺、禁线。重铺后看真实填充。负片内电层用 `inspect --net 地网名` 核对归属，正片覆铜计数只含正片。轮廓与地网名只能定位参考层，连续性用实铜核对。按接口复核地铜覆盖，尤其是相邻内层并行走线。
 
 ## 直接调用极速引擎时
 

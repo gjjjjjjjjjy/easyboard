@@ -22,6 +22,14 @@ JS_DIR = Path(__file__).with_name("js")
 CLI_NAMES = ("lceda-pro", "easyeda-pro")
 
 
+def script_source(path: Path) -> str:
+    """编辑器按单文件执行。准备封装与回读实板使用同一份焊盘解析。"""
+    source = path.read_text(encoding="utf-8")
+    if path in (JS_DIR / "pcb_prepare.js", JS_DIR / "pcb_pads.js"):
+        return (JS_DIR / "component_pads.js").read_text(encoding="utf-8") + "\n" + source
+    return source
+
+
 class EdaError(RuntimeError):
     """CLI 或编辑器脚本返回失败。code 取自响应中的 error.code。"""
 
@@ -572,7 +580,7 @@ class Session:
         # 通过脚本文件传输也避免将整个 PCB 几何塞进系统命令行。
         data = json.dumps(args, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
         literal = json.dumps(data, ensure_ascii=True)
-        source = path.read_text(encoding="utf-8")
+        source = script_source(path)
         with tempfile.TemporaryDirectory(prefix="easyboard-invoke-") as directory:
             script_file = Path(directory) / "invoke.js"
             script_file.write_text("return await (async (__CLI__) => {\n" + source

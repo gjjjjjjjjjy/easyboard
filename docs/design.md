@@ -357,9 +357,9 @@ U2（AMS1117）在 25 °C 下不需要散热铺铜，散热片为 3V3 网络，�
 没有 ngspice 时跳过。ngspice 输出里有 Error（如网表重名器件）或跑通但没有一项可核对时，步骤摘要写「⚠ 仿真失败，没有核对任何一项」，不会算作通过。实测：stm32-ldo 5V 4.97 V、3V3 3.300 V，AMS1117 压差余量 1.67 V（手册 1.1 V）、输出 301 mA、功耗 0.50 W，
 LED 1.31 mA；ch340-usb-serial 电源指示灯 3.0 mA、R3 功耗 9 mW。
 
-编辑器自带的仿真界面通过扩展（「ngspice 插件」，在客户端「扩展广场」安装）接入仿真引擎：编辑器发出「仿真网表」事件，扩展运行
-ngspice 后把结果推回编辑器。该事件监听只在扩展内可用，独立脚本不能代替；导出仿真网表的接口（`getSimulationNetlistFile`）
-要求器件带仿真模型，本项目的立创器件没有，因此由 EasyBoard 自己生成模型、直接调用 ngspice。
+嘉立创的 `getSimulationNetlistFile` 依赖原理图器件已绑定仿真模型。EasyBoard 根据规格和器件参数建模，默认调用独立 ngspice。
+单独运行 `sim` 也可选用[官方扩展](https://github.com/easyeda/eext-simulation-with-ngspice)（对照 1.11.2）。`--lceda-extension DIR` 通过 Node.js 调用扩展的 NgSpiceWasm，读取 v2 工作点向量，沿用相同的核对逻辑，量测缺失时报告失败。
+`--lceda-panel` 使用官方面板的 v3 网表消息，按第一路输入源额定值单点 DC 扫描，其他电源保持标称值。公共主题无计算回执，面板提交不计入自动核对。
 
 ## 8.7 电路库（`easyboard/circuits.py`）
 
