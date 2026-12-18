@@ -7,17 +7,15 @@
       photo.alt=photo.closest('.card').querySelector('.t').textContent+' · '+button.textContent;
     });
   });});
-  var comparisons=document.querySelectorAll('[data-compare]');
-  function selectComparison(button){
-    comparisons.forEach(function(item){
-      item.setAttribute('aria-pressed',String(item===button));
-      document.getElementById(item.getAttribute('aria-controls')).hidden=item!==button;
-    });
-  }
-  comparisons.forEach(function(button){
-    button.addEventListener('click',function(){selectComparison(button);});
-  });
-  if(comparisons.length)selectComparison(comparisons[0]);
+  var layers=document.querySelectorAll('[data-copper]');
+  layers.forEach(function(button){button.addEventListener('click',function(){
+    var image=document.getElementById('copper-image');
+    image.src=button.dataset.copper;
+    image.alt=button.dataset.label;
+    document.getElementById('copper-source').href=image.src;
+    document.getElementById('copper-note').textContent=button.dataset.note;
+    layers.forEach(function(item){item.setAttribute('aria-pressed',String(item===button))});
+  });});
 
   var t=document.querySelectorAll('[data-layer]');
   var img=document.getElementById('board'), view=document.getElementById('board-window'), zoom=document.getElementById('board-zoom');

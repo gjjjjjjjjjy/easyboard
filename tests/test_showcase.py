@@ -129,7 +129,7 @@ class ShowcaseTest(unittest.TestCase):
             self.assertEqual([card.split("/")[0] for card in cards],
                              ["demo1-ds", "demo2-ds", "demo6-luna", "demo10-ds"])
 
-    def test_routing_comparison_is_separate_from_full_board_runs(self):
+    def test_routing_study_shows_only_the_current_board_and_its_copper_layers(self):
         from easyboard.showcase import build_index
         with tempfile.TemporaryDirectory() as d:
             site = Path(d) / "site"
@@ -147,13 +147,27 @@ class ShowcaseTest(unittest.TestCase):
             self.assertIn("保留原有器件布局", detail)
             self.assertIn("246 / 246", detail)
             self.assertNotIn("电源仿真通过", detail)
-            for view in json.loads((folder / "routing-study.json").read_text())["views"]:
-                key = view["key"]
-                self.assertIn(f'aria-controls="view-{key}"', detail)
-                for rev in ("r2", "r3"):
-                    name = f"{key}-{rev}.svg"
-                    self.assertIn(f'src="{name}"', detail)
-                    self.assertTrue((folder / name).is_file())
+            self.assertNotIn("data-compare=", detail)
+            self.assertNotIn("pcb-r2.png", home + detail)
+            self.assertNotIn("优化后 R3", detail)
+            study = json.loads((folder / "routing-study.json").read_text())
+            readback = json.loads((folder / "readback.json").read_text())
+            self.assertEqual(readback["project"], "LBC5-Independent")
+            self.assertEqual([row["id"] for row in study["copper"]], list(readback["tracksByLayer"]))
+            self.assertEqual(len(study["copper"]), study["layers"])
+            self.assertIn(f'src="showcase/{folder.name}/independent/pcb-3d.png"', home)
+            for name in ["pcb-3d.png", "pcb-native.png", *(photo[0] for photo in study["photos"])]:
+                self.assertIn(f'data-layer="independent/{name}"', detail)
+                self.assertTrue((folder / "independent" / name).is_file())
+            for i, layer in enumerate(study["copper"], 1):
+                self.assertEqual(layer["tracks"], readback["tracksByLayer"][layer["id"]])
+                image = f"independent/layer-{i}.png"
+                self.assertIn(f'data-copper="{image}"', detail)
+                self.assertTrue((folder / image).is_file())
+            for name, _ in study["links"]:
+                self.assertTrue((folder / name).is_file())
+                self.assertIn(f'href="{name}"', detail)
+            self.assertIn("串扰仿真未完成", detail)
             record = page.parent / "entry.json"
             entry = json.loads(record.read_text())
             entry["facts"] = [row for row in entry["facts"] if row[0] != "电源仿真"]

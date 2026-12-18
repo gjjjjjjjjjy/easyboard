@@ -190,23 +190,40 @@ tr:last-child td{border-bottom:0}
 pre{background:#0f1714;color:#dbe7e0;border-radius:14px;padding:18px 20px;overflow-x:auto;font-size:13.5px;line-height:1.65;margin:0}
 pre .c{color:#7f9a8b}
 
-/* 同一布局的布线对照 */
+/* 布线案例的 Gerber 分层视图 */
 .route-intro{color:#dbece4;margin:18px 0 24px;overflow-wrap:anywhere}
-#compare .sub{margin-bottom:12px}
-#compare .route-switch{background:var(--ok-soft);gap:4px;margin:0;justify-content:start}
-#compare .route-switch button{font-weight:650;color:var(--ok)}
-#compare .route-switch button[aria-pressed="true"]{background:var(--mask);color:white}
-#compare .route-switch button:focus-visible{outline:3px solid var(--copper)}
-#compare h3{margin:20px 0 12px;font-size:19px}
-#compare .case-detail{max-width:900px}
-.route-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.route-pair figure{padding:0;overflow:hidden;border:0;background:#0d2029}
-.route-pair figcaption{margin:0;display:flex;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;color:#faf9ee;border-bottom:1px solid #35515c}
-.route-pair strong{color:#ccd9df}.route-pair figure+figure strong{color:#7de4aa}
-.route-pair img{background:#0d2029;aspect-ratio:27/19;object-fit:contain}
+.route-study .viewer .toggle{grid-template-columns:repeat(4,minmax(0,1fr))}
+.route-study .board-window:not(.is-zoomed){overflow:hidden;border-radius:14px;background:#000;max-width:520px;margin:auto}
+.route-study .board-window:not(.is-zoomed) img{filter:none;aspect-ratio:1.5}
+.route-study .board-window:not(.is-zoomed) img[src$="pcb-3d.png"]{object-fit:cover;transform:scale(1.14)}
+.card[data-study="route"] .pic{overflow:hidden}
+.card[data-study="route"] .pic img[src$="pcb-3d.png"]{transform:scale(1.2)}
 #invoke pre{white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:700px){.route-pair{grid-template-columns:1fr}#compare .route-switch{display:grid;grid-template-columns:1fr 1fr}.route-pair figcaption{font-size:13px}}
-
+.copper{display:grid;grid-template-columns:minmax(0,2fr) minmax(264px,1fr);gap:20px;align-items:start}
+.copper figure{background:#102520;border:0;padding:14px 14px 0}
+.copper img{aspect-ratio:73/53;background:#102520}
+.copper figcaption{margin:0;padding:14px 4px;color:#d0e5d9;min-height:4.8em}
+.copper-controls{display:grid;gap:8px;min-width:0}
+.copper-controls button{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--card);border:1px solid var(--line);color:var(--ink);font:inherit;border-radius:12px;cursor:pointer}
+.copper-controls b{color:var(--ok);letter-spacing:.05em}
+.copper-controls small{margin-left:auto;font-size:13px;opacity:.85}
+.copper-controls button:hover{border-color:var(--ok)}
+.copper-controls button:focus-visible{outline:3px solid var(--copper)}
+.copper-controls button[aria-pressed="true"]{background:var(--mask);color:white;border-color:var(--mask)}
+.copper-controls button[aria-pressed="true"] b{color:#ffdc83}
+.copper-controls a{justify-self:center;font-size:14px;padding:8px}
+.route-review td.wrap{overflow-wrap:anywhere}
+@media(max-width:830px){
+ .copper{grid-template-columns:1fr;gap:12px}
+ .copper-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .copper-controls button{padding:9px;gap:6px;font-size:14px}
+ .copper-controls a{grid-column:1/-1}
+}
+@media(max-width:500px){
+ .copper-controls small{display:none}
+ .route-study .viewer .toggle{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .route-review td.wrap{padding:10px}
+}
 
 /* 放大看图 */
 .lb-wrap{position:fixed;inset:0;background:rgba(6,12,9,.88);display:none;align-items:center;justify-content:center;padding:24px;z-index:50;cursor:zoom-out}

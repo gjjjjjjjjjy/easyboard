@@ -428,23 +428,40 @@ tr:last-child td{border-bottom:0}
 pre{background:#0f1714;color:#dbe7e0;border-radius:14px;padding:18px 20px;overflow-x:auto;font-size:13.5px;line-height:1.65;margin:0}
 pre .c{color:#7f9a8b}
 
-/* 同一布局的布线对照 */
+/* 布线案例的 Gerber 分层视图 */
 .route-intro{color:#dbece4;margin:18px 0 24px;overflow-wrap:anywhere}
-#compare .sub{margin-bottom:12px}
-#compare .route-switch{background:var(--ok-soft);gap:4px;margin:0;justify-content:start}
-#compare .route-switch button{font-weight:650;color:var(--ok)}
-#compare .route-switch button[aria-pressed="true"]{background:var(--mask);color:white}
-#compare .route-switch button:focus-visible{outline:3px solid var(--copper)}
-#compare h3{margin:20px 0 12px;font-size:19px}
-#compare .case-detail{max-width:900px}
-.route-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.route-pair figure{padding:0;overflow:hidden;border:0;background:#0d2029}
-.route-pair figcaption{margin:0;display:flex;gap:6px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;color:#faf9ee;border-bottom:1px solid #35515c}
-.route-pair strong{color:#ccd9df}.route-pair figure+figure strong{color:#7de4aa}
-.route-pair img{background:#0d2029;aspect-ratio:27/19;object-fit:contain}
+.route-study .viewer .toggle{grid-template-columns:repeat(4,minmax(0,1fr))}
+.route-study .board-window:not(.is-zoomed){overflow:hidden;border-radius:14px;background:#000;max-width:520px;margin:auto}
+.route-study .board-window:not(.is-zoomed) img{filter:none;aspect-ratio:1.5}
+.route-study .board-window:not(.is-zoomed) img[src$="pcb-3d.png"]{object-fit:cover;transform:scale(1.14)}
+.card[data-study="route"] .pic{overflow:hidden}
+.card[data-study="route"] .pic img[src$="pcb-3d.png"]{transform:scale(1.2)}
 #invoke pre{white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:700px){.route-pair{grid-template-columns:1fr}#compare .route-switch{display:grid;grid-template-columns:1fr 1fr}.route-pair figcaption{font-size:13px}}
-
+.copper{display:grid;grid-template-columns:minmax(0,2fr) minmax(264px,1fr);gap:20px;align-items:start}
+.copper figure{background:#102520;border:0;padding:14px 14px 0}
+.copper img{aspect-ratio:73/53;background:#102520}
+.copper figcaption{margin:0;padding:14px 4px;color:#d0e5d9;min-height:4.8em}
+.copper-controls{display:grid;gap:8px;min-width:0}
+.copper-controls button{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--card);border:1px solid var(--line);color:var(--ink);font:inherit;border-radius:12px;cursor:pointer}
+.copper-controls b{color:var(--ok);letter-spacing:.05em}
+.copper-controls small{margin-left:auto;font-size:13px;opacity:.85}
+.copper-controls button:hover{border-color:var(--ok)}
+.copper-controls button:focus-visible{outline:3px solid var(--copper)}
+.copper-controls button[aria-pressed="true"]{background:var(--mask);color:white;border-color:var(--mask)}
+.copper-controls button[aria-pressed="true"] b{color:#ffdc83}
+.copper-controls a{justify-self:center;font-size:14px;padding:8px}
+.route-review td.wrap{overflow-wrap:anywhere}
+@media(max-width:830px){
+ .copper{grid-template-columns:1fr;gap:12px}
+ .copper-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .copper-controls button{padding:9px;gap:6px;font-size:14px}
+ .copper-controls a{grid-column:1/-1}
+}
+@media(max-width:500px){
+ .copper-controls small{display:none}
+ .route-study .viewer .toggle{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .route-review td.wrap{padding:10px}
+}
 
 /* 放大看图 */
 .lb-wrap{position:fixed;inset:0;background:rgba(6,12,9,.88);display:none;align-items:center;justify-content:center;padding:24px;z-index:50;cursor:zoom-out}
@@ -487,17 +504,15 @@ JS = """
       photo.alt=photo.closest('.card').querySelector('.t').textContent+' · '+button.textContent;
     });
   });});
-  var comparisons=document.querySelectorAll('[data-compare]');
-  function selectComparison(button){
-    comparisons.forEach(function(item){
-      item.setAttribute('aria-pressed',String(item===button));
-      document.getElementById(item.getAttribute('aria-controls')).hidden=item!==button;
-    });
-  }
-  comparisons.forEach(function(button){
-    button.addEventListener('click',function(){selectComparison(button);});
-  });
-  if(comparisons.length)selectComparison(comparisons[0]);
+  var layers=document.querySelectorAll('[data-copper]');
+  layers.forEach(function(button){button.addEventListener('click',function(){
+    var image=document.getElementById('copper-image');
+    image.src=button.dataset.copper;
+    image.alt=button.dataset.label;
+    document.getElementById('copper-source').href=image.src;
+    document.getElementById('copper-note').textContent=button.dataset.note;
+    layers.forEach(function(item){item.setAttribute('aria-pressed',String(item===button))});
+  });});
 
   var t=document.querySelectorAll('[data-layer]');
   var img=document.getElementById('board'), view=document.getElementById('board-window'), zoom=document.getElementById('board-zoom');
@@ -975,54 +990,55 @@ def build_entry(run_dir: Path, meta_path: Path, site: Path) -> Path:
 
 
 def _routing_study(source: Path) -> str:
-    """展示既有工程的布线对照。与整板运行记录分开，不生成整板、仿真或发版结论。"""
+    """展示保留原布局的单次布线，区别于整板运行报告。"""
     folder = source.parent
     meta = json.loads(source.read_text(encoding="utf-8"))
     title, model = _e(meta["title"]), _e(meta["model"])
     size = " × ".join(f"{n:g}" for n in meta["boardMm"]) + " mm"
     chips = (f'<span class="chip cu">{model}</span><span class="chip">{layers_zh(meta["layers"])}</span>'
              '<span class="chip">仅布线</span>')
-    views = [NATIVE_VIEWS[0],
-             ("pcb-r2.png", "优化前 R2", "嘉立创 PCB 原图 · 保留器件布局，完成重布后的 R2。"),
-             ("pcb-native.png", "优化后 R3", "嘉立创 PCB 原图 · 调整内层走线和回流后的 R3。")]
-    hero = ('<div class="hero-grid"><div><p class="crumb"><a href="../../index.html#showcase">全部展示</a> / 单阶段调用</p>'
+    views = [(f"independent/{name}", label, note) for name, label, note in NATIVE_VIEWS + meta["photos"]]
+    hero = ('<div class="hero-grid route-study"><div><p class="crumb"><a href="../../index.html#showcase">全部展示</a> / 单阶段调用</p>'
             f'<h1 class="entry">{title}</h1><div class="chips">{chips}<span class="chip">{size}</span>'
             f'<span class="chip">{_e(meta["date"])}</span></div>'
             '<p class="lead">保留原有器件布局，单独调用布线 Skill。</p>'
             f'<div class="msg user"><small>用户</small>{_e(meta["wish"])}</div>'
             f'<p class="route-intro">{_e(meta["description"])}</p>'
-            '<div class="btns"><a class="btn primary" href="#compare">看优化前后</a>'
+            '<div class="btns"><a class="btn primary" href="#copper">逐层看布线</a>'
             '<a class="btn ghost" href="#invoke">如何单独调用</a></div></div>'
             f'{_viewer(views)}</div>')
     kpis = "".join(f'<div class="kpi"><div class="k">{_e(k)}</div><div class="v num">{_e(v)}</div>'
                    f'<div class="d">{_e(d)}</div></div>' for k, v, d in meta["facts"])
-    buttons, panels = [], []
-    for i, view in enumerate(meta["views"]):
-        key = _e(view["key"])
-        buttons.append(f'<button type="button" data-compare="{key}" aria-controls="view-{key}" '
-                       f'aria-pressed="{str(i == 0).lower()}">{_e(view["tab"])}</button>')
-        figures = []
-        for rev, label in (("R2", "优化前"), ("R3", "优化后")):
-            figures.append(f'<figure><figcaption><strong>{label} · {rev}</strong>'
-                           f'<span class="num">{_e(view[rev])}</span></figcaption>'
-                           f'<img src="{key}-{rev.lower()}.svg" alt="{rev} {_e(view["title"])}"></figure>')
-        panels.append(f'<div id="view-{key}" data-panel="{key}"><h3>{_e(view["title"])}</h3>'
-                      f'<div class="route-pair">{"".join(figures)}</div>'
-                      f'<p class="case-detail">{_e(view["caption"])}</p></div>')
+    controls = []
+    for i, layer in enumerate(meta["copper"]):
+        key, label = _e(layer["id"]), _e(layer["label"])
+        tracks = f'{layer["tracks"]:,} 段线' if layer["tracks"] else "地平面"
+        file = f"independent/layer-{i + 1}.png"
+        alt = f"{key} {label} · Gerber 铜层"
+        note = f'{key} · {tracks}　{_e(layer["note"])}'
+        controls.append(f'<button type="button" data-copper="{file}" data-label="{alt}" data-note="{note}" '
+                        f'aria-controls="copper-image" aria-pressed="{str(i == 0).lower()}">'
+                        f'<b>{key}</b>{label}<small class="num">{tracks}</small></button>')
+        if i == 0:
+            first_image, first_alt, first_note = file, alt, note
     rows = "".join(f'<tr><th scope="row">{_e(k)}</th><td class="wrap">{_e(text)}</td></tr>'
                    for k, text in meta["findings"])
     links = "".join(f'<a class="file" href="{_e(name)}"><i>{_e(Path(name).suffix[1:].upper())}</i>{_e(label)}</a>'
                     for name, label in meta["links"])
     body = (f'<div class="wrap band"><div class="grid">{kpis}</div></div>'
-            '<section class="wrap" id="compare"><h2>同一套布局，两版走线</h2>'
-            f'<p class="sub">{_e(meta["overview"])}</p>'
-            f'<div class="toggle route-switch" role="group" aria-label="切换对比位置">{"".join(buttons)}</div>'
-            f'{"".join(panels)}</section>'
+            '<section class="wrap" id="copper"><h2>逐层看布线与铺铜</h2>'
+            '<p class="sub">按顶视方向查看六层 Gerber。亮色为铜，深色为无铜区和钻孔。点击图片可放大。</p>'
+            '<div class="copper"><figure>'
+            f'<img id="copper-image" src="{first_image}" alt="{first_alt}" loading="lazy">'
+            f'<figcaption id="copper-note" aria-live="polite">{first_note}</figcaption></figure>'
+            f'<div class="copper-controls" role="group" aria-label="选择铜层">{"".join(controls)}'
+            f'<a id="copper-source" href="{first_image}" target="_blank" rel="noopener">打开本层原图 ↗</a>'
+            '</div></div></section>'
             '<section class="wrap" id="invoke"><h2>单独调用布线 Skill</h2>'
-            '<p class="sub">在 Codex 中打开已有工程，指定工作副本，再输入下面这句话。</p>'
+            '<p class="sub">在 Codex 中打开已有工程，指定工作副本后输入下面这句话。</p>'
             f'<pre><code>$easyboard-route {_e(meta["wish"])}</code></pre>'
             f'<p class="case-detail">{_e(meta["method"])}</p></section>'
-            '<section class="wrap"><h2>核对结果与范围</h2>'
+            '<section class="wrap route-review"><h2>核对结果与范围</h2>'
             f'<div class="scroll"><table>{rows}</table></div>'
             f'<aside class="review-note">{_e(meta["scope"])}</aside></section>'
             f'<section class="wrap"><h2>查看量测记录</h2><div class="files">{links}</div></section>')
@@ -1030,7 +1046,7 @@ def _routing_study(source: Path) -> str:
     (folder / "index.html").write_text(page, encoding="utf-8")
     url = f'showcase/{_e(folder.name)}'
     return (f'<a class="card" href="{url}/index.html" data-study="route">'
-            f'<div class="pic native"><img src="{url}/pcb-3d.png" alt="{title}" loading="lazy"></div>'
+            f'<div class="pic native"><img src="{url}/{views[0][0]}" alt="{title}" loading="lazy"></div>'
             f'<div class="body"><div>{chips}</div><div class="t">{title}</div>'
             f'<div class="m num">{size} · 单独调用 $easyboard-route</div>'
             f'<div class="w">{_e(meta["summary"])}</div></div></a>')
