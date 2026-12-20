@@ -136,6 +136,22 @@ class NativeInventory(unittest.TestCase):
         board = dict(NET={}, PAD_NET={}, LINE={}, ARC={})
         self.assertIn("--power", next(supply_notes(board, {}, [])))
 
+    def test_incremental_delete_records_and_delimiters_in_key(self):
+        def row(kind, key, body):
+            return json.dumps(dict(type=kind, id=key)) + "|" * 2 + body
+        records = [row("DOCHEAD", "p", '{"docType":"PCB","uuid":"a"}|'),
+                   row("POUR", "keep", '{"netName":"VDD","layerId":1}|'),
+                   row("POUR", "old", '{"netName":"VOUT","layerId":2}|'),
+                   row("RULE_SELECTOR", "a" + "|" * 2 + "b", ""),
+                   row("POUR", "old", "")]
+        with TemporaryDirectory() as d:
+            f = Path(d) / "change.epcb2"
+            f.write_text("\r\n".join(records), encoding="utf-8")
+            self.assertEqual(dict(inventory(f)), {("VDD", 1): Counter(objects=1)})
+            f.write_text("\n".join(records)[:-1])
+            with self.assertRaisesRegex(ValueError, "第 5 行"):
+                inventory(f)
+
     def test_read_pair(self):
         def doc(uid):
             def entry(kind,key,body):

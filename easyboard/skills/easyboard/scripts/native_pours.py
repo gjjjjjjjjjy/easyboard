@@ -18,12 +18,16 @@ def read_board(path, pcb, kinds):
         raise ValueError("需要嘉立创 .epro2 或 .epcb2")
     documents = {}
     active = None
-    for line in data.decode("utf-8-sig").split("\n"):
-        line = line.rstrip("\r").removesuffix("|")
+    decoder = json.JSONDecoder()
+    for number, line in enumerate(data.decode("utf-8-sig").split("\n"), 1):
+        line = line.strip()
         if not line:
             continue
-        head, _, body = line.partition("|" * 2)
-        record = json.loads(head)
+        # 先读完整 JSON 头。删除记录只有分隔符，网名也可能含竖线。
+        record, end = decoder.raw_decode(line)
+        if line[end:end+2] != "|" * 2:
+            raise ValueError(f"原生工程第 {number} 行缺少记录分隔符")
+        body = line[end+2:].removesuffix("|")
         kind = record["type"]
         if kind == "DOCHEAD":
             doc = json.loads(body)
