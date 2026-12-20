@@ -246,8 +246,8 @@ def handoff(context, page=1, *, complete=False):
             if failure["run"] == run.name and _concise(summary) == summary:
                 repeated = {"差分复量 " + detail for _, detail in issues}
     items = []
-    def add(kind, key, issue, source):
-        items.append(dict(kind=kind, key=_concise(key, 42), issue=_concise(issue), source=source))
+    def add(kind, key, issue, source, **details):
+        items.append(dict(kind=kind, key=_concise(key, 42), issue=_concise(issue), source=source, **details))
     if "spec" in context and context["spec"]["state"] != "matched":
         add("版次", "spec", "工作规格与运行快照未确认一致，先核对改动", run.name)
     for hint in retained_layout(context, run):
@@ -307,8 +307,10 @@ def handoff(context, page=1, *, complete=False):
         add("中断", "build", report.get("error", "本次流程没有完成"), run.name)
     findings = review_history(run, uuid)
     for key, row in findings.items():
-        if row["state"] != "本版已复测":
-            add(row["state"], key, row["issue"], row["run"])
+        if row["state"] == "本版已复测":
+            continue
+        prior = {"previousEvidence": _concise(row["evidence"])} if row["state"] == "改版待复测" else {}
+        add(row["state"], key, row["issue"], row["run"], **prior)
     for key in ("pinNamesUnverified", "derating"):
         if key == "derating":
             missing = [entry[0] for entry in report.get(key,{}).get("skipped",[])]
@@ -428,6 +430,8 @@ def render_handoff(data):
             lines.append(f"第 {1+n//6}/{data['pages']} 页")
         source = "" if row["source"] == data["run"] else f" · {row['source']}"
         lines.append(f"{row['kind']} {row['key']} · {row['issue']}{source}")
+        if "previousEvidence" in row:
+            lines.append(f"  上次依据 {row['previousEvidence']}，请用本版原件复测")
     if data["page"] < data["pages"] and len(data["issues"]) < data["total"]:
         lines.append(f"沿用原命令，页码改为 --page {data['page']+1}")
     if data["page"] == 1:

@@ -7,7 +7,8 @@
 - **运行目录**　`easyboard review "$run" --brief --recheck-copper` 复量实铜。按 `critical.json` 查 `critical-copper.json` 的 `nativeNetworks`、焊盘、层、线、孔和规则。
 - **原生文件**　`easyboard review 板.epro2 --recheck-copper` 仅筛直段并按需估算局部串扰（也支持 `.epcb2`）。同一 PCB UUID 可加 `--compare-routing 旧版.epro2`。另查[配对执行](native-routing.md#核对结果)、[总线配长](#总线配长)、实际间距和沿线参考铜。
 - 改线后重铺、回读，独立查[转角与短台阶](routing-guide.md#走线形状验收)、飞线和 DRC。手工调整保留来源与复现方法。
-- **分区**　原生工程可用 `python3 scripts/native_pours.py 原版.epro2 改版.epro2` 比较正片区与负片填充。按源、负载、散热和回流查实铜。核对 `plannedPours`、最终优先级、`zones.observedPower` 和 `zones.power`。`sharedLayers` 表示同片接入，另量热焊盘辐条、窄颈与跨层连接。外层铺地或留空看参考面和回路。用户指定的分区保留原要求。
+- **分区**　原生工程可用 `python3 scripts/native_pours.py 原版.epro2 改版.epro2` 比较正片区与负片填充。末尾列出结果板 PWR 类网络的焊盘数、走线宽度和实铺层，未归类电源用 `--power 网名` 补查，可重复。按功能追踪各路电源的源端、分支和负载，尤其留意多负载共用的细线。保留用户指定的分区。核对 `plannedPours`、最终优先级、`zones.observedPower` 和 `zones.power`。`sharedLayers` 表示同片接入，另量辐条、窄颈与跨层连接。
+- **改铜后**　从源端沿实铜复查到负载，区分有效供电、孤岛和仅铺地。沿高速线对照相邻层的实际地铜，检查新增分界和换层回路。按需要说明保留走线的理由、改善量或缺失的负载数据。差分线同时比较换层位置和层跨，平面等长单独报告。
 - **禁区**　`reviewWindows` 默认只量测。`quiet` 查外来线和孔，外层 `noPour` 加 `write:true` 才实画禁铺。用 `zones.windows` 核对窗口、层、覆盖、实铺与相邻参考面。去孤岛区另计。移动器件时同步检查设计禁区。缺层、面积或轮廓时用制造图复核。
 - **坐标**　焊盘、线、过孔用绝对 mil，`fills[].polygon` 和 `lineWidth` 用 10 mil，`physical_zones.pour_paths` 处理弧，禁区路径用 `scale=1`。按 `fill` 区分实铺和辐条。`physicalLayer` 从顶面计，`layer` 与 `byLayer` 为编辑器 ID。
 

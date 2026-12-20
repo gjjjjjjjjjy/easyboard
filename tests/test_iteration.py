@@ -79,6 +79,23 @@ class Iteration(unittest.TestCase):
         (p/"report.json").write_text(json.dumps(data))
         return review_context(None,p,None,[])
 
+    def test_retest_includes_previous_evidence_until_remeasured(self):
+        first = self.run_case("01", "pcb_route", True)
+        first["findings"] = record_findings(first, [("input", "入口到稳压器压降")], [])
+        record_findings(first, [], [("input", "满载 80 mV，见电源记录")])
+        self.assertEqual(handoff(first)["total"], 0)
+        other = self.run_case("02", "pcb_route", True, "other")
+        self.assertEqual(handoff(other)["total"], 0)
+        again = self.run_case("03", "pcb_route", True)
+        brief = handoff(again)
+        self.assertEqual(brief["reviewed"], 0)
+        self.assertEqual(brief["issues"][0]["kind"], "改版待复测")
+        self.assertIn("上次依据 满载 80 mV", render_handoff(brief))
+        again["findings"] = record_findings(again, [("input", "换料后超标")], [])
+        self.assertNotIn("previousEvidence", handoff(again)["issues"][0])
+        record_findings(again, [], [("input", "新器件满载 75 mV")])
+        self.assertEqual(handoff(again)["total"], 0)
+
     def test_long_failure_list_is_resumable_across_sessions(self):
         old=self.run_case("01","check_pcb",False)
         record_findings(old,[("ISP","首次编程")],[])

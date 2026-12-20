@@ -49,8 +49,14 @@ def board_records(path, pcb, kinds):
     return read_board(path, pcb, kinds)[1]
 
 
+POUR_TYPES = ("POUR", "POURED", "LAYER", "LAYER_FILL")
+
+
 def inventory(path, pcb=None):
-    current = board_records(path, pcb, ("POUR", "POURED", "LAYER", "LAYER_FILL"))
+    return fill_counts(board_records(path, pcb, POUR_TYPES))
+
+
+def fill_counts(current):
     result = defaultdict(Counter)
     for key, item in current["POUR"].items():
         net, layer = item["netName"], item["layerId"]
@@ -66,6 +72,37 @@ def inventory(path, pcb=None):
             if layer in planes and piece["path"]:
                 result[piece["netName"], layer]["plane"] += 1
     return result
+
+
+def supply_notes(board, counts, extra):
+    """按源文件分组提示复查对象，不从线宽或铺铜数量推断载流能力。"""
+    pads = Counter(item["padNet"] for item in board["PAD_NET"].values())
+    nets = {json.loads(key)[1] for key, item in board["NET"].items() if item.get("netType") == "PWR"}
+    widths = defaultdict(list)
+    for kind in ("LINE", "ARC"):
+        for item in board[kind].values():
+            if item["netName"]:
+                widths[item["netName"]].append(item["width"])
+    filled = defaultdict(list)
+    for (net, layer), count in counts.items():
+        if count["filled"] or count["plane"]:
+            filled[net].append(str(layer))
+    for name in extra:
+        if name not in pads and name not in widths and name not in filled:
+            raise ValueError(f"结果板缺少供电网络 {name} 的焊盘、走线或实铺")
+        nets.add(name)
+    if not nets:
+        yield "未读到 PWR 分组，请按原理图用 --power 指定电源。"
+        return
+    yield "供电复查 · 结果板，线宽含扇出，按实际负载追主干和回流"
+    for net in sorted(nets, key=lambda n: (-pads[n], n)):
+        w = widths[net]
+        width = "未见走线"
+        if w:
+            lo, hi = min(w), max(w)
+            width = f"{lo:g} mil" if lo == hi else f"{lo:g}–{hi:g} mil"
+        area = "实铺 ID " + "/".join(sorted(filled[net], key=int)) if net in filled else "未见区域实铺"
+        yield f"{net}  {pads[net]} 焊盘  {len(w)} 段  {width}  {area}"
 
 
 def summary(counts):
@@ -91,15 +128,20 @@ def main():
     p.add_argument("after", nargs="?")
     p.add_argument("--pcb", help="原工程 PCB UUID")
     p.add_argument("--after-pcb", help="结果工程 PCB UUID")
+    p.add_argument("--power", action="append", default=[], help="补查结果板的供电网络，可重复")
     a = p.parse_args()
-    first = inventory(a.before, a.pcb)
+    board = board_records(a.after if a.after else a.before, a.after_pcb if a.after else a.pcb,
+                          (*POUR_TYPES, "NET", "PAD_NET", "LINE", "ARC"))
+    current = fill_counts(board)
     print("EDA ID 1 顶层、2 底层、15 起为内层。正片为有填充的区数/总区数，负片单列填充片数。需另核源到负载路径、实铜及回流。")
     if a.after:
-        changes = list(compare(first, inventory(a.after, a.after_pcb)))
+        changes = list(compare(inventory(a.before, a.pcb), current))
         print("\n".join(changes) if changes else "各网各层的区域计数一致，形状和供电能力待核。")
     else:
-        for (n, layer), counts in sorted(first.items()):
+        for (n, layer), counts in sorted(current.items()):
             print(f"{n}  ID {layer}  {summary(counts)}")
+    for note in supply_notes(board, current, a.power):
+        print(note)
 
 
 if __name__ == "__main__":

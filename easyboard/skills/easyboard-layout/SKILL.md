@@ -9,4 +9,4 @@ description: 在嘉立创 EDA 专业版单独布局、摆放器件、调整板�
 
 `easyboard build spec.json --stage layout --decide agent`
 
-固定板框用原生编辑移动器件，保留轮廓、缺口、孔位及锁定对象。允许清除旧板框、布线、过孔、覆铜及手工内容时，才用 `--relayout` 重建。按[实际封装](../easyboard/references/physical-review.md#接插件装配)复核料号、位号、朝向、干涉、插拔、去耦和晶振。交付尺寸、布局预览和待布线项。
+固定板框用原生编辑移动器件，保留轮廓、缺口、孔位及锁定对象。允许清除旧板框、布线、过孔、覆铜及手工内容时，才用 `--relayout` 重建。按[实际封装](../easyboard/references/physical-review.md#接插件装配)复核料号、位号、朝向、干涉、插拔、去耦和晶振。由[PCB 评审](../easyboard/references/design-review.md#根据改动派遣)独立查关键回路能否出线。调整后复查受影响器件和通道。交付尺寸、布局预览和待布线项。

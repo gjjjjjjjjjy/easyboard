@@ -1,4 +1,5 @@
 """同层铜片、跨层供电与原板变化。全部离线执行。"""
+from collections import Counter
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from easyboard.design.physical_zones import inspect_zones, zone_summary
 from easyboard.design.power import plan_power_regions, power_needs
 from easyboard.design.pours import plan_pours
 from easyboard.design.spec import DesignSpec
-from easyboard.skills.easyboard.scripts.native_pours import compare, inventory
+from easyboard.skills.easyboard.scripts.native_pours import compare, inventory, supply_notes
 
 
 def copper(layer, right=30, net="5V"):
@@ -117,6 +118,24 @@ class LayerPower(unittest.TestCase):
 
 
 class NativeInventory(unittest.TestCase):
+    def test_supply_review_includes_track_only_custom_and_unfilled(self):
+        board = dict(NET={'["NET","A"]': dict(netType="PWR")},
+                     PAD_NET={i: dict(padNet="A") for i in range(4)},
+                     LINE={"x": dict(netName="A", width=5.1), "y": dict(netName="VIO", width=8)},
+                     ARC={"z": dict(netName="VIO", width=14)})
+        counts = {("A", 2): Counter(objects=1), ("VIO", 15): Counter(plane=1),
+                  ("VIO", 1): Counter(filled=1)}
+        notes = list(supply_notes(board, counts, ["VIO"]))
+        self.assertIn("A  4 焊盘  1 段  5.1 mil  未见区域实铺", notes)
+        self.assertIn("VIO  0 焊盘  2 段  8–14 mil  实铺 ID 1/15", notes)
+        self.assertEqual(len(list(supply_notes(board, {}, []))), 2)
+        with self.assertRaisesRegex(ValueError, "VOUT"):
+            list(supply_notes(board, counts, ["VOUT"]))
+
+    def test_missing_power_class_is_visible(self):
+        board = dict(NET={}, PAD_NET={}, LINE={}, ARC={})
+        self.assertIn("--power", next(supply_notes(board, {}, [])))
+
     def test_read_pair(self):
         def doc(uid):
             def entry(kind,key,body):
