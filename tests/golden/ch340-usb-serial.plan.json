@@ -275,6 +275,140 @@
      "width": 20.0
     },
     {
+     "entry": false,
+     "from": "LED1.2",
+     "layer": 1,
+     "lengthMil": 67.2,
+     "net": "LED_K",
+     "points": [
+      [
+       551.6,
+       254.1
+      ],
+      [
+       551.6,
+       321.3
+      ]
+     ],
+     "shape": "直线",
+     "to": "R3.1",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "C2.1",
+     "layer": 1,
+     "lengthMil": 82.2,
+     "net": "V3",
+     "points": [
+      [
+       776.6,
+       232.4
+      ],
+      [
+       776.6,
+       314.6
+      ]
+     ],
+     "shape": "直线",
+     "to": "U1.4",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "J1.B5",
+     "layer": 1,
+     "lengthMil": 127.2,
+     "net": "$1N235",
+     "points": [
+      [
+       305.7,
+       245.7
+      ],
+      [
+       432.9,
+       245.7
+      ]
+     ],
+     "shape": "直线",
+     "to": "R2.1",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "H1.3",
+     "layer": 1,
+     "lengthMil": 206.7,
+     "net": "RXD",
+     "points": [
+      [
+       726.6,
+       107.9
+      ],
+      [
+       726.6,
+       314.6
+      ]
+     ],
+     "shape": "直线",
+     "to": "U1.3",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "H1.2",
+     "layer": 1,
+     "lengthMil": 206.7,
+     "net": "TXD",
+     "points": [
+      [
+       676.6,
+       107.9
+      ],
+      [
+       676.6,
+       314.6
+      ]
+     ],
+     "shape": "直线",
+     "to": "U1.2",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "J1.A5",
+     "layer": 1,
+     "lengthMil": 95.5,
+     "net": "CC1",
+     "points": [
+      [
+       305.7,
+       363.8
+      ],
+      [
+       362.9,
+       363.8
+      ],
+      [
+       382.9,
+       343.8
+      ],
+      [
+       382.9,
+       333.8
+      ]
+     ],
+     "shape": "倒角 L",
+     "to": "R1.1",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
      "entry": true,
      "from": "H1.1",
      "layer": 1,
@@ -428,140 +562,6 @@
      "to": "C3.1",
      "trunk": false,
      "width": 15.0
-    },
-    {
-     "entry": false,
-     "from": "LED1.2",
-     "layer": 1,
-     "lengthMil": 67.2,
-     "net": "LED_K",
-     "points": [
-      [
-       551.6,
-       254.1
-      ],
-      [
-       551.6,
-       321.3
-      ]
-     ],
-     "shape": "直线",
-     "to": "R3.1",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "entry": false,
-     "from": "C2.1",
-     "layer": 1,
-     "lengthMil": 82.2,
-     "net": "V3",
-     "points": [
-      [
-       776.6,
-       232.4
-      ],
-      [
-       776.6,
-       314.6
-      ]
-     ],
-     "shape": "直线",
-     "to": "U1.4",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "entry": false,
-     "from": "J1.B5",
-     "layer": 1,
-     "lengthMil": 127.2,
-     "net": "$1N235",
-     "points": [
-      [
-       305.7,
-       245.7
-      ],
-      [
-       432.9,
-       245.7
-      ]
-     ],
-     "shape": "直线",
-     "to": "R2.1",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "entry": false,
-     "from": "H1.3",
-     "layer": 1,
-     "lengthMil": 206.7,
-     "net": "RXD",
-     "points": [
-      [
-       726.6,
-       107.9
-      ],
-      [
-       726.6,
-       314.6
-      ]
-     ],
-     "shape": "直线",
-     "to": "U1.3",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "entry": false,
-     "from": "H1.2",
-     "layer": 1,
-     "lengthMil": 206.7,
-     "net": "TXD",
-     "points": [
-      [
-       676.6,
-       107.9
-      ],
-      [
-       676.6,
-       314.6
-      ]
-     ],
-     "shape": "直线",
-     "to": "U1.2",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "entry": false,
-     "from": "J1.A5",
-     "layer": 1,
-     "lengthMil": 95.5,
-     "net": "CC1",
-     "points": [
-      [
-       305.7,
-       363.8
-      ],
-      [
-       362.9,
-       363.8
-      ],
-      [
-       382.9,
-       343.8
-      ],
-      [
-       382.9,
-       333.8
-      ]
-     ],
-     "shape": "倒角 L",
-     "to": "R1.1",
-     "trunk": false,
-     "width": 8.0
     }
    ],
    "vias": [
@@ -581,27 +581,46 @@
    "config": {
     "classes": [
      {
-      "name": "W15",
+      "name": "W8",
+      "neck": 8.0,
       "nets": [
-       "5V"
+       "USB_DN",
+       "USB_DP"
       ],
       "priority": 100,
-      "width": 15.0
+      "width": 8.0,
+      "widths": [
+       8.0
+      ]
      },
      {
-      "name": "W8",
+      "name": "W8-p2",
+      "neck": 8.0,
       "nets": [
        "$1N235",
        "CC1",
        "LED_K",
        "RXD",
        "TXD",
-       "USB_DN",
-       "USB_DP",
        "V3"
       ],
       "priority": 99,
-      "width": 8.0
+      "width": 8.0,
+      "widths": [
+       8.0
+      ]
+     },
+     {
+      "name": "W15",
+      "neck": 15.0,
+      "nets": [
+       "5V"
+      ],
+      "priority": 98,
+      "width": 15.0,
+      "widths": [
+       15.0
+      ]
      }
     ],
     "corner": {
@@ -723,27 +742,46 @@
   "style": "chamfer45",
   "widthClasses": [
    {
-    "name": "W15",
+    "name": "W8",
+    "neck": 8.0,
     "nets": [
-     "5V"
+     "USB_DN",
+     "USB_DP"
     ],
     "priority": 100,
-    "width": 15.0
+    "width": 8.0,
+    "widths": [
+     8.0
+    ]
    },
    {
-    "name": "W8",
+    "name": "W8-p2",
+    "neck": 8.0,
     "nets": [
      "$1N235",
      "CC1",
      "LED_K",
      "RXD",
      "TXD",
-     "USB_DN",
-     "USB_DP",
      "V3"
     ],
     "priority": 99,
-    "width": 8.0
+    "width": 8.0,
+    "widths": [
+     8.0
+    ]
+   },
+   {
+    "name": "W15",
+    "neck": 15.0,
+    "nets": [
+     "5V"
+    ],
+    "priority": 98,
+    "width": 15.0,
+    "widths": [
+     15.0
+    ]
    }
   ]
  },

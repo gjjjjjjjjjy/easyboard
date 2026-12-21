@@ -253,7 +253,7 @@ class ReadbackTests(unittest.TestCase):
         with patch.object(cli,'_project_session') as sess, redirect_stdout(io.StringIO()) as output:
             sess.return_value.__enter__.return_value.invoke.side_effect=[
                 dict(boards=[dict(name='B',pcbUuid='p')]), dict(ready=True,drc=dict(error='failed')),
-                dict(ratlineCount=0,details=[])]
+                dict(ratlineCount=0,details=[]), dict(pads={}, lines=[], vias=[])]
             self.assertEqual(cli.main(['inspect','--project','P','--board','B','--json']),1)
             self.assertEqual(json.loads(output.getvalue())['drc']['error'],'failed')
 

@@ -217,6 +217,69 @@
    "tracks": [
     {
      "entry": false,
+     "from": "LED1.2",
+     "layer": 1,
+     "lengthMil": 67.2,
+     "net": "$1N23",
+     "points": [
+      [
+       332.35,
+       147.84
+      ],
+      [
+       332.35,
+       215.05
+      ]
+     ],
+     "shape": "直线",
+     "to": "R2.2",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "R2.1",
+     "layer": 1,
+     "lengthMil": 77.2,
+     "net": "LED",
+     "points": [
+      [
+       332.35,
+       249.15
+      ],
+      [
+       332.37,
+       326.34
+      ]
+     ],
+     "shape": "直线",
+     "to": "U1.2",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
+     "from": "R1.1",
+     "layer": 1,
+     "lengthMil": 137.3,
+     "net": "$1N13",
+     "points": [
+      [
+       116.41,
+       464.12
+      ],
+      [
+       253.67,
+       464.14
+      ]
+     ],
+     "shape": "直线",
+     "to": "U1.44",
+     "trunk": false,
+     "width": 8.0
+    },
+    {
+     "entry": false,
      "from": "C2.1",
      "layer": 1,
      "lengthMil": 77.9,
@@ -385,69 +448,6 @@
      "to": "LED1.1",
      "trunk": false,
      "width": 15.0
-    },
-    {
-     "entry": false,
-     "from": "LED1.2",
-     "layer": 1,
-     "lengthMil": 67.2,
-     "net": "$1N23",
-     "points": [
-      [
-       332.35,
-       147.84
-      ],
-      [
-       332.35,
-       215.05
-      ]
-     ],
-     "shape": "直线",
-     "to": "R2.2",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "entry": false,
-     "from": "R2.1",
-     "layer": 1,
-     "lengthMil": 77.2,
-     "net": "LED",
-     "points": [
-      [
-       332.35,
-       249.15
-      ],
-      [
-       332.37,
-       326.34
-      ]
-     ],
-     "shape": "直线",
-     "to": "U1.2",
-     "trunk": false,
-     "width": 8.0
-    },
-    {
-     "entry": false,
-     "from": "R1.1",
-     "layer": 1,
-     "lengthMil": 137.3,
-     "net": "$1N13",
-     "points": [
-      [
-       116.41,
-       464.12
-      ],
-      [
-       253.67,
-       464.14
-      ]
-     ],
-     "shape": "直线",
-     "to": "U1.44",
-     "trunk": false,
-     "width": 8.0
     }
    ],
    "vias": []
@@ -456,15 +456,8 @@
    "config": {
     "classes": [
      {
-      "name": "W15",
-      "nets": [
-       "3V3"
-      ],
-      "priority": 100,
-      "width": 15.0
-     },
-     {
       "name": "W8",
+      "neck": 8.0,
       "nets": [
        "$1N13",
        "$1N23",
@@ -472,8 +465,23 @@
        "SWCLK",
        "SWDIO"
       ],
+      "priority": 100,
+      "width": 8.0,
+      "widths": [
+       8.0
+      ]
+     },
+     {
+      "name": "W15",
+      "neck": 15.0,
+      "nets": [
+       "3V3"
+      ],
       "priority": 99,
-      "width": 8.0
+      "width": 15.0,
+      "widths": [
+       15.0
+      ]
      }
     ],
     "corner": {
@@ -605,15 +613,8 @@
   "style": "chamfer45",
   "widthClasses": [
    {
-    "name": "W15",
-    "nets": [
-     "3V3"
-    ],
-    "priority": 100,
-    "width": 15.0
-   },
-   {
     "name": "W8",
+    "neck": 8.0,
     "nets": [
      "$1N13",
      "$1N23",
@@ -621,8 +622,23 @@
      "SWCLK",
      "SWDIO"
     ],
+    "priority": 100,
+    "width": 8.0,
+    "widths": [
+     8.0
+    ]
+   },
+   {
+    "name": "W15",
+    "neck": 15.0,
+    "nets": [
+     "3V3"
+    ],
     "priority": 99,
-    "width": 8.0
+    "width": 15.0,
+    "widths": [
+     15.0
+    ]
    }
   ]
  },

@@ -44,3 +44,76 @@ class RouteShapeTest(unittest.TestCase):
         routed = _route()
         routed["vias"] += [{"net": "OTHER", "x": 49, "y": y, "d": 12} for y in (65, 85, 105, 125)]
         self.assertEqual(plan_cleanup(routed, {}, (200, 200), [], set()), [])
+
+
+class ActualCopperTest(unittest.TestCase):
+    def check(self, points, widths, **options):
+        from easyboard.design.route_shape import trace_review
+        board = _route(points)
+        board["vias"] = options.pop("vias", [])
+        for t, w in zip(board["lines"], widths, strict=True):
+            t["width"] = w
+        return trace_review(board, options.pop("pads", {}), **options)
+
+    def test_uniform_supply_is_visible_without_a_width_change(self):
+        from easyboard.design.route_shape import trace_review, trace_summary
+        board = _route([(0, 0), (300, 0), (400, 100), (400, 400)])
+        for t in board["lines"]:
+            t.update(net="+5V", width=6)
+        board["lines"][1].update(x0=400, y0=100, x1=300, y1=0)
+        review = trace_review(board, {})
+        self.assertEqual(review["necks"], [])
+        span, = review["powerSpans"]
+        self.assertEqual(span["widthMil"], 6)
+        self.assertAlmostEqual(span["lengthMm"], (600 + math.hypot(100, 100)) * .0254, places=5)
+        self.assertIn("+5V", trace_summary(review))
+        self.assertEqual(trace_review(board, {}, net_props={"+5V": {"kind": "signal"}})["powerSpans"], [])
+
+    def test_power_span_stops_at_via_and_splits_pad_escape(self):
+        r = self.check([(0, 0), (3, 0), (103, 0), (203, 0)], [4, 20, 20],
+                       vias=[dict(x=103, y=0, d=10, net="BATN")], net_props={"BATN": {"kind": "power"}})
+        span, = r["powerSpans"]
+        self.assertEqual((span["widthMil"], span["squares"]), (20, 5))
+        self.assertEqual(span["lengthMm"], 2.54)
+
+    def test_native_control_names_and_explicit_supply_kind(self):
+        from easyboard.design.route_shape import trace_review
+        board = _route()
+        for line in board["lines"]:
+            line["net"] = "VBUS_FLT"
+        self.assertEqual(trace_review(board, {})["powerSpans"], [])
+        props = {"VBUS_FLT": {"kind": "power"}}
+        self.assertEqual(trace_review(board, {}, net_props=props)["powerSpans"][0]["net"], "VBUS_FLT")
+
+    def test_closed_supply_counts_each_link_once(self):
+        r = self.check([(0, 0), (50, 0), (50, 50), (0, 50), (0, 0)], [10] * 4,
+                       net_props={"BATN": {"kind": "power"}})
+        self.assertEqual(r["powerSpans"][0]["squares"], 20)
+
+    def test_two_diagonals_and_width_valley_across_segments(self):
+        review = self.check([(0, 0), (30, 30), (50, 10), (60, 0), (90, 0)], [16, 7, 7, 16])
+        self.assertEqual([t["atMil"] for t in review["rightAngles"]], [(30, 30)])
+        self.assertEqual(review["necks"][0]["startMil"], (30, 30))
+        self.assertEqual(review["necks"][0]["atMil"], (60, 0))
+        self.assertEqual(len(review["widthChanges"]), 2)
+
+    def test_pad_escape_via_and_layer_boundaries(self):
+        points = [(0, 0), (50, 0), (50, 30), (80, 30)]
+        self.assertEqual(self.check(points, [8, 15, 15])["necks"], [])
+        pads = {"J1": {"pads": [dict(x=30, y=-5, layer=2, net="BATN", w=8, h=18, rot=90)]}}
+        r = self.check(points, [16, 8, 16], pads=pads, origin=(20, 5),
+                       vias=[dict(x=50, y=30, d=10, net="BATN")])
+        for key in ("rightAngles", "widthChanges", "necks"):
+            self.assertEqual(r[key], [])
+
+    def test_closed_loop_and_t_junction(self):
+        from easyboard.design.route_shape import trace_review
+        ring = self.check([(0, 0), (0, 30), (30, 30), (30, 0), (0, 0)], [8, 16, 16, 8])
+        self.assertEqual(len(ring["rightAngles"]), 4)
+        self.assertEqual(len(ring["necks"]), 1)
+        board = _route([(0, 0), (60, 0), (60, 60)])
+        branch, = _route([(60, 0), (120, 0)])["lines"]
+        board["lines"].append(branch)
+        self.assertEqual(trace_review(board, {})["rightAngles"], [])
+        branch["layer"] = 1
+        self.assertEqual(len(trace_review(board, {})["rightAngles"]), 1)

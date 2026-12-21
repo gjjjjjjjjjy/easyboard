@@ -403,7 +403,10 @@ def cmd_inspect(a) -> int:
             return 2
         r = s.invoke("pcb_inspect", {"pcbUuid": b["pcbUuid"]}, 180000)
         if r.get("ready"):
+            from .design.route_shape import trace_review, trace_summary
             r["networks"] = s.invoke("pcb_networks", {"pcbUuid": b["pcbUuid"], "nets": a.net}, 180000)
+            copper = s.invoke("pcb_pads", {"pcbUuid": b["pcbUuid"]}, 180000)
+            r["traceReview"] = trace_review(copper, copper["pads"])
     if not r.get("ready"):
         if a.json:
             _print(r)
@@ -436,6 +439,7 @@ def cmd_inspect(a) -> int:
               f"等长组 {item['equalLengthGroups']}，线宽规则 {item.get('rule', {}).get('member', {}).get('Track', '未读回')}")
         if item.get("innerPlanes"):
             print(f"  {item['name']} 内电层轮廓所在层 ID {[p['layer'] for p in item['innerPlanes']]}，连续性另核")
+    print(trace_summary(r["traceReview"]))
     print(f"DRC {d}" if problems else "DRC 0 个错误")
     return int(problems)
 

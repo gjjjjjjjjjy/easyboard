@@ -28,7 +28,7 @@ from .eda.cli import EdaCli, EdaError, default_project_root, no_pour_ids, rememb
 from .design.pcb_place import check_pcb, plan_pcb
 from .design.pcb_render import render_png, render_routed_png, render_text
 from .design.route_plan import plan_routing, render_routing_md, summarize as route_summary
-from .design.route_shape import plan_cleanup, staircase_report
+from .design.route_shape import plan_cleanup, staircase_report, trace_review, trace_summary
 from .design.direct_route import shift as shift_tracks, verify_kept
 from .design.netclass import reference_ground
 from .verify.layout import summarize_pcb_drc, summarize_sch_drc
@@ -121,7 +121,15 @@ def apply_local_zones(sess, result, rp, spec, pcb_uuid, root, pads, outline):
 
 
 
-def clean_route_shape(sess, result: dict, rp: dict, pads: dict, board_mil, origin=(0, 0)) -> str:
+def clean_route_shape(sess, result: dict, rp: dict, pads: dict, board_mil, origin=(0, 0), before=None) -> str:
+    change = _clean_staircases(sess, result, rp, pads, board_mil, origin)
+    actual = trace_review(result["routed"], pads, origin, net_props=rp.get("netProps"))
+    result["traceReview"] = actual
+    old = trace_review(before, before["pads"], net_props=rp.get("netProps")) if before is not None else None
+    return change + "；" + trace_summary(actual, old)
+
+
+def _clean_staircases(sess, result: dict, rp: dict, pads: dict, board_mil, origin) -> str:
     """合并补线引擎留下的台阶，再用编辑器回读结果作为图纸和验收数据。"""
     if rp["style"] not in ("chamfer45", "free45"):
         return ""
@@ -1345,7 +1353,7 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],
                                                   "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil")}, request_ms)
-                    shape_summary = clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]))
+                    shape_summary = clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]), before=pp)
                     apply_local_zones(sess, r, rp, spec, ids["pcbUuid"], log.dir.parent, pp["pads"], box)
                     report["pours"] = r["fills"]
                     report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))

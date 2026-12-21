@@ -126,7 +126,9 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
     native_pairs = [p for p in pairs if p["router"]=="native"]
     pair_tracks, pair_vias = route_pairs(fixed_pairs, pads, board_mil, occupied, used_vias + [
         {**v, "net": ground} for v in early_vias], slots)
-    single = {n: dict(p, priority=priority.get(p["specNet"])) for n, p in pprops.items() if n not in pair_widths}
+    routing_props = {n: dict(p, priority="highSpeed" if n in pair_widths else priority.get(p["specNet"]))
+                     for n, p in pprops.items()}
+    single = {n: p for n, p in routing_props.items() if n not in pair_widths}
     direct = plan_direct(pads, board_mil, single, ground, early_vias,
                          existing=occupied + track_segments(pair_tracks), existing_vias=used_vias + pair_vias,
                          trunk=tree["trunk"], slots=slots, pair_supply_pins=supply_pins,
@@ -169,20 +171,7 @@ def plan_routing(spec: DesignSpec, pads: dict, board_mil: tuple[float, float], r
                        slots=slots)
     td = plan_teardrops(direct["tracks"], pads, td_obs)
     teardrops, td_skipped = td["items"], td["skipped"]
-    classes = width_classes(pprops, grounds)
-    if spec.copper_layers > 2:
-        from ..fab import profile
-        from .netclass import ipc2221_width
-        # 极速引擎在未指定 neck 时会把多层板 8 mil 信号局部缩到 3.5 mil。
-        min_track = math.ceil(profile(spec.copper_layers)["drc"]["trackMin"]["1oz"] / .0254 * 10) / 10
-        for c in classes:
-            outer = c.get("outerOnly") or c.get("topOnly") or not stack["innerSignal"]
-            oz = 1.0 if outer else stack["innerCopperOz"]
-            current = max(pprops[n].get("currentMa", 0) for n in c["nets"])
-            thermal = 1.5 * ipc2221_width(current, copper_oz=oz, external=outer)
-            neck = max(min_track, math.ceil(max(thermal, current / 25.4) * 10) / 10)
-            c["neck"] = min(c["width"], neck)
-            c["widths"] = sorted({c["width"], c["neck"]}, reverse=True)
+    classes = width_classes(routing_props, grounds)
     power = power_needs(spec, pprops, pads)
     regions = plan_power_regions(power["needs"], pads, board_mil)
     pours = plan_pours(pprops, pads, board_mil, ground, regions, reference_layers=tuple(stack["groundPlanes"]))
@@ -421,6 +410,9 @@ def render_routing_md(rp: dict, result: dict | None = None, kept: dict | None = 
         lines += ["", "## 执行结果", "",
                   f"- 引擎状态 {(result.get('status') or {}).get('state')}；横竖走线占比 {st.get('orthoRatio')}；信号过孔 {st.get('vias')}",
                   f"- 每块覆铜铺出的铜皮块数：" + "、".join(f"{f['net']}/L{f['layer']} {f.get('fillCount')}" for f in result.get("fills", []))]
+        if "traceReview" in result:
+            from .route_shape import trace_summary
+            lines.append("- " + trace_summary(result["traceReview"]))
         if "shape" in result:
             shape = result["shape"]
             lines.append(f"- 短台阶 {shape['found']} 处，合并 {shape['rewritten']} 处，待复核 {len(shape['remaining'])} 处")

@@ -5,7 +5,7 @@ description: 在嘉立创 EDA 专业版单独布局、摆放器件、调整板�
 
 # PCB 布局
 
-按[共用流程](../easyboard/references/iteration.md)复用原板，核对网表和电气影响。保留原理图。按机械边界、装配操作和关键回路自主[放置](../easyboard/references/placement-flow.md)，换料重读封装。
+按[共用流程](../easyboard/references/iteration.md)复用原板，核对网表和电气影响。保留原理图。按机械边界、装配操作和关键回路自主[放置](../easyboard/references/placement-flow.md)，换料重读封装。结合实际叠层试走最受限的信号，同时给供电、去耦和回流留空间。
 
 `easyboard build spec.json --stage layout --decide agent`
 

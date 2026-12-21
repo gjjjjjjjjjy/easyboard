@@ -6,7 +6,7 @@ import re
 
 from ..circuits import USB_ESD
 from ..fab import profile
-from .netclass import net_kind, POUR_CURRENT_MA, net_props
+from .netclass import net_kind, POUR_CURRENT_MA, net_props, pcb_net_props
 from .sch_layout import is_ground
 
 # 器件内部相连的两只 I/O 引脚。只按实读料号确认，不按位号推断保护器件拓扑。
@@ -366,7 +366,11 @@ def inspect_copper(spec, pcb, plan=None):
     if "nativeNetworks" in pcb:
         from .native_checks import network_notes
         pending.extend(network_notes(pcb["nativeNetworks"], pcb["plannedPours"], spec.differential_pairs, metrics))
-    result = {"zones": physical_zones, "assembly": assembly, "nets": metrics, "clockWindows": zones, "usbSpans": links,
+    from .route_shape import trace_review, trace_summary
+    traces = trace_review(pcb, pcb["pads"], net_props=pcb_net_props(spec, pcb["pads"], limits))
+    if traces["rightAngles"] or traces["necks"]:
+        pending.append(trace_summary(traces) + "，见 traceReview 逐点核对，重开原板复测")
+    result = {"traceReview": traces, "zones": physical_zones, "assembly": assembly, "nets": metrics, "clockWindows": zones, "usbSpans": links,
             "decoupling": decoupling, "usbAssignments": paths["usb"],
             "trackWidths": widths, "placementChanges": changes,
             "edgeGaps": assembly_gaps(pcb), "pending": pending}

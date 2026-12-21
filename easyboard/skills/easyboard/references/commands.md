@@ -22,7 +22,7 @@ CLI 未给运行目标、风格或线宽时按一次确认决定由用户还是 
 | 复查历史铜线 | `easyboard review "$run" --recheck-copper` | 从原始读回重算，`--brief` 定位参考地缺口，`--json` 的 `differentialRecheck.referenceSites` 对照同轮预布孔、布线后孔位和孔心同网线端所在层。保留旧线时另查原有过孔 |
 | 逐端追线 | `easyboard review "$run" --trace J1 U1.2 U1.3 [--spec spec.json --release "$release"]` | 实际脚名、同网端点、该版实铜和 IPC。`--json` 展开大网。需要全部原件时用下一行。 |
 | 备齐评审证据 | `easyboard review --spec spec.json --read-symbols`；`easyboard review <运行目录> --spec spec.json [--release 目录] [--pins 位号 …]` | 草案检查；或读回的悬空脚、实际引脚网络、同版发版来源和原始文件路径 |
-| 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B --net D+ D- --json` | `--net` 按 PCB 实际网名选读。查看飞线、正片覆铜顺序、内电层、线宽、网络类和等长组。网总长含支线 |
+| 看板子现状 | `easyboard boards --project P`、`easyboard inspect --project P --board B --net D+ D- --json` | `--net` 按 PCB 实际网名选读。查看飞线、正片覆铜顺序、内电层、线宽、网络类和等长组。`traceReview` 列全板串联直角、同层线宽变化、收窄位置及逐网过孔数。网总长含支线 |
 | 原生 3D | `easyboard preview3d --project P --board B --view iso --out pcb_3d.png` | 用户需要预览或展示时再开。视角可用 iso、top、bottom。省略 --out 保留窗口。核实连接器等模型已加载 |
 | 删除板子 | `easyboard boards --project P --delete 板名 …` | 删除板子及只属于它的原理图与 PCB，删后回读核对；不可撤销，**先征得用户同意**（常用于清理失败重跑留下的板子） |
 | 试排原理图 | `easyboard plan-pages spec.json --symbols 上次运行/steps/NN_symbol_geometry.json` | 按料号读取真实符号，一次列出所有超出 A4 的块。将接口、保护、端接或状态指示按电气用途分组后可就地再算，不写编辑器。 |

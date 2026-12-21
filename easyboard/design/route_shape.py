@@ -1,10 +1,11 @@
-"""检测并合并编辑器补线产生的重复短台阶。走线和过孔坐标单位为 mil。"""
+"""检查各层走线，合并编辑器补线产生的短台阶。坐标单位为 mil。"""
 from __future__ import annotations
 
 import math
 from collections import defaultdict
 from itertools import pairwise
 
+from .netclass import net_kind
 from .direct_route import Obstacles, _pt_seg, pad_box, seg_rect, seg_seg, verify_kept
 
 POSITION_TOL = 0.01  # 编辑器内部坐标与 API 读回的舍入误差
@@ -18,17 +19,19 @@ def _node(point):
     return tuple(round(v, 3) for v in point)
 
 
-def _chains(lines):
-    """按端点串起同层同宽走线。在分支和端头断开。"""
+def _chains(lines, *, cycles=False):
+    """按端点串起走线。在分支和端头断开，检查时也走访独立闭环。"""
     edges = [tuple(map(_node, _ends(line))) for line in lines]
     links = defaultdict(list)
     for index, (a, b) in enumerate(edges):
         links[a].append(index)
         links[b].append(index)
     seen = set()
-    for start, adjacent in links.items():
-        if len(adjacent) == 2:
-            continue
+    starts = [p for p in links if len(links[p]) != 2]
+    if cycles:
+        starts.extend(p for p in links if len(links[p]) == 2)
+    for start in starts:
+        adjacent = links[start]
         for index in adjacent:
             point = start
             points, run = [point], []
@@ -43,7 +46,139 @@ def _chains(lines):
                 first, second = links[point]
                 index = second if index == first else first
             if run:
+                if cycles and points[0] == points[-1] and len(adjacent) == 2:
+                    # 从最宽段起步，再访问起点一次以检查跨首尾的转角及线宽恢复。
+                    k = max(range(len(run)), key=lambda i: run[i]["width"])
+                    run = run[k:] + run[:k]
+                    points = points[k:-1] + points[:k]
+                    run.append(run[0])
+                    points.extend(points[:2])
                 yield points, run
+
+
+def _land_contains(pad, x, y):
+    """判定中心线节点是否实际落在盘内；椭圆、长圆不能套矩形。"""
+    dx, dy = x - pad["x"], y - pad["y"]
+    theta = math.radians(pad.get("rot", 0))
+    c, s = math.cos(theta), math.sin(theta)
+    u, v = abs(c * dx + s * dy), abs(c * dy - s * dx)
+    a, b = pad["w"] / 2, pad["h"] / 2
+    shape = pad.get("shape", "RECT")
+    if shape == "ELLIPSE":
+        return (u / (a + POSITION_TOL)) ** 2 + (v / (b + POSITION_TOL)) ** 2 <= 1
+    if shape == "OVAL":
+        r = min(a, b)
+        return math.hypot(max(0, u - a + r), max(0, v - b + r)) <= r + POSITION_TOL
+    return u <= a + POSITION_TOL and v <= b + POSITION_TOL
+
+
+def _power_spans(points, chain, terminal, branch):
+    """按同层直线段算等宽段的长宽比。按几何定位，不把覆铜分流或孔阻折成线宽。"""
+    # _chains 为检查首尾转角会重访第一段，估算长度只计一次。
+    count = len(chain)
+    if count > 1 and chain[-1] is chain[0]:
+        count -= 1
+    start, length = 0, 0.0
+    for i in range(count):
+        line = chain[i]
+        p = points[i + 1]
+        width = line["width"]
+        length += math.dist(points[i], p)
+        if i + 1 < count:
+            nxt = chain[i + 1]
+            if width == nxt["width"] and not terminal(p) and not branch(p, line, nxt):
+                continue
+        if length > 0:
+            yield dict(net=line["net"], layer=line["layer"], startMil=points[start], endMil=p,
+                       widthMil=width, lengthMm=round(length * .0254, 5), squares=round(length / width, 3))
+        start, length = i + 1, 0.0
+
+
+def trace_review(routed, pads, origin=(0, 0), *, net_props=None):
+    """逐网逐层查串联直角和宽窄宽。等长、差分和手工线同样检查，实际改法交给设计者。"""
+    groups, lands, holes = defaultdict(list), defaultdict(list), defaultdict(list)
+    for line in routed["lines"]:
+        if line["net"]:
+            groups[line["net"], line["layer"]].append(line)
+    for part in pads.values():
+        for pad in part["pads"]:
+            lands[pad["net"]].append(pad)
+    for via in routed["vias"]:
+        holes[via["net"]].append(via)
+
+    result = {"rightAngles": [], "necks": [], "widthChanges": [], "vias": {n: len(v) for n, v in holes.items()}}
+    # 每条电源只展示长宽比最大的等宽段，避免短引线掩盖整条细长供电线。
+    props = {} if net_props is None else net_props
+    spans = {}
+    for (net, layer), lines in groups.items():
+        # 原生板没有规格时，电源开关的使能、状态与采样信号也常带电源前缀。
+        power = net_kind(net, props) == "power"
+        if net not in props and net.upper().endswith(("_EN", "_EN_N", "_PG", "_PGOOD", "_FLT", "_FAULT", "_SENSE")):
+            power = False
+
+        def terminal(p):
+            if any(math.dist(p, (v["x"], v["y"])) <= v["d"] / 2 + POSITION_TOL for v in holes[net]):
+                return True
+            return any((d.get("tht") or d.get("layer", 1) in (12, layer))
+                       and _land_contains(d, p[0] - origin[0], p[1] - origin[1]) for d in lands[net])
+
+        # T 形接点可能落在另一段中间，编辑器没有将横线一分为二。
+        def branch(p, left, right):
+            return any(l is not left and l is not right and _pt_seg(p, *_ends(l)) <= POSITION_TOL
+                       for l in lines)
+
+        for points, chain in _chains(lines, cycles=True):
+            if power:
+                for span in _power_spans(points, chain, terminal, branch):
+                    if net not in spans or span["squares"] > spans[net]["squares"]:
+                        spans[net] = span
+            decrease = None
+            for i, (left, right) in enumerate(pairwise(chain), start=1):
+                a, p, b = points[i-1:i+2]
+                if terminal(p) or branch(p, left, right):
+                    decrease = None
+                    continue
+                item = dict(net=net, layer=layer, atMil=p)
+                u, v = (a[0]-p[0], a[1]-p[1]), (b[0]-p[0], b[1]-p[1])
+                product = math.hypot(*u) * math.hypot(*v)
+                if product and abs(u[0]*v[0] + u[1]*v[1]) <= 0.001 * product:
+                    result["rightAngles"].append(item)
+                w0, w1 = left["width"], right["width"]
+                if abs(w1 - w0) <= POSITION_TOL:
+                    continue
+                result["widthChanges"].append(dict(item, widthsMil=[w0, w1]))
+                if w0 > w1:
+                    if decrease is None:
+                        decrease = i, w0
+                elif decrease is not None:
+                    begin, first = decrease
+                    result["necks"].append(dict(item, startMil=points[begin], widthsMil=[first, w0, w1]))
+                    decrease = None
+    result["powerSpans"] = sorted(spans.values(), key=lambda s: (-s["squares"], s["net"]))
+    return result
+
+
+def trace_summary(review, before=None):
+    """短摘要只列变化及最先排查的位置，完整位置留在结构化结果中。"""
+    fields = []
+    for key, name in (("rightAngles", "串联直角"), ("necks", "中途收窄"), ("widthChanges", "同层线宽变化")):
+        rows = review[key]
+        delta = f"{len(before[key])}→" if before is not None else ""
+        fields.append(f"{name} {delta}{len(rows)}")
+        if rows and key != "widthChanges":
+            ex = rows[0]
+            fields.append(f"{ex['net']} 层 ID {ex['layer']} {ex['atMil']} mil")
+    if before is not None:
+        delta = {n: review["vias"].get(n, 0) - before["vias"].get(n, 0)
+                 for n in sorted(set(before["vias"]) | set(review["vias"]))}
+        changes = [f"{name} {count:+d}" for name, count in delta.items() if count]
+        if changes:
+            fields.append(f"过孔变化 {len(changes)} 网，" + "、".join(changes[:4]))
+    if review["powerSpans"]:
+        rows = (f"{s['net']} 层 ID {s['layer']} {s['lengthMm']:.2f} mm × {s['widthMil']:g} mil"
+                for s in review["powerSpans"][:3])
+        fields.append("电源等宽段复核 " + "、".join(rows) + "，按支路电流核对并联铜路和压降")
+    return "；".join(fields)
 
 
 def _direction(a, b):

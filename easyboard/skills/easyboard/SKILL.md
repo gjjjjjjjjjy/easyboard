@@ -11,4 +11,4 @@ description: 在嘉立创 EDA 专业版设计或修改整板，选型、原理�
 
 1. 由工况推导[电路](references/circuit-design.md)，核对引脚、启动、编程、供电和同时负载。[规格](references/spec-format.md)用 `easyboard lint spec.json` 检查。市电、隔离和高功率先明确安规。
 2. 原理图按功能分框，自主分页。按实物、操作空间和关键回路[布局](references/placement-flow.md)。离线试排可用 `easyboard plan` 比较候选。
-3. 沿电源入口、稳压级和负载规划供电路径，结合叠层给高速通道和参考地留空间。差分先评估[嘉立创原生成对布线](references/native-routing.md)，按需[同层补长](references/physical-review.md#总线配长)，复核去耦、晶振、差分间距、换层、时序、载流与回流。交付前核对同版网表、装配、实铜、DRC、仿真覆盖和下单包，标明待核项。
+3. 布局时并行规划供电回路、信号通道和参考地。先保关键信号，再处理普通信号与供电，按实铜反馈调布局或路径。差分先评估[嘉立创原生成对布线](references/native-routing.md)，按需[同层补长](references/physical-review.md#总线配长)，复核去耦、晶振、差分间距、换层、时序、载流与回流。交付前核对同版网表、装配、实铜、DRC、仿真覆盖和下单包，标明待核项。

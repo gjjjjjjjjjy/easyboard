@@ -6,7 +6,7 @@
 
 - **运行目录**　`easyboard review "$run" --brief --recheck-copper` 复量实铜。按 `critical.json` 查 `critical-copper.json` 的 `nativeNetworks`、焊盘、层、线、孔和规则。
 - **原生文件**　`easyboard review 板.epro2 --recheck-copper` 仅筛直段并按需估算局部串扰（也支持 `.epcb2`）。同一 PCB UUID 可加 `--compare-routing 旧版.epro2`。另查[配对执行](native-routing.md#核对结果)、[总线配长](#总线配长)、实际间距和沿线参考铜。
-- 改线后重铺、回读，独立查[转角与短台阶](routing-guide.md#走线形状验收)、飞线和 DRC。手工调整保留来源与复现方法。
+- 改线后重铺，重开已保存的板核对信号过孔增减、同层主干宽度和支路接点。独立查[转角与短台阶](routing-guide.md#走线形状验收)、飞线和 DRC。手工调整保留来源与复现方法。
 - **分区**　原生工程可用 `python3 scripts/native_pours.py 原版.epro2 改版.epro2` 比较正片区与负片填充。末尾列出结果板 PWR 类网络的焊盘数、走线宽度和实铺层，未归类电源用 `--power 网名` 补查，可重复。按功能追踪各路电源的源端、分支和负载，尤其留意多负载共用的细线。保留用户指定的分区。核对 `plannedPours`、最终优先级、`zones.observedPower` 和 `zones.power`。`sharedLayers` 表示同片接入，另量辐条、窄颈与跨层连接。
 - **改铜后**　从源端沿实铜复查到负载，区分有效供电、孤岛和仅铺地。沿高速线对照相邻层的实际地铜，检查新增分界和换层回路。按需要说明保留走线的理由、改善量或缺失的负载数据。差分线同时比较换层位置和层跨，平面等长单独报告。
 - **禁区**　`reviewWindows` 默认只量测。`quiet` 查外来线和孔，外层 `noPour` 加 `write:true` 才实画禁铺。用 `zones.windows` 核对窗口、层、覆盖、实铺与相邻参考面。去孤岛区另计。移动器件时同步检查设计禁区。缺层、面积或轮廓时用制造图复核。
@@ -53,7 +53,7 @@
 
 ## 大电流与开关回路
 
-- 从最低输入和最大同时负载分清主干、支流、持续、峰值、浪涌和故障。查 `trackWidths.below`，1 A 起列出低于目标主干宽度的线段坐标。按实铜厚、宽度、长度、辐条、孔铜和分流核算损耗、最远端压降与温升。`python3 scripts/trace_span.py PCB回读.json 网名 起点 终点 --pad-exits` 可查盘边出口，出口数只反映几何。
+- 从最低输入和最大同时负载分清主干、支流、持续、峰值、浪涌和故障。核对 `traceReview.necks` 和 `powerSpans`。后者按每网最大长宽比定位同层等宽直线链，原生板按网名识别。整段收细也会增加压降，按实铜确认并联路径。查 `trackWidths.below`，1 A 起列出低于目标主干宽度的线段坐标。按实铜厚、宽度、长度、辐条、孔铜和分流核算损耗、最远端压降与温升。`python3 scripts/trace_span.py PCB回读.json 网名 起点 终点 --pad-exits` 可查盘边出口，出口数只反映几何。
 - 开关变换器分别追导通与关断回路，查 VIN、VOUT、SW、反馈、使能、输入旁路、去耦地和电感。核对实装分压、功率、效率假设、保护额定、稳压器热裕量与瞬态。低平均电流的快速开关和脉冲支路也按实际工况核查。
 
 ## 接插件装配

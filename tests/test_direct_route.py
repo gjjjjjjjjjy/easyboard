@@ -157,5 +157,44 @@ class KeptTest(unittest.TestCase):
         self.assertEqual(verify_kept(tracks, lines[:1])["missing"], ["A R1.1→U1.1 第 1 段"])
 
 
+class RoutePriorityTest(unittest.TestCase):
+    def test_shared_priority_and_single_width_per_class(self):
+        from easyboard.design.netclass import width_classes
+        props = {"5V": dict(kind="power", priority="power", widthMil=20, topOnly=True),
+                 "LED": dict(kind="signal", widthMil=8),
+                 "CLK": dict(kind="signal", widthMil=8, priority="highSpeed")}
+        classes = width_classes(props, set())
+        self.assertEqual([c["nets"][0] for c in classes], ["CLK", "LED", "5V"])
+        self.assertEqual(len({c["name"] for c in classes}), 3)
+        for c in classes:
+            self.assertEqual(c["widths"], [c["width"]])
+            self.assertEqual(c["neck"], c["width"])
+        pads = {f"R{2*i+j+1}": {"pads": [pad("1", 100+80*j, 100+100*i, n, 30, 30)]}
+                for i, n in enumerate(props) for j in range(2)}
+        tracks = plan_direct(pads, (500, 500), props, "GND")["tracks"]
+        self.assertEqual([t["net"] for t in tracks], ["CLK", "LED", "5V"])
+
+    def test_escape_uses_actual_source_pad(self):
+        from easyboard.design.direct_route import _launch_width
+        rail = dict(kind="power", currentMa=100)
+        self.assertEqual(_launch_width((0, 0, 12, 30), 20, 8, rail), 12)
+        self.assertEqual(_launch_width((0, 0, 21, 30), 20, 8, rail), 20)
+        self.assertEqual(_launch_width((0, 0, 12, 30), 20, 8, {"kind": "signal"}), 20)
+
+    def test_only_a_constrained_launch_can_start_thin(self):
+        from easyboard.design.direct_route import Obstacles
+        from easyboard.design.maze import route
+
+        def widths(x):
+            obs = Obstacles({"R1": {"pads": [pad("1", x, 120, "OTHER", 10, 10)]}}, (400, 300), [], "GND")
+            pieces = route(obs, "P", (100, 100), (300, 100), (280, 80, 320, 120), 20,
+                           neck=10, launch_box=(95, 90, 105, 110))
+            return [w for pts, w in pieces]
+
+        self.assertEqual(widths(100), [10, 20])
+        self.assertEqual(widths(145), [20])
+        self.assertEqual(widths(240), [20])
+
+
 if __name__ == "__main__":
     unittest.main()

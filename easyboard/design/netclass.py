@@ -81,18 +81,37 @@ def net_props(spec: DesignSpec, signal_width: float | None = None) -> dict[str, 
     return out
 
 
+def routing_phase(prop: dict) -> int:
+    """同一组优先级用于脚本直连与引擎网络类。布局阶段已经给电源与回流留位。"""
+    priority = prop.get("priority")
+    if priority == "crystal":
+        return 0
+    if priority in ("usb", "highSpeed"):
+        return 1
+    if priority == "power":
+        return 3
+    if prop.get("kind") in ("power", "ground"):
+        return 4
+    return 2
+
+
 def width_classes(props: dict[str, dict], skip: set[str]) -> list[dict]:
-    """把线宽相同的网络合并成布线引擎的网络类，宽的先布。标了 outerOnly 的网络（内层铜承载不了它的电流）单独成类，只走外层。"""
-    by_w: dict[tuple[float, str], list[str]] = {}
+    """按信号优先级、可用层与线宽分组。引擎只接收干线宽度，短引线由出线端单独设计。"""
+    groups = {}
     for n, p in props.items():
-        if n in skip or p["kind"] == "ground" and n in skip:
+        if n in skip or "widthMil" not in p:
             continue
-        if "widthMil" in p:
-            scope = "top" if p.get("topOnly") else "outer" if p.get("outerOnly") else ""
-            by_w.setdefault((p["widthMil"], scope), []).append(n)
-    classes = []
-    for i, ((w, scope), nets) in enumerate(sorted(by_w.items(), key=lambda kv: (-kv[0][0], kv[0][1] == "", kv[0][1]))):
-        c = {"name": f"W{w:g}" + (f"-{scope}" if scope else ""), "nets": sorted(nets), "width": w, "priority": 100 - i}
+        scope = "top" if p.get("topOnly") else "outer" if p.get("outerOnly") else ""
+        groups.setdefault((routing_phase(p), -p["widthMil"], scope), []).append(n)
+    classes, used = [], set()
+    for phase, neg, scope in sorted(groups):
+        w = -neg
+        name = f"W{w:g}" + (f"-{scope}" if scope else "")
+        if name in used:
+            name += f"-p{phase}"
+        used.add(name)
+        c = {"name": name, "nets": sorted(groups[phase, neg, scope]), "width": w,
+             "neck": w, "widths": [w], "priority": 100 - len(classes)}
         if scope:
             c[scope + "Only"] = True
         classes.append(c)

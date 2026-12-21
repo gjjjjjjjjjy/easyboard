@@ -83,7 +83,7 @@ def _blocked_grid(obs, net: str, hw: float, x0: float, y0: float, nx: int, ny: i
     return g
 
 
-NECK_ZONE = 60.0       # 出线收窄区：离起点 / 终点焊盘外框这么近的格点按收窄线宽判断
+NECK_ZONE = 60.0       # 窄盘起点到恢复主干宽度的最大走线长度（mil）
 
 
 def _box_d(p, b) -> float:
@@ -124,10 +124,10 @@ def _branch_start(points: list[tuple], source_segments: list[tuple]) -> tuple[in
 
 def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: float = PITCH,
           margin: float = MARGIN, targets: list[dict] | None = None, neck: float | None = None,
-          neck_boxes: list[tuple] | None = None, source_segments: list[tuple] | None = None) -> list[tuple] | None:
+          launch_box: tuple | None = None, source_segments: list[tuple] | None = None) -> list[tuple] | None:
     """从焊盘中心 a 找路到目标；返回 [(点列, 线宽), ...]（按收窄 / 正常线宽分段，已合并共线段、已复核），找不到返回 None。
     targets：终点集合，{"box": 焊盘外框} 或 {"seg": (起点, 终点, 半宽)}——可以接到对方那一组已布好的同网络走线上；缺省为 box_b。
-    neck / neck_boxes：出线先细后粗——离 neck_boxes（起止焊盘）NECK_ZONE 以内用收窄线宽 neck，之外用 width。
+    launch_box 是出线焊盘。只在其短引线的连续起始段允许使用 neck。
     source_segments：起点已经接通的同层走线，新支路从最后一个共用的中心线交点起画。"""
     from .direct_route import CLEAR, DIAG_LIMIT, EDGE, _diag, _pt_seg, _turn_exceeds_45
     from .slots import SLOT_CLEAR
@@ -150,13 +150,13 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
         return None
     g_full = _blocked_grid(obs, net, hw, x0, y0, nx, ny, pitch, CLEAR, EDGE, SLOT_CLEAR)
     near = _blocked_grid(obs, net, hw, x0, y0, nx, ny, pitch, CLEAR + SPREAD, EDGE, SLOT_CLEAR + SPREAD)
-    use_neck = bool(neck and neck < width and neck_boxes)
+    use_neck = bool(neck and neck < width and launch_box and g_full[j_a * nx + i_a])
     if use_neck:
         g_neck = _blocked_grid(obs, net, neck / 2, x0, y0, nx, ny, pitch, CLEAR, EDGE, SLOT_CLEAR)
         zone = bytearray(nx * ny)
         for j in range(ny):
             for i in range(nx):
-                if any(_box_d((x0 + i * pitch, y0 + j * pitch), bx) <= NECK_ZONE for bx in neck_boxes):
+                if _box_d((x0 + i * pitch, y0 + j * pitch), launch_box) <= NECK_ZONE:
                     zone[j * nx + i] = 1
         g = bytearray(g_neck[k] if zone[k] else g_full[k] for k in range(nx * ny))
     else:
@@ -279,7 +279,7 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
         return out
 
     pts = [(round(x0 + i * pitch, 3), round(y0 + j * pitch, 3)) for i, j in cells]
-    pts[0] = (round(a[0], 3), round(a[1], 3))
+    source = pts[0] = (round(a[0], 3), round(a[1], 3))
     if source_segments:
         split, entry = _branch_start(pts, source_segments)
         pts, cells = pts[split:], cells[split:]
@@ -288,23 +288,27 @@ def route(obs, net: str, a: tuple, b: tuple, box_b: tuple, width: float, pitch: 
     foot = goal_feet.get(end_cell)
     if foot is not None and math.dist(foot, pts[-1]) > 0.01:
         pts.append(foot)
-        cells.append(end_cell)        # 与 pts 等长，供分段标记使用
-    if _diag(simplify(pts)) > DIAG_LIMIT:
+    path = simplify(pts)
+    if _diag(path) > DIAG_LIMIT:
         return None
-    # 按收窄区分段：相邻两段共用分界点
-    flags = [bool(use_neck and zone[j * nx + i]) for i, j in cells]
-    pieces, cur = [], [pts[0]]
-    for k in range(1, len(pts)):
-        if flags[k] != flags[k - 1] and len(cur) >= 1:
-            cur.append(pts[k])
-            pieces.append((simplify(cur), neck if flags[k - 1] else width))
-            cur = [pts[k]]
-        else:
-            cur.append(pts[k])
-    if len(cur) >= 2:
-        pieces.append((simplify(cur), neck if flags[-1] else width))
-    pieces = [(q, w) for q, w in pieces if len(q) >= 2]
-    for q, w in pieces:
-        if obs.clear(net, q, w) is not None:
+    # 优先整条等宽。仅当窄盘确实挤不出全宽时，从实际出线端寻找最短可行过渡。
+    # 已接到已有走线的支路和绕行后重入焊盘区的部分都按干线宽度复核。
+    if obs.clear(net, path, width) is None:
+        return [(path, width)]
+    if not use_neck or pts[0] != source:
+        return None
+    distance = 0.0
+    for index, (p, q) in enumerate(zip(pts, pts[1:]), start=1):
+        distance += math.dist(p, q)
+        if distance > NECK_ZONE:
             return None
-    return pieces
+        if obs.clear(net, [p, q], neck) is not None:
+            return None
+        if index == len(pts) - 1:
+            return [(path, neck)]
+        trunk = simplify(pts[index:])
+        if obs.clear(net, trunk, width) is None:
+            stub = simplify(pts[:index+1])
+            if obs.clear(net, stub, neck) is None:
+                return [(stub, neck), (trunk, width)]
+    return None

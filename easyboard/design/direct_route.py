@@ -1,8 +1,7 @@
 """固定布线脚本 · 第一段：直连。单位 mil。
 
 规则（2026-12-06 与用户确定）：
-  R0 电源侧优先：电源主干（来源连接器 → 输入电容 → 稳压器 → 输出电容）最先布；稳压器同网络的两脚按焊盘宽度相连
-     （≤ 40 mil），不成为电流瓶颈；其次其余电源连接，最后信号。
+  R0 先保护差分、时钟和高速信号，再接普通信号，电源组内优先主干和入口。
   R1 电气上相关、排布时靠在一起的器件（去耦电容—芯片电源脚、限流电阻—LED、上拉 / 下拉电阻—芯片引脚、
      滤波电容—稳压器）优先由本脚本直连，不交给布线引擎。
   R2 两焊盘中心在同一水平线或竖直线上：走一条直线。
@@ -12,11 +11,10 @@
      其余选拐角最少的，再选最短的，最后按上面的顺序。
   R4 每段都做间距检查：与其他网络的焊盘、地过孔及其短线、已布的其他网络走线 ≥ CLEAR（另加线宽一半），
      离板边 ≥ EDGE；不通过换下一种形状，全部不通过的连接留给布线引擎。
-  R5 主地网络不布线（整板铺铜 + 过孔，见 ground.py）。线宽按网络线宽；短连接（≤ NECK_LEN）进入比线宽窄的焊盘时，
-     整段收窄到焊盘宽度，但不低于信号线下限。
+  R5 主地由地铜和过孔连接。网络使用设计线宽，独立去耦支路按其电流和焊盘间距定宽。
   R6 只直连短连接：直线 ≤ MAX_STRAIGHT，夹角 ≤ MAX_ANGLED（电源主干与电源入口不受夹角上限，见 R7）。先布全部直线，再布夹角，各自按长度从短到长；
      每个网络的连接取最小生成树，横竖对齐的焊盘对权重 × ALIGN_BONUS，使生成树优先选能走直线的连接。
-  R7 电源入口：电源网络上一端是连接器引脚的连接（如 USB-C 的两组 VBUS 到输入电容 / 排针）与电源主干一样最先布，
+  R7 电源入口：电源网络上一端是连接器引脚的连接（如 USB-C 的两组 VBUS 到输入电容 / 排针）在电源组内与主干一起优先布，
      夹角形状也按 MAX_STRAIGHT 尝试，能否直连由 R4 的间距检查决定，不因长度让给引擎。
      原因（2026-12-07 实测，ch340-usb3v3）：VBUS 两条入口因超过 8 mm 交给引擎，引擎为了经底层连通两组 VBUS，
      在 VBUS 焊盘里落过孔，离相邻 GND 焊盘 5.7 mil（规则 6 mil）；它还看不到封装里的定位孔，走线压进槽孔。
@@ -25,12 +23,11 @@
      STUB_STEPS 依次尝试。直接从焊盘中心横竖出发会擦到相邻焊盘（USB-C 的 VBUS 与 GND 焊盘只隔约 8 mil）。
   R8 形状与出线都连不上的电源主干 / 电源入口，用网格寻路（design/maze.py，A*，只走横竖与拐角处的短 45°）在同一套障碍物上找路，
      复核通过才用；仍找不到才交给引擎，并在 left 里写明被什么挡住。终点可以是对方那一组已连通的同网络焊盘或走线（就近接入）；
-     出线先细后粗：起止焊盘附近（NECK_ZONE）按焊盘短边收窄（不低于信号线下限），离开引脚区恢复网络线宽。
+     只有窄电源焊盘起点可短距离细出，接入主干后保持设计宽度。
   R9 连接器上同网络、被其他引脚隔开的电源脚（USB-C 的两组 VBUS）：顶层被中间引脚的出线（CC、D±）隔断，不可能不交叉地连通，
      所以各沿出线方向出一小段、在出线走廊里打过孔（离焊盘端头、地过孔、CC 线都留间距），底层一条直线（或倒角 L）连起来。
      过孔由本脚本定位，不让引擎在焊盘里落孔（2026-12-07，ch340-usb3v3）。
   R4 的障碍物包括封装里的槽孔 / 定位孔（design/slots.py 从封装源码读出并换算到板坐标），铜到槽孔 ≥ SLOT_CLEAR。
-顺序：先电源、后信号——电源网络的全部连接布完再布信号（用户要求，2026-12-07）。
 直连之后，剩余连接交给编辑器布线引擎（保留已有走线），按所选风格完成；脚本已把全部焊盘连通的网络不交给引擎（completeNets）。
 同样的焊盘坐标得到同样的走线，与调用它的模型无关。
 """
@@ -40,6 +37,7 @@ import math
 import re
 
 from .slots import SLOT_CLEAR, slot_box
+from .netclass import ipc2221_width, routing_phase
 
 MM = 1 / 0.0254
 from .clearance import EDGE_CLEAR as EDGE, SIGNAL_FLOOR as _FLOOR, TRACK_CLEAR as CLEAR   # 间距统一取自 clearance.py
@@ -311,19 +309,26 @@ def _carries(width: float, prop: dict) -> bool:
     return not cur or width_capacity_ma(width) >= cur
 
 
+def _launch_width(box, width, floor, prop):
+    """按实际出线盘求局部允许宽度，远端窄盘和沿途障碍不参与。"""
+    short = min(box[2] - box[0], box[3] - box[1])
+    candidate = max(floor, short)
+    if prop.get("kind") == "power" and width - candidate >= NECK_MIN_DROP and _carries(candidate, prop):
+        return candidate
+    return width
+
+
 def _bridge(e: dict, w: float, obs: "Obstacles", bot: "Obstacles", floor: float, props_of=lambda e: {}):
     """R9：连接器上同网络、被其他引脚隔开的两个电源脚，各沿出线方向出一段、在出线走廊里打过孔，底层一条线把两个过孔连起来。
     过孔位置 = 焊盘端头 + 间距 + 过孔半径（+ STUB_STEPS 依次加长）；顶层出线、过孔（顶 / 底两层）与底层走线都要过间距检查。
     返回（[(顶层出线, 线宽) ×2]，底层点列，[过孔 ×2]）或 None。"""
     if not (e["escA"] and e["escB"]):
         return None
-    wt = w if w <= e["padMin"] else max(floor, e["padMin"])       # 出线先细后粗：焊盘比线窄时按焊盘宽出线
-    if wt < w and not _carries(wt, props_of(e)):
-        wt = w                                                      # 收窄后承载不了网络电流：不收窄
+    wa, wb = (_launch_width(e[k], w, floor, props_of(e)) for k in ("boxA", "boxB"))
     for extra in STUB_STEPS:
         va = _with_stub(e["a"], e["escA"], VIA_DIA, extra)
         vb = _with_stub(e["b"], e["escB"], VIA_DIA, extra)
-        stubs = [([e["a"], va], wt), ([e["b"], vb], wt)]
+        stubs = [([e["a"], va], wa), ([e["b"], vb], wb)]
         if any(obs.clear(e["net"], q, wq) is not None for q, wq in stubs):
             continue
         if any(obs.clear(e["net"], [v, v], VIA_DIA) is not None or bot.clear(e["net"], [v, v], VIA_DIA) is not None for v in (va, vb)):
@@ -380,7 +385,7 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
     bot = Obstacles(tht, board_mil, [], ground_net, slots=slots)      # 底层：只有通孔焊盘、过孔、槽孔与底层走线
     bot.vias = list(obs.vias)
     bridge_vias: list[dict] = []
-    # R0 电源侧优先：电源主干（来源 → 输入电容 → 稳压器 → 输出电容）的连接最先布，其次其余电源连接，最后信号
+    # 电源组内的入口、主干和桥接优先于普通支路。
     trunk = {tuple(t) for t in (trunk or [])}
     for e in edges:
         a_, b_ = tuple(e["from"].split(".", 1)), tuple(e["to"].split(".", 1))
@@ -398,14 +403,17 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
         w = float(props[e["net"]].get("widthMil") or signal_floor)
         if e.get("trunk") and e["sameRef"] and not e.get("bridge"):  # 稳压器同网络的两脚（如 AMS1117 的 VOUT 脚与散热片）：按焊盘宽度连，不让它成为瓶颈
             return round(max(w, min(e["padMin"], TRUNK_SAME_REF_MAX)), 2)
-        if e["length"] <= NECK_LEN and e["padMin"] < w:
-            neck = max(e["padMin"], min(w, signal_floor))
-            # 整轨电流用于入口和公共主干；个别 MCU 供电脚的本地去耦支路不能按整板满载计。
-            common_path = e["trunk"] or e["entry"]
-            if "bypassWidth" in e:
-                neck = e["bypassWidth"]
-            if not common_path or _carries(neck,props[e["net"]]):
-                w = neck
+        if "bypassWidth" in e:
+            return e["bypassWidth"]
+        # 直连的短支路从窄盘到相邻焊盘，整条一个宽度。干线绕障碍时不继承这项许可。
+        prop = props[e["net"]]
+        if prop.get("kind") == "power" and e["length"] <= NECK_LEN and e["padMin"] < w:
+            if e["trunk"] or e["entry"]:
+                return round(min(_launch_width(e[key], w, signal_floor, prop)
+                                 for key in ("boxA", "boxB")), 2)
+            current = prop.get("currentMa", 0)
+            required = max(current / 25.4, 1.5 * ipc2221_width(current))
+            return min(w, math.ceil(max(e["padMin"], signal_floor, required) * 100) / 100)
         return round(w, 2)
 
     done = set()
@@ -445,22 +453,13 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 out += [{"seg": (tuple(pts_[i]), tuple(pts_[i + 1]), t["width"] / 2)} for i in range(len(pts_) - 1)]
         return out
 
-    # 先晶振、高电流与供电，再处理 USB、高速候选和普通信号。每组内先直线、再夹角。
-    # 已规划的差分铜线作为障碍传入。显式 topOnly 后，先完成关键网两轮，再排普通支路。
-    def phase_for(e):
-        priority = props[e["net"]].get("priority")
-        if priority == "crystal":
-            return 0
-        if priority == "power":
-            return 1
-        if e["rank"] <= 1:
-            return 2
-        return 3 if priority in ("usb","highSpeed") else 4
-
-    groups = [[e for e in edges if phase_for(e) == i] for i in range(5)]
-    top_edges = [e for e in edges if props[e["net"]].get("topOnly")]
-    if top_edges:
-        groups = [top_edges] + [[e for e in group if not props[e["net"]].get("topOnly")] for group in groups]
+    # 已走差分作障碍。每阶段优先解决指定单面的网络，然后处理同级其余网络。
+    batches = {}
+    for edge in edges:
+        prop = props[edge["net"]]
+        key = routing_phase(prop), not prop.get("topOnly", False)
+        batches.setdefault(key, []).append(edge)
+    groups = [batches[key] for key in sorted(batches)]
     for group, phase in ((g, ph) for g in groups for ph in ("直线", "夹角")):
         # 同一优先级先接通连接器的分裂电源脚，后续分支直接以桥接铜线为接入目标。
         for e in sorted(group, key=lambda e: (e["rank"], not e["bridge"], round(e["length"], 3), e["net"], e["from"], e["to"])):
@@ -498,10 +497,12 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 continue
             ok = []
             for k, (name, pts) in enumerate(cands):
-                if "bypassWidth" in e and _length(pts) > NECK_LEN:
+                if w < props[e["net"]].get("widthMil", w) and _length(pts) > NECK_LEN:
                     continue
                 if _diag(pts) <= DIAG_LIMIT and obs.clear(e["net"], pts, w) is None:
                     ok.append((_bends(pts), round(_length(pts), 1), k, name, pts))
+            if not ok and "bypassWidth" not in e:
+                w = max(w, props[e["net"]].get("widthMil", w))
             if not ok and phase == "夹角" and e["entry"]:   # R7：连接器一端先出线，再按形状连接
                 ok = _stub_candidates(e, w, obs)
             surface_signal = props[e["net"]].get("topOnly", False)
@@ -509,16 +510,14 @@ def plan_direct(pads: dict, board_mil: tuple[float, float], props: dict[str, dic
                 surface_signal = True
             if not ok and phase == "夹角" and (e["entry"] or e["trunk"] or surface_signal):   # R8：网格寻路（design/maze.py）
                 from .maze import route as maze_route
-                neck = max(signal_floor, min(w, e["padMin"]))      # 出线先细后粗：引脚附近按焊盘短边收窄
-                neck = neck if w - neck >= NECK_MIN_DROP else None   # 收窄不到 2 mil 不分段
-                neck = neck if neck and _carries(neck, props.get(e["net"], {})) else None   # 收窄后仍要承载网络电流
                 pieces = None
                 ends = ((e["a"], e["from"], e["boxA"]), (e["b"], e["to"], e["boxB"]))
                 for (src, src_pin, box_src), (_, dst_pin, box_dst) in (ends, ends[::-1]):
+                    neck = _launch_width(box_src, w, signal_floor, props[e["net"]])
                     dst_pt = ((box_dst[0] + box_dst[2]) / 2, (box_dst[1] + box_dst[3]) / 2)  # 焊盘中心，终点集合为空时用
                     source_segments = [t["seg"][:2] for t in group_targets(e["net"], src_pin) if "seg" in t]
                     pieces = maze_route(obs, e["net"], src, dst_pt, box_dst, w, targets=group_targets(e["net"], dst_pin),
-                                        neck=neck, neck_boxes=[box_src, box_dst], source_segments=source_segments)
+                                        neck=neck, launch_box=box_src, source_segments=source_segments)
                     length_limit = NECK_LEN if "bypassWidth" in e else MAX_ANGLED
                     if pieces and surface_signal and sum(_length(path) for path, _ in pieces) > length_limit:
                         pieces = None

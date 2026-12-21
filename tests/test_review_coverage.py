@@ -150,14 +150,18 @@ class TrackAndThermalEvidence(unittest.TestCase):
         data = circuit()
         data["board"]["layers"] = 6
         pcb = dict(pads={}, outline=[], copper=[1,15,16,17,18,2], lines=[
-            dict(net="SENSE", width=3.504, layer=17), dict(net="RESET", width=8, layer=1)],
+            dict(net="SENSE", width=3.504, layer=17, x0=0, y0=0, x1=20, y1=0),
+            dict(net="RESET", width=8, layer=1, x0=10, y0=10, x1=50, y1=10),
+            dict(net="RESET", width=8, layer=1, x0=50, y0=10, x1=50, y1=50)],
             vias=[], arcNets=["AUX"], regions=[], fills=[])
         audit = inspect_copper(DesignSpec.from_dict(data), pcb)
         self.assertEqual(audit["trackWidths"]["below"], [0])
         self.assertEqual(audit["trackWidths"]["arcNets"], ["AUX"])
+        self.assertEqual(audit["traceReview"]["rightAngles"][0]["net"], "RESET")
+        self.assertTrue(any("串联直角 1" in row for row in audit["pending"]))
         self.assertTrue(any("SENSE" in s and "0.0890" in s for s in audit["pending"]))
         data["board"]["layers"] = 2
-        pcb.update(copper=[1,2], lines=[dict(net="D", width=4.5, layer=1)])
+        pcb.update(copper=[1,2], lines=[dict(net="D", width=4.5, layer=1, x0=0, y0=0, x1=12, y1=0)])
         self.assertEqual(inspect_copper(DesignSpec.from_dict(data), pcb)["trackWidths"]["below"], [0])
 
     def test_native_package_drives_thermal_estimate(self):
