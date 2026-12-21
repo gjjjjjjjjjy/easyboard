@@ -1,5 +1,6 @@
 """原生工程逐网量测，保留多端与换孔证据。"""
 import json
+from importlib.util import find_spec
 import math
 import unittest
 from tempfile import TemporaryDirectory
@@ -61,6 +62,38 @@ class NativeBusTest(unittest.TestCase):
         tracks.clear()
         with self.assertRaisesRegex(ValueError, "缺少直线"):
             list(report([board], ["*"]))
+
+    @unittest.skipUnless(find_spec("shapely"), "需要 cam 可选依赖")
+    def test_endpoint_path_separates_branch_and_via_span(self):
+        from easyboard.skills.easyboard.scripts.native_bus import copper_z, endpoint_path, endpoint_report
+        def pad(x, y, layer):
+            return dict(pads=[dict(num="1", net="A", x=x, y=y, layer=layer, w=2, h=2,
+                                   shape="RECT", rot=0, tht=False)])
+        def line(x, y, layer):
+            return dict(net="A", layer=layer, width=2, x0=50, y0=0, x1=x, y1=y)
+        data = dict(copper=[1,2], physicalStackup=dict(unit="mm", layers=[
+            dict(kind="copper", layerId=1, thickness=.04),
+            dict(kind="dielectric", thickness=.3), dict(kind="dielectric", thickness=.6),
+            dict(kind="copper", layerId=2, thickness=.02)]),
+            lines=[line(0,0,1), line(100,0,2), line(50,50,1)], arcNets=[], fills=[],
+            vias=[dict(net="A", type=0, x=50, y=0)], pads={"U1":pad(0,0,1),"U2":pad(100,0,2),"R1":pad(50,50,1)})
+        z = copper_z(data)
+        row = endpoint_path(data, "A", ("U1","U2"), z)
+        self.assertAlmostEqual(row["viaMm"], .93)
+        self.assertAlmostEqual(row["lengthMm"], 98*.0254 + .93)
+        self.assertAlmostEqual(row["branches"]["R1.1"], 49*.0254)
+        self.assertEqual(list(map(abs,row["exitDeg"])), [0,180])
+        for part in data["pads"].values():
+            part["pads"].append(dict(part["pads"][0], num="2", net="B"))
+        data["lines"] += [dict(line, net="B") for line in data["lines"]]
+        data["vias"].append(dict(data["vias"][0], net="B"))
+        self.assertIn("极差 0.0000", list(endpoint_report(data, ["A","B"], ("U1","U2")))[-1])
+        data["arcNets"].append("A")
+        with self.assertRaisesRegex(ValueError, "圆弧"):
+            list(endpoint_report(data, ["A","B"], ("U1","U2")))
+        data["physicalStackup"]["layers"][1:3] = []
+        with self.assertRaisesRegex(ValueError, "缺介质"):
+            copper_z(data)
 
     def test_wrong_interface(self):
         board = self.board(1)

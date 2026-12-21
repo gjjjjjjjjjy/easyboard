@@ -46,6 +46,25 @@ def pour_notes(planned, observed):
     return notes
 
 
+def native_pair_notes(steps):
+    """只解释本作业明确返回的计数。实际匹配段和回流仍按实铜核对。"""
+    for step in steps:
+        if not step["name"].startswith("nativePairResult:"):
+            continue
+        if not step["ok"]:
+            yield f"原生差分作业日志读取失败 {step['error']}"
+            continue
+        job = step["value"]
+        prefix = f"原生差分作业 {job['jobId']}"
+        c = job.get("counts")
+        if c is None:
+            yield f"{prefix} 缺配对计数，按实铜核对"
+        elif c["failed"] or c["states"] == 0:
+            yield f"{prefix} 配对失败 {c['failed']}/{c['edges']}，pair states {c['states']}，按实铜核对"
+        if job["samePart"]:
+            yield f"{prefix} 曾判同一器件 {'、'.join(job['samePart'])}，核对端点位号和脚号"
+
+
 def network_notes(snapshot, planned, pairs, metrics):
     notes = pour_notes(planned, snapshot["pours"])
     for name, entry in snapshot["ratlines"].items():

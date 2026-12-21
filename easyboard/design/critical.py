@@ -219,6 +219,8 @@ def inspect_copper(spec, pcb, plan=None):
     """同版原生读回。网总长包含分支，分支路径单独量。保留待查项，不推断起振或载流能力。"""
     paths = critical_paths(spec)
     pending = list(paths["unclassified"])
+    if "nativePairNotes" in pcb:
+        pending.extend(pcb["nativePairNotes"])
     changes = placement_changes(spec, pcb)
     if changes is None:
         pending.append("缺少板框原点，固定位置待复核")
@@ -368,17 +370,22 @@ def inspect_copper(spec, pcb, plan=None):
         pending.extend(network_notes(pcb["nativeNetworks"], pcb["plannedPours"], spec.differential_pairs, metrics))
     from .route_shape import trace_review, trace_summary
     traces = trace_review(pcb, pcb["pads"], net_props=pcb_net_props(spec, pcb["pads"], limits))
-    if traces["rightAngles"] or traces["necks"]:
+    if any(traces[key] for key in ("rightAngles", "acuteAngles", "shortChamfers", "inlineBumps", "necks")):
         pending.append(trace_summary(traces) + "，见 traceReview 逐点核对，重开原板复测")
     result = {"traceReview": traces, "zones": physical_zones, "assembly": assembly, "nets": metrics, "clockWindows": zones, "usbSpans": links,
             "decoupling": decoupling, "usbAssignments": paths["usb"],
             "trackWidths": widths, "placementChanges": changes,
             "edgeGaps": assembly_gaps(pcb), "pending": pending}
     if "nativeNetworks" in pcb:
-        from .crosstalk import live_review
+        from .crosstalk import live_review, separated_pairs
         xt = live_review(spec, paths, metrics, pcb)
         if xt:
             result["crosstalk"] = xt
+            if "pairCoverage" in xt:
+                isolated = separated_pairs(xt["pairCoverage"])
+                if isolated:
+                    pending.append("差分实铜未见同层近邻平行直段 " + "、".join(isolated)
+                                   + "，检查通道、换层和实际间距，弧段另量")
     return result
 
 

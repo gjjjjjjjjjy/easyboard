@@ -407,6 +407,9 @@ def cmd_inspect(a) -> int:
             r["networks"] = s.invoke("pcb_networks", {"pcbUuid": b["pcbUuid"], "nets": a.net}, 180000)
             copper = s.invoke("pcb_pads", {"pcbUuid": b["pcbUuid"]}, 180000)
             r["traceReview"] = trace_review(copper, copper["pads"])
+            from .design.crosstalk import declarations, pair_coverage, pair_summary, tracks
+            pairs, _ = declarations({"nativeNetworks": r["networks"]})
+            r["pairCoverage"] = pair_coverage(pairs, tracks(copper))
     if not r.get("ready"):
         if a.json:
             _print(r)
@@ -439,7 +442,7 @@ def cmd_inspect(a) -> int:
               f"等长组 {item['equalLengthGroups']}，线宽规则 {item.get('rule', {}).get('member', {}).get('Track', '未读回')}")
         if item.get("innerPlanes"):
             print(f"  {item['name']} 内电层轮廓所在层 ID {[p['layer'] for p in item['innerPlanes']]}，连续性另核")
-    print(trace_summary(r["traceReview"]))
+    print(trace_summary(r["traceReview"]) + pair_summary(r["pairCoverage"]))
     print(f"DRC {d}" if problems else "DRC 0 个错误")
     return int(problems)
 
@@ -517,14 +520,21 @@ def cmd_review(a) -> int:
             raise ValueError("--all-pages 与 --brief 一起使用，省略 --page")
         if a.recheck_copper and a.run and a.run.suffix.lower() in (".epcb2", ".epro2"):
             from .design.crosstalk import assess, native
+            from .design.route_shape import trace_review, trace_summary
             if any((a.trace, a.finding, a.resolve, a.spec, a.release, a.pins, symbol_reader, a.all_pages, a.page != 1)):
                 raise ValueError("原生板串扰复量可配 --compare-routing、--brief、--json")
             previous = native(a.compare_routing) if a.compare_routing else None
-            result = assess(native(a.run), previous)
+            copper = native(a.run)
+            result = assess(copper, previous)
+            result["traceReview"] = trace_review(copper, copper["pads"])
+            result["traceReview"]["missingLands"] = copper["missingLands"]
+            before = trace_review(previous, previous["pads"]) if previous is not None else None
+            geometry = trace_summary(result["traceReview"], before)
+            result["summary"] += f" · 直线预筛（缺 {copper['missingLands']} 个焊盘轮廓，圆弧另核） " + geometry
             if a.json:
                 _print({"summary": result["summary"]} if a.brief else result)
             else:
-                print("局部串扰估算", result["summary"])
+                print("原生铜线复量", result["summary"])
             return 0
         if a.recheck_copper:
             if a.run is None or any((a.trace, a.finding, a.resolve, a.spec, a.release, a.pins,
@@ -905,6 +915,19 @@ def cmd_trace_usb_c(a) -> int:
     return int(bool(result["measurementErrors"]))
 
 
+def cmd_joint(a) -> int:
+    """离线联合求解。只输出位姿与铜线候选，保留输入的工程与规则。"""
+    from .design.strategy import plan_native
+    try:
+        result = plan_native(json.loads(a.pcb.read_text(encoding="utf-8")),
+                             json.loads(a.job.read_text(encoding="utf-8")))
+    except (OSError, KeyError, ValueError, TypeError, ImportError) as exc:
+        print(f"联合试排未完成 {exc}", file=sys.stderr)
+        return 2
+    _print(result)
+    return 0
+
+
 def cmd_plan(a) -> int:
     """离线：规格 + 封装焊盘 → 排布与完整布线计划（不连接编辑器）。用于复现、比对不同模型写的规格、回归测试。"""
     import json
@@ -1163,6 +1186,9 @@ def cmd_reroute(a) -> int:
             pcb["bodies"] = body_boxes(sess.invoke("fp_slots", {"pcbUuid": info["pcbUuid"]}, 180000))
             from .pipeline import read_native_networks
             read_native_networks(sess, spec_for, pcb, info["pcbUuid"], [p for p in r["fills"] if "priority" in p])
+            if rp["engine"].get("nativePairs"):
+                from .design.native_checks import native_pair_notes
+                pcb["nativePairNotes"] = list(native_pair_notes(r["steps"]))
             physical = inspect_copper(spec_for, pcb)
             physical["nativeNetworks"] = pcb["nativeNetworks"]
             if spec_for.differential_pairs:
@@ -1318,7 +1344,7 @@ def main(argv: list[str] | None = None) -> int:
     symbols.add_argument("--symbols", nargs="+", type=Path, metavar="步骤 JSON", help="草案阶段使用已有 symbol_geometry 记录")
     p.add_argument("--json", action="store_true")
     p.add_argument("--brief", action="store_true", help="只读接续同一 PCB 的故障、未复测项与本版专项检查")
-    p.add_argument("--recheck-copper", action="store_true", help="原生 .epcb2/.epro2 估算局部串扰，或用构建目录原始回读和规格复量铜线，可配 --brief 分页，不改历史报告")
+    p.add_argument("--recheck-copper", action="store_true", help="原生 .epcb2/.epro2 检查线形并估算局部串扰，或用构建目录原始回读和规格复量铜线，可配 --brief 分页，不改历史报告")
     p.add_argument("--page", type=int, default=1, help="短评审页码，每页 6 条")
     p.add_argument("--all-pages", action="store_true", help="配合 --brief 在一次复核中列出全页待办，公共摘要只显示一次")
     p.add_argument("--finding", nargs=2, metavar=("KEY", "问题"), action="append", default=[], help="记录本次独立评审发现")
@@ -1368,6 +1394,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dp_end", help="D+ 所接的下一个器件焊盘")
     p.add_argument("dm_end", help="D− 所接的下一个器件焊盘")
     p.set_defaults(fn=cmd_trace_usb_c)
+
+    p = sub.add_parser("plan-joint", help="原生 PCB 联合试排，按板框、扇出、成组铜线、参考面和配长选择位姿与路径")
+    p.add_argument("pcb",type=Path,help="pcb_pads 实板回读 JSON，移走拟重布的铜段后作为输入")
+    p.add_argument("job",type=Path,help="绝对 mil 的范围、间距、可动位置、扇出与完整路线备选，见 strategy.plan_native")
+    p.set_defaults(fn=cmd_joint)
 
     p = sub.add_parser("plan", help="离线算出排布与布线计划（不连接编辑器），同样输入得到同样结果")
     p.add_argument("spec")

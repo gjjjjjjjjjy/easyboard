@@ -1,6 +1,7 @@
 """检查各层走线，合并编辑器补线产生的短台阶。坐标单位为 mil。"""
 from __future__ import annotations
 
+import json
 import math
 from collections import defaultdict
 from itertools import pairwise
@@ -9,6 +10,42 @@ from .netclass import net_kind
 from .direct_route import Obstacles, _pt_seg, pad_box, seg_rect, seg_seg, verify_kept
 
 POSITION_TOL = 0.01  # 编辑器内部坐标与 API 读回的舍入误差
+
+
+def native_lands(records, footprints):
+    """从实际焊盘 ID 恢复原生端点。板文件可能没有封装库，单列缺失数。"""
+    fp_ids = {a["parentId"]: a["value"] for a in records["ATTR"].values() if a["key"] == "Footprint"}
+    pads = defaultdict(list)
+    missing = 0
+    for key, row in records["PAD_NET"].items():
+        _, ref, num, pad_id = json.loads(key)
+        if ref not in fp_ids or fp_ids[ref] not in footprints:
+            missing += 1
+            continue
+        fp = footprints[fp_ids[ref]]
+        if pad_id not in fp["PAD"] or len(fp["CANVAS"]) != 1:
+            missing += 1
+            continue
+        p = fp["PAD"][pad_id]
+        shape = p["defaultPad"]
+        part = records["COMPONENT"][ref]
+        if (shape["padType"] not in ("RECT", "ELLIPSE", "OVAL")
+                or p["layerId"] not in (1, 2, 12) or part["layerId"] not in (1, 2)):
+            missing += 1
+            continue
+        canvas, = fp["CANVAS"].values()
+        # 在封装原点镜像背面焊盘，再按器件角度旋转到板坐标。
+        side = 1 if part["layerId"] == 1 else -1
+        angle = math.radians(part["angle"])
+        local = complex(p["centerX"] - canvas["originX"], side * (p["centerY"] - canvas["originY"]))
+        center = complex(part["x"], part["y"]) + local * complex(math.cos(angle), math.sin(angle))
+        layer = p["layerId"]
+        if side == -1 and layer in (1, 2):
+            layer = 3 - layer
+        pads[ref].append(dict(num=num, net=row["padNet"], x=center.real, y=center.imag,
+                              shape=shape["padType"], w=shape["width"], h=shape["height"],
+                              rot=part["angle"] + side * p["padAngle"], layer=layer, tht=layer == 12))
+    return {ref: dict(pads=lands) for ref, lands in pads.items()}, missing
 
 
 def _ends(line):
@@ -94,6 +131,44 @@ def _power_spans(points, chain, terminal, branch):
         start, length = i + 1, 0.0
 
 
+def _local_turns(result, net, layer, bends, closed):
+    """在连续裸线段上复核组合折角和离开后回到原轴的凸起。只量几何，不推断用途。"""
+    count = len(bends)
+    if closed:
+        bends = bends + bends
+    for i, (a, axis, angle, width) in enumerate(bends[:count]):
+        item = dict(net=net, layer=layer, atMil=a)
+        if i + 1 < len(bends):
+            b, _, turn, _ = bends[i + 1]
+            run = math.dist(a, b)
+            if (angle * turn > 0 and max(abs(angle), abs(turn)) < 89.9
+                    and abs(angle + turn) >= 89.9 and 0 < run < width):
+                result["shortChamfers"].append(dict(item, endMil=b, turnDeg=round(abs(angle + turn), 2),
+                                                    spanMil=round(run, 4), widthMil=width))
+        # 以进入方向为局部横轴。一次上升再下降，回到同向原直线。排除换道和折返形路径。
+        side = math.copysign(1, angle)
+        x = y = height = length = 0.0
+        descending = False
+        for j in range(i + 1, min(i + count, len(bends))):
+            b, incoming, turn, _ = bends[j]
+            z = (complex(*b) - complex(*a)) / axis
+            offset = z.imag * side
+            if z.real < x - POSITION_TOL or offset < -POSITION_TOL:
+                break
+            if descending and offset > y + POSITION_TOL:
+                break
+            descending = descending or offset < y - POSITION_TOL
+            length += math.hypot(z.real - x, offset - y)
+            x, y = z.real, offset
+            height = max(height, y)
+            if y <= POSITION_TOL:
+                outgoing = incoming * complex(math.cos(math.radians(turn)), math.sin(math.radians(turn)))
+                if height > POSITION_TOL and x > 0 and abs(outgoing - axis) < .001:
+                    result["inlineBumps"].append(dict(item, endMil=b, heightMil=round(height, 4),
+                                                      addedMm=round((length - x) * .0254, 5)))
+                break
+
+
 def trace_review(routed, pads, origin=(0, 0), *, net_props=None):
     """逐网逐层查串联直角和宽窄宽。等长、差分和手工线同样检查，实际改法交给设计者。"""
     groups, lands, holes = defaultdict(list), defaultdict(list), defaultdict(list)
@@ -106,7 +181,8 @@ def trace_review(routed, pads, origin=(0, 0), *, net_props=None):
     for via in routed["vias"]:
         holes[via["net"]].append(via)
 
-    result = {"rightAngles": [], "necks": [], "widthChanges": [], "vias": {n: len(v) for n, v in holes.items()}}
+    result = {"rightAngles": [], "acuteAngles": [], "shortChamfers": [], "inlineBumps": [],
+              "necks": [], "widthChanges": [], "vias": {n: len(v) for n, v in holes.items()}}
     # 每条电源只展示长宽比最大的等宽段，避免短引线掩盖整条细长供电线。
     props = {} if net_props is None else net_props
     spans = {}
@@ -132,18 +208,26 @@ def trace_review(routed, pads, origin=(0, 0), *, net_props=None):
                 for span in _power_spans(points, chain, terminal, branch):
                     if net not in spans or span["squares"] > spans[net]["squares"]:
                         spans[net] = span
+            stretches = [[]]
             decrease = None
             for i, (left, right) in enumerate(pairwise(chain), start=1):
                 a, p, b = points[i-1:i+2]
                 if terminal(p) or branch(p, left, right):
+                    stretches.append([])
                     decrease = None
                     continue
                 item = dict(net=net, layer=layer, atMil=p)
-                u, v = (a[0]-p[0], a[1]-p[1]), (b[0]-p[0], b[1]-p[1])
-                product = math.hypot(*u) * math.hypot(*v)
-                if product and abs(u[0]*v[0] + u[1]*v[1]) <= 0.001 * product:
-                    result["rightAngles"].append(item)
                 w0, w1 = left["width"], right["width"]
+                u, v = complex(*p) - complex(*a), complex(*b) - complex(*p)
+                if u and v:
+                    z = v / u
+                    turn = math.degrees(math.atan2(z.imag, z.real))
+                    if abs(turn) > .06:
+                        stretches[-1].append((p, u / abs(u), turn, w1))
+                    if abs(z.real) <= .001 * abs(z):
+                        result["rightAngles"].append(item)
+                    elif z.real < 0:
+                        result["acuteAngles"].append(dict(item, insideDeg=round(180 - abs(turn), 2)))
                 if abs(w1 - w0) <= POSITION_TOL:
                     continue
                 result["widthChanges"].append(dict(item, widthsMil=[w0, w1]))
@@ -154,6 +238,12 @@ def trace_review(routed, pads, origin=(0, 0), *, net_props=None):
                     begin, first = decrease
                     result["necks"].append(dict(item, startMil=points[begin], widthsMil=[first, w0, w1]))
                     decrease = None
+            closed = len(chain) > 1 and chain[0] is chain[-1]
+            if closed and len(stretches) > 1:
+                stretches[0] = stretches.pop() + stretches[0]
+                closed = False
+            for bends in stretches:
+                _local_turns(result, net, layer, bends, closed)
     result["powerSpans"] = sorted(spans.values(), key=lambda s: (-s["squares"], s["net"]))
     return result
 
@@ -161,7 +251,9 @@ def trace_review(routed, pads, origin=(0, 0), *, net_props=None):
 def trace_summary(review, before=None):
     """短摘要只列变化及最先排查的位置，完整位置留在结构化结果中。"""
     fields = []
-    for key, name in (("rightAngles", "串联直角"), ("necks", "中途收窄"), ("widthChanges", "同层线宽变化")):
+    for key, name in (("rightAngles", "串联直角"), ("acuteAngles", "锐角"),
+                      ("shortChamfers", "短倒角"), ("inlineBumps", "同轴凸起待核"),
+                      ("necks", "中途收窄"), ("widthChanges", "同层线宽变化")):
         rows = review[key]
         delta = f"{len(before[key])}→" if before is not None else ""
         fields.append(f"{name} {delta}{len(rows)}")

@@ -9,6 +9,29 @@ from .route_plan import offline_layout, plan_routing
 from .spec import DesignSpec, SpecError
 
 
+def plan_native(pcb, job):
+    """Solve a local native PCB window using absolute mil and GeoJSON polygons.
+
+    Readback plus actual boundary (with holes), courtyards, rule clearances and
+    permitted locations. Alternative tracks may be from any router.
+    """
+    from shapely.geometry import shape
+    from .joint import JointPlan, Feature
+
+    spacing = {tuple(sorted(k.split("/"))):v for k,v in job["spacing"].items()}
+    bodies = {r:(row["layer"],shape(row["polygon"])) for r,row in job["bodies"].items()}
+    obstacles = [Feature("keepout",row["layer"],"",shape(row["polygon"]),0,row["name"])
+                 for row in job.get("keepouts", [])]
+    references = {int(layer):shape(region) for layer,region in job.get("references",{}).items()}
+    plan = JointPlan(pcb,shape(job["boundary"]),spacing=spacing,edge=job["edge"],
+                     via_pitch=job["viaPitch"],poses=job["poses"],body_gap=job["bodyGap"],
+                     bodies=bodies,keepouts=obstacles,references=references,antipad=job.get("antipad"))
+    for key in ("escape","link","pair","offer","match"):
+        for request in job.get(key, []):
+            getattr(plan,key)(**request)
+    return plan.solve()
+
+
 def exploration_hint(blocked):
     """同一器件牵涉多段时提示联动影响，不推断它一定可以移动。"""
     from collections import Counter

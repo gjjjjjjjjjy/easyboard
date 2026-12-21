@@ -228,6 +228,8 @@ def run_differential_check(sess, log: RunLog, report: dict, spec: DesignSpec, pc
     if "previousPours" in report:
         pcb["previousPours"] = report["previousPours"]
     read_native_networks(sess, spec, pcb, pcb_uuid, report.get("plannedPours", []))
+    if "nativePairNotes" in report:
+        pcb["nativePairNotes"] = report["nativePairNotes"]
     log.save("critical-copper.json", pcb)
     from .design.bypass import placement_intent
     report["critical"] = inspect_copper(spec, pcb, placement_intent(log.dir))
@@ -358,6 +360,9 @@ def run_pcb(sess, log: RunLog, report: dict, spec: DesignSpec, ids: dict, pcb_mo
             per_job, request_ms = route_job_budgets(spec.copper_layers, 2 if route_in["fallbackEngine"] else 1, spec.routing.get("engineTimeoutSeconds"))
             route_in["timeoutMs"] = per_job
             r = sess.invoke("pcb_route", route_in, request_ms)
+            if engine.get("nativePairs"):
+                from .design.native_checks import native_pair_notes
+                report["nativePairNotes"] = list(native_pair_notes(r["steps"]))
             shape_summary = clean_route_shape(sess, r, rp, pads, board_mil)
             apply_local_zones(sess, r, rp, spec, ids["pcbUuid"], log.dir.parent, pads, (0,0,*board_mil))
             report["pcbDrc"] = summarize_pcb_drc(r.get("drc"))
@@ -1353,6 +1358,9 @@ def modify(spec: DesignSpec, cli: EdaCli, run_root: Path, show: bool = False, ro
                                                   "signalVias": [{**v, "x": v["x"] + box[0], "y": v["y"] + box[1]} for v in rp["direct"].get("vias", [])],
                                                   "teardrops": [{**t, "poly": [[x + box[0], y + box[1]] for x, y in t["poly"]]} for t in rp.get("teardrops", [])],
                                                   "holeMil": rp["groundVias"].get("holeMil"), "diameterMil": rp["groundVias"].get("diameterMil")}, request_ms)
+                    if rp["engine"].get("nativePairs"):
+                        from .design.native_checks import native_pair_notes
+                        report["nativePairNotes"] = list(native_pair_notes(r["steps"]))
                     shape_summary = clean_route_shape(sess, r, rp, pads, board_mil, (box[0], box[1]), before=pp)
                     apply_local_zones(sess, r, rp, spec, ids["pcbUuid"], log.dir.parent, pp["pads"], box)
                     report["pours"] = r["fills"]

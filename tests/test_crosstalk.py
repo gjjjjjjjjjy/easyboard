@@ -46,6 +46,31 @@ def board(offset=0):
 
 
 class Screen(unittest.TestCase):
+    def test_homogeneous_prepregs_use_the_total_gap_without_rewriting_stack(self):
+        from easyboard.design.crosstalk import stack_section
+        data = board()
+        expected = stack_section(data, [3, 4])
+        layers = data["physicalStackup"]["layers"]
+        ply = layers[5]
+        layers[5:6] = [dict(ply, thickness=ply["thickness"]/2) for _ in range(2)]
+        self.assertEqual(stack_section(data, [3, 4]), expected)
+        self.assertEqual(len(layers), 12)
+        layers[6]["permittivity"] = 3.9
+        with self.assertRaisesRegex(ValueError, "多介质"):
+            stack_section(data, [3, 4])
+
+    def test_equal_trace_lengths_do_not_prove_pair_routing(self):
+        d = board()
+        d["nativeNetworks"]["pairs"] = d["nativeNetworks"]["pairs"][:1]
+        for layer, gap, pct in ((16, 10, 100), (17, 10, 0), (16, 60, 0)):
+            d["lines"] = [trace("A+", 16, 0), trace("A-", layer, gap, 120, 0)]
+            row, = assess(d)["pairCoverage"]
+            self.assertEqual([leg["coveragePct"] for leg in row["legs"]], [pct, pct])
+        d["lines"] = [trace("A+", 16, 0), trace("A-", 16, 10, 0, 50), trace("A-", 16, 18, 25, 60)]
+        self.assertEqual(assess(d)["pairCoverage"][0]["legs"][0]["coveragePct"], 50)
+        d["lines"] = d["lines"][:1]
+        self.assertIn("缺直段", assess(d)["summary"])
+
     @patch("easyboard.sim.run_ngspice")
     def test_neither_pair_itself_nor_far_or_perpendicular_traces(self, run):
         data = board(50)
@@ -78,6 +103,20 @@ class Screen(unittest.TestCase):
                 (risk["layers"], risk["parallelMm"], risk["projectedGapMil"]), ([3, 4], 3.048, -5.0)
             )
             find.assert_not_called()
+
+    def test_shallow_divergence_counts_only_the_close_half(self):
+        d = board()
+        d["nativeNetworks"]["pairs"].pop()
+        d["lines"] = [trace("A+", 1, 0, 0, 2000), dict(trace("A-", 1, 10, 0, 2000), y1=30)]
+        self.assertEqual(assess(d)["pairCoverage"][0]["legs"][0]["coveragePct"], 50)
+
+    def test_pair_review_survives_an_empty_neighbour_scan(self):
+        d = board()
+        d["nativeNetworks"]["pairs"].pop()
+        d["lines"] = [trace("A+", 1, 0), trace("A-", 2, 0)]
+        result = live_review(SimpleNamespace(differential_pairs=[]), {"usb": {}, "fast": {}}, {}, d)
+        self.assertEqual(result["candidates"], [])
+        self.assertIn("无近邻平行直段 1 对", result["summary"])
 
     def test_live_assignment_aliases_and_conflict(self):
         data = board()
@@ -121,7 +160,46 @@ class Screen(unittest.TestCase):
             with redirect_stdout(StringIO()) as output:
                 main(["review", str(path), "--recheck-copper", "--brief", "--json"])
             self.assertEqual(list(json.loads(output.getvalue())), ["summary"])
+            self.assertIn("串联直角 0", json.loads(output.getvalue())["summary"])
             self.assertEqual(path.read_text(), text)
+            for i, name in enumerate(["P", "N"]):
+                put("LINE", i + 3, dict(netName=name, layerId=1, width=4, startX=100, endX=100,
+                                        startY=10 * i, endY=30 + 10 * i))
+            put("VIA", 5, dict(netName="N", centerX=100, centerY=10, viaDiameter=8))
+            path.write_text("\n".join(rows))
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(main(["review", str(path), "--recheck-copper", "--json"]), 0)
+            review = json.loads(output.getvalue())["traceReview"]
+            self.assertEqual([x["net"] for x in review["rightAngles"]], ["P"])
+            self.assertEqual(review["vias"], {"N": 1})
+
+    def test_saved_board_excludes_pad_corners_after_mirroring_and_rotation(self):
+        from zipfile import ZipFile
+        from easyboard.design.route_shape import trace_review
+        rows = []
+        def add(kind, record_id, **body):
+            rows.append(json.dumps(dict(type=kind, id=record_id)) + "|" * 2 + json.dumps(body) + "|")
+        add("DOCHEAD", 0, docType="FOOTPRINT", uuid="fp")
+        add("CANVAS", 1, originX=100, originY=200)
+        add("PAD", "land", centerX=103, centerY=208, padAngle=90, layerId=1,
+            defaultPad={"padType":"RECT", "width":8, "height":4})
+        add("DOCHEAD", 0, docType="PCB", uuid="board")
+        add("LAYER", 2, layerId=2, layerType="BOTTOM", use=True)
+        add("COMPONENT", "c", x=50, y=40, layerId=2, angle=90)
+        add("ATTR", 1, parentId="c", key="Footprint", value="fp")
+        add("PAD_NET", json.dumps(["PAD_NET","c","1","land"]), padNet="A")
+        add("LINE", 1, layerId=2, netName="A", startX=20, startY=43, endX=58, endY=43, width=3)
+        add("LINE", 2, layerId=2, netName="A", startX=58, startY=43, endX=58, endY=70, width=3)
+        with TemporaryDirectory() as root:
+            path = Path(root) / "sample.epro2"
+            with ZipFile(path, "w") as z:
+                z.writestr("sample.epru", "\n".join(rows))
+            board = native(path)
+        self.assertEqual(board["missingLands"], 0)
+        land, = board["pads"]["c"]["pads"]
+        self.assertEqual((land["x"],land["y"],land["rot"],land["layer"]), (58,43,0,2))
+        self.assertEqual(len(trace_review(board, {})["rightAngles"]), 1)
+        self.assertEqual(trace_review(board, board["pads"])["rightAngles"], [])
 
     def test_no_ground_no_model(self):
         data = board()

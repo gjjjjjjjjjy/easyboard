@@ -195,6 +195,27 @@ const route = async (e, tag) => {
     }
   }
   steps.push({ name: `routeStatus:${tag}`, ok: !!s && String(s.state).toLowerCase() === 'completed', ms: Date.now() - t0, value: s });
+  // 作业完成仅表示队列已结束。只提取这个作业的配对摘要，不保存整份日志。
+  if (e.nativePairs?.length && String(s?.state).toLowerCase() === 'completed') {
+    await step('nativePairResult:' + tag, async () => {
+      const {logs} = await eda.pcb_Document.getAutoJobLog(job.jobId);
+      const counts = /\bpairs done,\s*edges\s+(\d+)\s+failed\s+(\d+)\s+pair states\s+(\d+)\b/i;
+      const samePart = new Set();
+      let last;
+      for (const {message} of logs) {
+        const summary = counts.exec(message);
+        if (summary) last = summary;
+        const failure = /\bPAIR FAIL\s+(.+?)\s+\S+\s+>\s+\S+\s+same part\b/i.exec(message);
+        if (failure) samePart.add(failure[1]);
+      }
+      const result = {jobId:job.jobId, samePart:[...samePart]};
+      if (last) {
+        const [,edges,failed,states] = last;
+        result.counts = {edges:Number(edges), failed:Number(failed), states:Number(states)};
+      }
+      return result;
+    });
+  }
   if (multi && String(s?.state).toLowerCase() !== 'completed') {
     const detail = await eda.pcb_Document.getAutoJobLog(job.jobId);
     throw new Error(`多层板 ${e.kind} 布线未完成：${JSON.stringify({ status: s, log: detail })}`);

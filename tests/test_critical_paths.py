@@ -48,6 +48,15 @@ class Physical(unittest.TestCase):
         self.assertEqual(len(audit["nets"]["VCC"]["narrowSegments"]),1)
         self.assertTrue(audit["pending"])
 
+    def test_detour_reaches_review_even_without_right_angles(self):
+        _, pads = self.placed()
+        path = [(0,0), (40,0), (50,10), (60,10), (70,0), (100,0)]
+        lines = [dict(net="DDR_D0", layer=1, x0=x, y0=y, x1=u, y1=v, width=7)
+                 for (x,y),(u,v) in zip(path, path[1:])]
+        result = inspect_copper(self.spec, dict(pads=pads, lines=lines, vias=[], arcNets=[], copper=[1,2], fills=[]))
+        self.assertFalse(result["traceReview"]["rightAngles"])
+        self.assertTrue(any("同轴凸起待核 1" in msg for msg in result["pending"]))
+
     def test_active_clock_is_not_a_crystal_pair(self):
         self.spec.nets["HF2"].remove("X1.2")
         self.spec.nets["VCC"].append("X1.2")

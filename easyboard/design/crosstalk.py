@@ -19,10 +19,14 @@ FAST = re.compile(FAST_LABEL.pattern + r"|DPHY|CLK|(?:^|_)D[PNM+-]$", re.I)
 
 def native(path: Path, uuid=None):
     from ..skills.easyboard.scripts.native_pours import read_board
+    from .route_shape import native_lands
 
+    footprints = {}
     uuid, rec = read_board(
-        path, uuid, ("LINE", "ARC", "NET", "LAYER", "LAYER_PHYS", "LAYER_FILL", "POUR", "POURED")
+        path, uuid, ("LINE", "ARC", "VIA", "NET", "LAYER", "LAYER_PHYS", "LAYER_FILL", "POUR", "POURED",
+                     "COMPONENT", "ATTR", "PAD_NET"), footprints=footprints
     )
+    pads, missing = native_lands(rec, footprints)
     copper = sorted(
         (
             x["layerId"]
@@ -84,7 +88,11 @@ def native(path: Path, uuid=None):
                     )
     return dict(
         pcbUuid=uuid,
+        pads=pads,
+        missingLands=missing,
         lines=lines,
+        vias=[dict(net=v["netName"], x=v["centerX"], y=v["centerY"], d=v["viaDiameter"])
+              for v in rec["VIA"].values()],
         copper=copper,
         physicalStackup=dict(unit="mil", layers=rows),
         planeNets={str(l): sorted(ns) for l, ns in planes.items()},
@@ -160,8 +168,8 @@ def tracks(pcb):
         yield Track(net, layer, w, complex(start, v) * u, complex(stop, v) * u)
 
 
-def proximity(a, b):
-    """Project both segment extents onto a's axis. Negative signed gap means broadside overlap."""
+def _projection(a, b):
+    """Project both extents onto a's axis and retain signed offsets at each end."""
     u = a.axis
     if abs((b.axis / u).imag) > math.sin(math.radians(1)):
         return
@@ -172,8 +180,85 @@ def proximity(a, b):
         return
     slope = (d.imag - c.imag) / (d.real - c.real)
     p, q = [c.imag - x.imag + slope * (w - c.real) for w in (lo, hi)]
+    return lo, hi, p, q
+
+
+def proximity(a, b):
+    """Negative signed gap means broadside overlap."""
+    window = _projection(a, b)
+    if window is None:
+        return
+    lo, hi, p, q = window
     distance = 0 if p * q <= 0 else min(abs(p), abs(q))
     return lo, hi, distance - (a.width + b.width) / 2
+
+
+def _parallel_mm(leg, mate):
+    """同层且平行的投影并集。3 倍较窄线宽只定义统计窗口，不设合格比例。"""
+    spans = []
+    for other in mate:
+        if leg.layer != other.layer:
+            continue
+        overlap = _projection(leg, other)
+        if overlap is None:
+            continue
+        a, b, p, q = overlap
+        low = (leg.width + other.width) / 2
+        high = low + 3 * min(leg.width, other.width)
+        if abs(q - p) < 1e-8:
+            if low <= abs(p) <= high:
+                spans.append((a, b))
+            continue
+        # 微斜段只统计实际落入窗口的部分。
+        for sign in (-1, 1):
+            left, right = sorted(a + (sign*d - p) * (b-a) / (q-p) for d in (low, high))
+            if left < b and right > a:
+                spans.append((max(a, left), min(b, right)))
+    length, end = 0.0, -math.inf
+    for a, b in sorted(spans):
+        length += max(0, b - max(a, end))
+        end = max(end, b)
+    return length * MM
+
+
+def pair_coverage(pairs, lines):
+    """量 P、N 两极各自的近邻覆盖，避免用总长差代替配对走向。"""
+    by_net = defaultdict(list)
+    for line in lines:
+        by_net[line.net].append(line)
+    results = []
+    for name, (p, n) in pairs.items():
+        legs = []
+        for net, mate in ((p, n), (n, p)):
+            segments = by_net[net]
+            length = sum(abs(s.b - s.a) for s in segments) * MM
+            parallel = sum(_parallel_mm(s, by_net[mate]) for s in segments)
+            legs.append(dict(net=net, straightMm=round(length, 4), parallelMm=round(parallel, 4),
+                             coveragePct=round(100 * parallel / length, 2) if length else None))
+        results.append(dict(name=name, legs=legs))
+    return results
+
+
+def separated_pairs(rows):
+    return [r["name"] for r in rows if all(leg["coveragePct"] == 0 for leg in r["legs"])]
+
+
+def pair_summary(rows):
+    if not rows:
+        return ""
+    measured = [(leg["coveragePct"], leg["net"]) for row in rows for leg in row["legs"]
+                if leg["coveragePct"] is not None]
+    msg = f" · {len(rows)} 对直段同层平行覆盖（间隙≤3 倍较窄线宽）"
+    if measured:
+        pct, net = min(measured)
+        msg += f"最低 {net} {pct:g}%"
+    missing = 2 * len(rows) - len(measured)
+    if missing:
+        msg += f" 缺直段 {missing} 极"
+    separated = separated_pairs(rows)
+    if separated:
+        msg += f" 无近邻平行直段 {len(separated)} 对（{'、'.join(separated[:3])}）"
+    return msg
 
 
 def scan(pcb, lines, owners, focus, minimum, gap):
@@ -256,11 +341,13 @@ def stack_section(pcb, levels):
     rows = [q for q in stack.get("layers", []) if q["kind"] in ("copper", "dielectric")]
     copper = pcb["copper"]
     unit = stack.get("unit")
+    indices = [i for i, row in enumerate(rows) if row["kind"] == "copper"]
     if (
         unit not in ("mil", "mm")
-        or len(rows) != 2 * len(copper) - 1
-        or [p.get("layerId") for p in rows[::2] if p["kind"] == "copper"] != copper
-        or any(p["kind"] != "dielectric" for p in rows[1::2])
+        or not indices
+        or indices[0] != 0 or indices[-1] != len(rows) - 1
+        or [rows[i].get("layerId") for i in indices] != copper
+        or any(b - a < 2 for a, b in zip(indices, indices[1:]))
     ):
         raise ValueError("缺完整物理叠层")
     planes = {k: set(v) for k, v in pcb.get("planeNets", {}).items()}
@@ -286,17 +373,27 @@ def stack_section(pcb, levels):
         str(copper[i - 1]) in pcb.get("planeNets", {}) for i in range(top + 1, bot)
     ):
         raise ValueError("该参考层组合需要单独建模")
-    cut = rows[2 * top - 1 : 2 * (bot - 1)]
-
     def number(x):
         return type(x) in (float, int) and math.isfinite(x) and x > 0
 
-    if any(not number(r.get("thickness")) for r in cut) or any(
-        not number(r.get("permittivity")) for r in cut[::2]
-    ):
-        raise ValueError("缺介质厚度、铜厚或介电常数")
+    # A copper gap can contain several prepreg plies. Combine only homogeneous
+    # dielectrics in this lossless model, retaining the physical table verbatim.
+    thickness, er = [], []
+    for i in range(top - 1, bot - 1):
+        plies = rows[indices[i] + 1:indices[i + 1]]
+        if any(not number(p.get("thickness")) or not number(p.get("permittivity")) for p in plies):
+            raise ValueError("缺介质厚度、铜厚或介电常数")
+        if any(p["permittivity"] != plies[0]["permittivity"] for p in plies):
+            raise ValueError("同一铜层间有不同介电常数，需要多介质模型")
+        er.append(plies[0]["permittivity"])
+        thickness.append(sum(p["thickness"] for p in plies))
+        if i + 1 < bot - 1:
+            metal = rows[indices[i + 1]]
+            if not number(metal.get("thickness")):
+                raise ValueError("缺介质厚度、铜厚或介电常数")
+            thickness.append(metal["thickness"])
     scale = 1 if unit == "mil" else 1 / MM
-    return top, [p["thickness"] * scale for p in cut], [p["permittivity"] for p in cut[::2]]
+    return top, [t * scale for t in thickness], er
 
 
 def trace_path(candidates, u, start, end, offset):
@@ -458,7 +555,7 @@ def _screen(pcb, focus):
     pairs, owners = declarations(pcb)
     lines = list(tracks(pcb))
     found = scan(pcb, lines, owners, focus, 0.5, None)
-    result = dict(candidates=[h[0] for h in found], arcNets=pcb.get("arcNets", []), models=[], notes=[])
+    result = dict(pairCoverage=pair_coverage(pairs, lines), candidates=[h[0] for h in found], arcNets=pcb.get("arcNets", []), models=[], notes=[])
     if "pcbUuid" in pcb:
         result["pcbUuid"] = pcb["pcbUuid"]
     available = {}
@@ -517,7 +614,7 @@ def assess(pcb, previous=None, *, focus=(), rise_ps=60):
             result["assumptions"] = (
                 "局部无损带状线，参考地与附近电源铜视作交流地。1 V 差分入射阶跃，10–90% 上升时间，两端按每线 legOhm 电阻匹配。反向多路为同步同向。未计过孔、圆弧、连接器和收发器。"
             )
-        result["summary"] = summary(result)
+        result["summary"] = summary(result) + pair_summary(result["pairCoverage"])
     result = screens[0][3]
     if previous is not None:
         old = screens[1][3]
@@ -609,5 +706,5 @@ def live_review(spec, paths, metrics, pcb):
         result = assess(data)
     except ValueError as exc:
         return dict(summary=f"串扰未量测，{exc}")
-    if result["candidates"]:
+    if result["candidates"] or result["pairCoverage"]:
         return result

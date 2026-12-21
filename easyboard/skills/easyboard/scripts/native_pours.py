@@ -6,7 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 
-def read_board(path, pcb, kinds):
+def read_board(path, pcb, kinds, *, footprints=None):
     path = Path(path)
     if path.suffix.lower() == ".epro2":
         with ZipFile(path) as archive:
@@ -34,6 +34,8 @@ def read_board(path, pcb, kinds):
             active = None
             if doc["docType"] == "PCB":
                 active = documents.setdefault(doc["uuid"], {k: {} for k in kinds})
+            elif doc["docType"] == "FOOTPRINT" and footprints is not None:
+                active = footprints.setdefault(doc["uuid"], {"PAD": {}, "CANVAS": {}})
         elif active is not None and kind in active:
             key = record["id"]
             if kind == "POURED":

@@ -12,6 +12,7 @@ for (const c of await eda.pcb_PrimitiveComponent.getAll()) {
   const ref = st(c, 'Designator');
   if (__CLI__.args.inventory && Object.hasOwn(pads, ref)) throw new Error("PCB 重复位号 " + ref);
   pads[ref] = { lcsc: st(c, 'SupplierId'), x: st(c, 'X'), y: st(c, 'Y'), rotation: st(c, 'Rotation'),
+    locked: st(c, 'PrimitiveLock'), layer: st(c, 'Layer'),
     footprintName: st(c, 'Footprint')?.name,
     pads: await readPads(st(c, 'PrimitiveId'), ref) };
 }
